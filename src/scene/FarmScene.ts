@@ -1,0 +1,507 @@
+import * as Phaser from 'phaser';
+import { BASE, SPRITE, drawBoard, drawBuilding, drawScaffold, type Building } from '../art/buildings';
+import { SMALL, drawSmall } from '../art/animals';
+import { BOARD, GROUND, MEADOW, PEN_IDS, PLOT, SITES, TILE, WORLD, plotAt, plotPos, tilePos } from '../art/layout';
+import { PLANT_H, PLANT_W, STAGES, drawPlant } from '../art/plants';
+import { dress, snowed } from '../art/seasons';
+import { POND, basins, drawSoil, drawWild, drawWorld, pondSize, viewAt } from '../art/world';
+import { ORDERS_AT, PLOT_COUNT, START_PLOT, TILES_PER_PLOT, UPGRADES, type BuildingId } from '../core/balance';
+import { isPenId, pen, sizeOf, type PenId } from '../core/animals';
+import { STATIONS } from '../core/recipes';
+import { crop } from '../core/crops';
+import type { Game } from '../core/game';
+import { hasBoard } from '../core/orders';
+import type { Season } from '../core/seasons';
+import { isOrder } from '../core/state';
+import { duration, h } from '../ui/dom';
+import type { Ui } from '../ui/ui';
+import { Drift } from './Drift';
+import { clockText, hourAt, isDark, tintAt } from './daylight';
+import { PlotSign } from './PlotSign';
+
+/** Tiles under the open sky. Those in the greenhouse only show inside. */
+const OUTSIDE = PLOT_COUNT * TILES_PER_PLOT;
+const IDS = Object.keys(SITES) as BuildingId[];
+
+interface Site {
+  art: Building;
+  open: Building;
+  image: Phaser.GameObjects.Image;
+  outline: Phaser.GameObjects.Image;
+  scaffold: Phaser.GameObjects.Image;
+  /** Shows the time left while building, or an arrow when an upgrade can start. */
+  badge: HTMLElement;
+}
+
+/** A small animal strolling over its pasture. */
+interface Walker {
+  img: Phaser.GameObjects.Image;
+  x: number;
+  y: number;
+  tx: number;
+  ty: number;
+  /** Stands still until then. */
+  rest: number;
+}
+
+/** The farm from above. Only a preview: click a place to step inside. */
+export class FarmScene extends Phaser.Scene {
+  private plants: Phaser.GameObjects.Image[] = [];
+  private soil: Phaser.GameObjects.Image[] = [];
+  private wild!: Phaser.GameObjects.Image;
+  private ground!: Phaser.GameObjects.Image;
+  private groundKey = '';
+  private sites = {} as Record<BuildingId, Site>;
+  private board!: Phaser.GameObjects.Image;
+  private boardBadge = h('div', { className: 'badge site' });
+  private drift!: Drift;
+  private season: Season | undefined;
+  private badges: (HTMLElement | undefined)[] = [];
+  private walkers = {} as Record<PenId, Walker[]>;
+  private bees: Phaser.GameObjects.Rectangle[] = [];
+  private sign: PlotSign;
+  private hover!: Phaser.GameObjects.Rectangle;
+  private light!: Phaser.GameObjects.Rectangle;
+  private glow: Phaser.GameObjects.Rectangle[] = [];
+  private waves: Phaser.GameObjects.Rectangle[] = [];
+  private smoke: Phaser.GameObjects.Rectangle[] = [];
+  private keys!: Record<'up' | 'down' | 'left' | 'right' | 'w' | 'a' | 's' | 'd', Phaser.Input.Keyboard.Key>;
+  private pan: { x: number; y: number; moved: boolean } | undefined;
+  private mouse: { x: number; y: number } | undefined;
+  private zoomBy = 0;
+  private calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  constructor(private farm: Game, private ui: Ui, private overlay: HTMLElement) {
+    super('farm');
+    this.sign = new PlotSign(farm, ui, overlay);
+  }
+
+  create(): void {
+    this.ground = this.add.image(0, 0, '__DEFAULT').setOrigin(0);
+    this.wild = this.add.image(0, 0, '__DEFAULT').setOrigin(0).setDepth(1);
+    for (let i = 0; i < OUTSIDE; i++) {
+      const { x, y } = tilePos(i);
+      this.soil.push(this.add.image(x, y, '__DEFAULT').setOrigin(0).setDepth(1));
+      this.plants.push(this.add.image(x + TILE / 2, y + TILE, '__DEFAULT').setOrigin(0.5, 1).setDepth(10 + y).setVisible(false));
+    }
+    for (const id of IDS) {
+      const at = (depth: number): Phaser.GameObjects.Image => this.add.image(SITES[id].x - SPRITE.w / 2, SITES[id].y - BASE, '__DEFAULT').setOrigin(0).setDepth(depth).setVisible(false);
+      this.sites[id] = { art: undefined!, open: undefined!, image: at(6), outline: at(5), scaffold: at(7), badge: h('div', { className: 'badge site' }) };
+    }
+    this.board = this.add.image(BOARD.x - 17, BOARD.y - 35, '__DEFAULT').setOrigin(0).setDepth(6).setVisible(false);
+    this.drift = new Drift(this, 940, this.calm);
+    for (const id of PEN_IDS) this.walkers[id] = [];
+    for (let i = 0; i < 14; i++) this.bees.push(this.add.rectangle(0, 0, 1, 1, i % 3 ? 0xffd84a : 0x2b190f).setDepth(8).setVisible(false));
+    this.hover = this.add.rectangle(0, 0, PLOT.w, PLOT.h).setOrigin(0).setStrokeStyle(1, 0xfff4d6).setDepth(8).setVisible(false);
+    for (let i = 0; i < 22; i++) this.waves.push(this.add.rectangle(0, 0, 3 + (i % 4) * 2, 1, [0x7fcbe0, 0xa9e2ea, 0x2a76a3][i % 3]).setOrigin(0).setDepth(1));
+    for (let i = 0; i < 5; i++) this.smoke.push(this.add.rectangle(0, 0, 3, 3, 0xe8e4df).setDepth(900));
+    this.light = this.add.rectangle(0, 0, WORLD.w, WORLD.h, 0xffffff).setOrigin(0).setDepth(950).setBlendMode(Phaser.BlendModes.MULTIPLY);
+
+    this.rebuild();
+    this.fit();
+    this.scale.on('resize', () => this.fit());
+    this.cameras.main.centerOn(this.farm.level < 2 ? SITES.oak.x : 344, GROUND + (this.farm.level < 2 ? 12 : 40));
+
+    this.keys = this.input.keyboard!.addKeys({ up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT', w: 'W', a: 'A', s: 'S', d: 'D' }, false) as typeof this.keys;
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      this.mouse = { x: p.x, y: p.y };
+      this.pan = { x: p.x, y: p.y, moved: false };
+    });
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.onMove(p));
+    this.input.on('pointerup', (p: Phaser.Input.Pointer) => this.onUp(p));
+    this.input.on('gameout', () => { this.mouse = undefined; });
+    this.input.on('wheel', (p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => this.onWheel(p, dy));
+    this.events.on('sleep', () => {
+      this.sign.clear();
+      this.badges.forEach((b) => b?.remove());
+      for (const id of IDS) this.sites[id].badge.remove();
+      this.boardBadge.remove();
+      this.badges = [];
+      this.pan = this.mouse = undefined;
+      this.ui.hideTip();
+      this.ui.guide();
+    });
+  }
+
+  /** Draws land and buildings again when a level has changed. */
+  private rebuild(): void {
+    const { season, level: farmLevel } = this.farm, { buildings } = this.farm.state;
+    const key = `world-${season ?? 'x'}-${IDS.map((id) => buildings[id]).join('-')}`;
+    if (key === this.groundKey) return;
+    const old = this.groundKey;
+    this.season = season;
+    this.textures.addCanvas(key, drawWorld(farmLevel, buildings, season));
+    this.ground.setTexture(key);
+    if (old) this.textures.remove(old);
+    this.groundKey = key;
+    const soil = this.dressed('soil', drawSoil);
+    for (const s of this.soil) s.setTexture(soil).setSize(TILE, TILE);
+
+    this.glow.forEach((g) => g.destroy());
+    this.glow = [];
+    for (const id of IDS) {
+      const s = this.sites[id], level = buildings[id];
+      s.art = drawBuilding(id, level);
+      s.open = drawBuilding(id, level, true);
+      for (const w of s.art.windows) this.glow.push(this.add.rectangle(SITES[id].x + w.x, SITES[id].y + w.y, w.w, w.h, 0xffd873, 0.85).setOrigin(0).setDepth(951));
+      const { box } = s.art;
+      const frame = `scaffold-${box.w}-${box.h}`;
+      if (!this.textures.exists(frame)) this.textures.addCanvas(frame, drawScaffold(box.w, box.h));
+      s.scaffold.setTexture(frame).setPosition(SITES[id].x + box.x - 4, SITES[id].y + box.y - 2);
+    }
+    const pond = pondSize(this.farm.level);
+    const rnd = new Phaser.Math.RandomDataGenerator(['pond']);
+    this.waves.forEach((w, i) => {
+      w.setVisible(pond !== undefined && i < pond.rx / 2);
+      if (!pond) return;
+      const a = rnd.frac() * 6.3, d = Math.sqrt(rnd.frac()) * 0.72;
+      w.setPosition(Math.round(POND.x + Math.cos(a) * d * pond.rx - 3), Math.round(POND.y + Math.sin(a) * d * pond.ry)).setData('t', rnd.frac() * 6);
+    });
+    const view = viewAt(this.farm.level);
+    this.cameras.main.setBounds(view.x, view.y, view.w, view.h);
+    this.fit();
+  }
+
+  /** A piece of the ground in the colours of the season. */
+  private dressed(name: string, paint: () => HTMLCanvasElement): string {
+    const key = `${name}-${this.season ?? 'x'}`;
+    if (!this.textures.exists(key)) this.textures.addCanvas(key, dress(paint(), this.season));
+    return key;
+  }
+
+  private texture(id: BuildingId, kind: 'art' | 'open' | 'line'): string {
+    const winter = this.season === 3, s = this.sites[id];
+    // Only the oak has leaves to turn.
+    const look = id === 'oak' && this.season === 2 ? 'autumn' : winter && kind !== 'line' ? 'winter' : '';
+    const key = `${id}-${this.farm.state.buildings[id]}-${kind}${look}`;
+    if (this.textures.exists(key)) return key;
+    let el = kind === 'line' ? s.open.outline : s[kind].el;
+    if (look && kind !== 'line' && id === 'oak') el = dress(el, this.season);
+    this.textures.addCanvas(key, look === 'winter' ? snowed(el, BASE) : el);
+    return key;
+  }
+
+  // ---- camera
+
+  private get minZoom(): number {
+    const view = viewAt(this.farm.level);
+    return Math.max(1, Math.ceil(Math.max(this.scale.width / view.w, this.scale.height / view.h)));
+  }
+
+  /** Whole-number zoom keeps the pixels crisp. */
+  private fit(): void {
+    // With the first pasture and the order board the farm gets wider, so the camera steps back once.
+    const wide = this.farm.level >= 2;
+    const roomy = Math.max(this.minZoom, 2, Math.round(Math.min(this.scale.width / (wide ? 560 : 420), this.scale.height / (wide ? 320 : 250))));
+    this.zoomBy = Phaser.Math.Clamp(this.zoomBy, this.minZoom - roomy, 3);
+    this.cameras.main.setZoom(roomy + this.zoomBy);
+  }
+
+  private onWheel(p: Phaser.Input.Pointer, dy: number): void {
+    if (!dy) return;
+    const cam = this.cameras.main;
+    cam.preRender();
+    const before = cam.getWorldPoint(p.x, p.y).clone();
+    this.zoomBy += dy < 0 ? 1 : -1;
+    this.fit();
+    cam.preRender();
+    const after = cam.getWorldPoint(p.x, p.y);
+    cam.setScroll(cam.scrollX + before.x - after.x, cam.scrollY + before.y - after.y);
+  }
+
+  private toWorld(x: number, y: number): { x: number; y: number } {
+    const v = this.cameras.main.worldView, z = this.cameras.main.zoom;
+    return { x: v.x + x / z, y: v.y + y / z };
+  }
+
+  private toScreen(x: number, y: number): { x: number; y: number } {
+    const v = this.cameras.main.worldView, z = this.cameras.main.zoom;
+    return { x: (x - v.x) * z, y: (y - v.y) * z };
+  }
+
+  // ---- mouse
+
+  /** The toolshed shows up once the farm level allows it. */
+  private isOpen(id: BuildingId): boolean {
+    return this.farm.state.buildings[id] > 0 || this.farm.level >= UPGRADES[id][0].farm;
+  }
+
+  private onBoard(x: number, y: number): boolean {
+    return hasBoard(this.farm.level) && x >= BOARD.x - 16 && x < BOARD.x + 15 && y >= BOARD.y - 33 && y < BOARD.y + 1;
+  }
+
+  private siteAt(x: number, y: number): BuildingId | undefined {
+    return IDS.find((id) => {
+      const { box } = this.sites[id].art;
+      const a = x - SITES[id].x, b = y - SITES[id].y;
+      // A pen includes its pasture.
+      if (isPenId(id) && this.farm.state.buildings[id] && a >= MEADOW.x && a < MEADOW.x + MEADOW.w && b >= 0 && b < MEADOW.h) return true;
+      // The jetty is reached by the whole pond, and by the fish ponds next to it.
+      if (id === 'jetty' && this.isOpen(id) && this.onPond(x, y)) return true;
+      return this.isOpen(id) && a >= box.x && a < box.x + box.w && b >= box.y && b < box.y + box.h;
+    });
+  }
+
+  private onPond(x: number, y: number): boolean {
+    const size = pondSize(this.farm.level);
+    if (size && ((x - POND.x) / size.rx) ** 2 + ((y - POND.y) / size.ry) ** 2 < 1.1) return true;
+    return basins(this.farm.tankCount).some(([a, b]) => x >= a && x < a + 18 && y >= b && y < b + 10);
+  }
+
+  private onMove(p: Phaser.Input.Pointer): void {
+    this.mouse = { x: p.x, y: p.y };
+    if (!this.pan) return;
+    if (!p.isDown) { this.pan = undefined; return; }
+    const dx = p.x - this.pan.x, dy = p.y - this.pan.y;
+    if (!this.pan.moved && Math.hypot(dx, dy) < 5) return;
+    const cam = this.cameras.main;
+    cam.setScroll(cam.scrollX - dx / cam.zoom, cam.scrollY - dy / cam.zoom);
+    this.pan = { x: p.x, y: p.y, moved: true };
+  }
+
+  private onUp(p: Phaser.Input.Pointer): void {
+    const clicked = this.pan && !this.pan.moved;
+    this.pan = undefined;
+    if (!clicked) return;
+    const at = this.toWorld(p.x, p.y);
+    const site = this.siteAt(at.x, at.y);
+    const plot = plotAt(at.x, at.y);
+    if (this.onBoard(at.x, at.y)) this.ui.openOrders();
+    else if (site) this.ui.openBuilding(site);
+    else if (plot !== undefined && this.farm.state.plots[plot]) this.ui.enterField(plot);
+    else if (plot !== undefined && plot === this.farm.nextPlot) this.ui.buyLand();
+  }
+
+  // ---- drawing
+
+  private plantTexture(id: string, stage: number): string {
+    const key = `${id}-${stage}`;
+    if (!this.textures.exists(key)) this.textures.addCanvas(key, drawPlant(crop(id), stage));
+    return key;
+  }
+
+  update(time: number, delta: number): void {
+    this.rebuild();
+    this.moveCamera(delta);
+    this.drawField(time);
+    const next = this.farm.nextPlot;
+    this.sign.update(next === undefined ? undefined : this.plotCenter(next));
+    this.drawAnimals(time, delta);
+    this.drawBadges();
+    this.drawHover(time);
+    this.drawGuide();
+    this.drawAmbience(time);
+    this.drift.update(time, this.season);
+  }
+
+  private plotCenter(p: number): { x: number; y: number } {
+    const { x, y } = plotPos(p);
+    return this.toScreen(x + PLOT.w / 2, y + PLOT.h / 2);
+  }
+
+  private moveCamera(delta: number): void {
+    const cam = this.cameras.main;
+    if (!this.ui.busy) {
+      const k = this.keys;
+      const dx = +(k.right.isDown || k.d.isDown) - +(k.left.isDown || k.a.isDown);
+      const dy = +(k.down.isDown || k.s.isDown) - +(k.up.isDown || k.w.isDown);
+      if (dx || dy) cam.setScroll(cam.scrollX + dx * delta * 0.2, cam.scrollY + dy * delta * 0.2);
+    }
+    // Phaser only clamps while drawing. Store the clamped value, so panning back reacts at once.
+    cam.scrollX = cam.clampX(cam.scrollX);
+    cam.scrollY = cam.clampY(cam.scrollY);
+  }
+
+  private drawField(time: number): void {
+    const { state, nextPlot } = this.farm;
+    this.wild.setVisible(nextPlot !== undefined);
+    if (nextPlot !== undefined) this.wild.setTexture(this.dressed(`wild${(nextPlot * 5) % 3}`, () => drawWild((nextPlot * 5) % 3))).setSize(PLOT.w, PLOT.h).setPosition(plotPos(nextPlot).x, plotPos(nextPlot).y);
+    for (let i = 0; i < OUTSIDE; i++) {
+      this.soil[i].setVisible(this.farm.ownsTile(i));
+      const t = state.tiles[i], img = this.plants[i];
+      img.setVisible(t !== null);
+      if (!t) continue;
+      const progress = this.farm.progress(t);
+      const stage = progress >= 1 ? STAGES - 1 : t.regrow ? 2 : Math.floor(progress * (STAGES - 1));
+      const key = this.plantTexture(t.crop, stage);
+      if (img.texture.key !== key) img.setTexture(key).setSize(PLANT_W, PLANT_H);
+      // Ripe plants bounce a little so they stand out.
+      img.setScale(1, stage === STAGES - 1 && !this.calm.matches ? 1 + Math.max(0, Math.sin(time / 260 + i * 0.7)) * 0.07 : 1);
+    }
+  }
+
+  /** The herds stroll about: a few steps, a rest, a few steps. */
+  private drawAnimals(time: number, delta: number): void {
+    for (const id of PEN_IDS) {
+      const { animals } = this.farm.state.pens[id], list = this.walkers[id];
+      const left = SITES[id].x + MEADOW.x + 9, top = SITES[id].y + 8, w = MEADOW.w - 18, h = MEADOW.h - 16;
+      const spot = (): { x: number; y: number } => ({ x: left + Math.random() * w, y: top + Math.random() * h });
+      const count = id === 'hives' ? 0 : animals.length;
+      while (list.length > count) list.pop()!.img.destroy();
+      while (list.length < count) {
+        const { x, y } = spot();
+        list.push({ img: this.add.image(x, y, '__DEFAULT').setOrigin(0.5, 1), x, y, tx: x, ty: y, rest: time + Math.random() * 6000 });
+      }
+      list.forEach((a, i) => {
+        const dx = a.tx - a.x, dy = a.ty - a.y, far = Math.hypot(dx, dy), step = (delta / 1000) * (id === 'coop' ? 11 : 7);
+        const walking = far > 0.5 && !this.calm.matches;
+        if (walking) {
+          a.x += (dx / far) * Math.min(step, far);
+          a.y += (dy / far) * Math.min(step, far);
+          a.rest = time + 1500 + Math.random() * 7000;
+        } else if (time > a.rest) {
+          const to = spot();
+          a.tx = to.x;
+          a.ty = to.y;
+        }
+        const animal = animals[i], young = sizeOf(pen(id), animal.meals) === 'young';
+        const key = `small-${id}-${animal.look}-${young}-${walking ? Math.floor(time / 200 + i) % 2 : 0}`;
+        if (!this.textures.exists(key)) this.textures.addCanvas(key, drawSmall(id, animal.look, young, +key.at(-1)!));
+        a.img.setTexture(key).setSize(SMALL.w, SMALL.h).setOrigin(0.5, 1).setPosition(Math.round(a.x), Math.round(a.y)).setDepth(7 + (a.y - SITES[id].y) / 100);
+        if (walking) a.img.setFlipX(dx > 0);
+      });
+    }
+    const bees = this.farm.state.pens.hives.animals.length;
+    this.bees.forEach((b, i) => {
+      b.setVisible(bees > 0 && i < bees * 3 && !this.calm.matches);
+      const t = time / 900 + i * 2.3;
+      b.setPosition(Math.round(SITES.hives.x + Math.sin(t) * 26 + Math.sin(t * 2.7) * 6), Math.round(SITES.hives.y + 8 + Math.cos(t * 1.4) * 12));
+    });
+  }
+
+  private tilesOf(plot: number): number[] {
+    return Array.from({ length: TILES_PER_PLOT }, (_, k) => plot * TILES_PER_PLOT + k);
+  }
+
+  private place(el: HTMLElement, x: number, y: number, up = 70): void {
+    if (!el.isConnected) this.overlay.append(el);
+    const at = this.toScreen(x, y);
+    el.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(-50%, -${up}%)`;
+  }
+
+  private drawBadges(): void {
+    for (let p = 0; p < PLOT_COUNT; p++) {
+      const ripe = this.farm.state.plots[p] ? this.tilesOf(p).filter((i) => this.farm.isRipe(i)).length : 0;
+      if (!ripe) {
+        this.badges[p]?.remove();
+        this.badges[p] = undefined;
+        continue;
+      }
+      const badge = (this.badges[p] ??= h('div', { className: 'badge' }));
+      const text = `${ripe} ripe`;
+      if (badge.textContent !== text) badge.textContent = text;
+      const { x, y } = plotPos(p);
+      this.place(badge, x + PLOT.w / 2, y + PLOT.h);
+    }
+    for (const id of IDS) {
+      const { badge, art } = this.sites[id];
+      const build = this.farm.buildOf(id);
+      const herd = isPenId(id) ? this.farm.state.pens[id].animals : [];
+      const tanks = id === 'jetty' ? this.farm.state.tanks.slice(0, this.farm.tankCount).map((_, i) => this.farm.tankStatus(i)).filter((s) => s !== 'empty') : [];
+      const water = id === 'jetty' ? tanks.filter((s) => s === 'ready').length + this.farm.state.traps.filter((t) => t.done <= this.farm.now()).length : 0;
+      const beds = id === 'greenhouse' ? this.farm.state.tiles.filter((_, i) => i >= OUTSIDE && this.farm.isRipe(i)).length : 0;
+      const dishes = build ? 0 : water + beds + herd.filter((a) => this.farm.status(a) === 'ready').length
+        + STATIONS.filter((s) => s.at === id).reduce((n, s) => n + this.farm.state.kitchen[s.id].jobs.filter((j) => j.done <= this.farm.now()).length, 0);
+      const hungry = !build && !dishes && ((herd.length > 0 && herd.every((a) => this.farm.status(a) === 'hungry')) || (tanks.length > 0 && tanks.every((s) => s === 'hungry')));
+      const ready = !build && !dishes && !hungry && this.isOpen(id) && this.farm.blocker(id) === undefined;
+      if (!build && !ready && !dishes && !hungry) {
+        badge.remove();
+        continue;
+      }
+      const text = build ? duration(Math.max(0, build.done - this.farm.now())) : dishes ? `${dishes} ${beds ? 'ripe' : 'ready'}` : hungry ? 'Hungry' : '';
+      if (badge.textContent !== text) badge.textContent = text;
+      badge.classList.toggle('ready', ready);
+      this.place(badge, SITES[id].x, SITES[id].y + art.box.y - (ready ? 3 : 1), 100);
+    }
+  }
+
+  /** The notes on the board, and how many orders can be delivered. */
+  private drawBoard(hot: boolean): void {
+    const { farm } = this, open = hasBoard(farm.level);
+    this.board.setVisible(open);
+    const ready = open ? farm.ordersReady : 0, presents = open ? farm.state.presents : 0;
+    if (!open) return this.boardBadge.remove();
+    const notes = Math.min(ORDERS_AT.at(-1)!, farm.state.orders.filter(isOrder).length);
+    const key = `board-${notes}-${hot}-${this.season === 3}`;
+    if (!this.textures.exists(key)) this.textures.addCanvas(key, this.season === 3 ? snowed(drawBoard(notes, hot), 33) : drawBoard(notes, hot));
+    this.board.setTexture(key).setY(BOARD.y - 35 - (hot && !this.calm.matches ? 2 : 0));
+    if (!ready && !presents) return this.boardBadge.remove();
+    const text = presents ? 'Present' : `${ready} ready`;
+    if (this.boardBadge.textContent !== text) this.boardBadge.textContent = text;
+    this.place(this.boardBadge, BOARD.x - 1, BOARD.y - 35, 100);
+  }
+
+  private drawHover(time: number): void {
+    const { mouse, farm, ui } = this;
+    const idle = !mouse || ui.busy || this.pan?.moved;
+    const at = mouse && this.toWorld(mouse.x, mouse.y);
+    const board = !idle && at !== undefined && this.onBoard(at.x, at.y);
+    this.drawBoard(board);
+    const site = idle || !at || board ? undefined : this.siteAt(at.x, at.y);
+    for (const id of IDS) {
+      const s = this.sites[id], open = this.isOpen(id), hot = id === site;
+      const up = hot && !this.calm.matches ? 2 : 0;
+      // The awning swings, doors stay open.
+      const swing = id !== 'market' || this.calm.matches || Math.floor(time / 260) % 2 === 0;
+      s.image.setVisible(open).setY(SITES[id].y - BASE - up);
+      s.outline.setVisible(open && hot).setY(SITES[id].y - BASE - up);
+      s.scaffold.setVisible(farm.buildOf(id) !== undefined);
+      if (!open) continue;
+      s.image.setTexture(this.texture(id, hot && swing ? 'open' : 'art'));
+      if (hot) s.outline.setTexture(this.texture(id, 'line'));
+    }
+
+    this.hover.setVisible(false);
+    if (idle || !at) {
+      ui.hideTip();
+      this.game.canvas.style.cursor = this.pan?.moved ? 'grabbing' : 'default';
+      return;
+    }
+    const plot = plotAt(at.x, at.y);
+    let cursor = 'pointer';
+    if (board) ui.showNameTip(mouse.x, mouse.y, 'Orders');
+    else if (site) ui.showBuildingTip(mouse.x, mouse.y, site);
+    else if (plot !== undefined && (farm.state.plots[plot] || plot === farm.nextPlot)) {
+      const pos = plotPos(plot);
+      this.hover.setPosition(pos.x, pos.y).setVisible(true);
+      if (farm.state.plots[plot]) ui.showPlotTip(mouse.x, mouse.y, this.tilesOf(plot));
+      else ui.hideTip();
+    } else {
+      ui.hideTip();
+      cursor = 'grab';
+    }
+    this.game.canvas.style.cursor = cursor;
+  }
+
+  /** A hand shows the first steps, without words. */
+  private drawGuide(): void {
+    const { stats } = this.farm.state;
+    const { farm, ui } = this;
+    if (ui.busy || this.pan) return ui.guide();
+    const ripe = farm.state.tiles.findIndex((_, i) => farm.isRipe(i));
+    const roof = (id: BuildingId): { x: number; y: number } => this.toScreen(SITES[id].x, SITES[id].y + this.sites[id].art.box.y / 2);
+    if (!stats.sown) ui.guide({ kind: 'tap', ...this.plotCenter(START_PLOT) });
+    else if (!stats.harvested) ui.guide(ripe < 0 ? undefined : { kind: 'tap', ...this.plotCenter(Math.floor(ripe / TILES_PER_PLOT)) });
+    else if (!stats.earned) ui.guide(farm.stored('silo') > 12 ? { kind: 'tap', ...roof('market') } : undefined);
+    else if (!stats.cooked) ui.guide(farm.amount('wheat') > 1 ? { kind: 'tap', ...roof('farmhouse') } : undefined);
+    else if (farm.level === 1 && farm.blocker('oak') === undefined) ui.guide({ kind: 'tap', ...roof('oak') });
+    else ui.guide();
+  }
+
+  private drawAmbience(time: number): void {
+    const hour = hourAt(this.farm.now());
+    this.ui.setClock(clockText(hour));
+    this.light.setFillStyle(tintAt(hour));
+    for (const g of this.glow) g.setVisible(isDark(hour));
+    const { chimney } = this.sites.farmhouse.art;
+    if (this.calm.matches || !chimney) {
+      this.smoke.forEach((s) => s.setVisible(false));
+      return;
+    }
+    for (const w of this.waves) w.setAlpha(0.45 + 0.45 * Math.sin(time / 900 + ((w.getData('t') as number | undefined) ?? 0)));
+    this.smoke.forEach((s, i) => {
+      const t = (time / 4200 + i / this.smoke.length) % 1;
+      s.setPosition(SITES.farmhouse.x + chimney.x + Math.round(Math.sin(t * 5 + i) * 3 + t * 8), GROUND + chimney.y - Math.round(t * 26)).setAlpha(0.75 * (1 - t)).setScale(1 + t);
+    });
+  }
+}

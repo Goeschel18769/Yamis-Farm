@@ -1,0 +1,94 @@
+import { PENS } from './animals';
+import { CROPS } from './crops';
+import { FISH, fish } from './fish';
+import type { Game } from './game';
+import { DISHES, starsOf } from './recipes';
+
+export type GoalGroup = 'field' | 'kitchen' | 'animals' | 'water' | 'village';
+export const GOAL_GROUPS: readonly (readonly [GoalGroup, string])[] = [['field', 'Field'], ['kitchen', 'Kitchen'], ['animals', 'Animals'], ['water', 'Water'], ['village', 'Village']];
+
+/** Something to reach once. It pays gems, the second currency. */
+export interface Goal {
+  id: string;
+  group: GoalGroup;
+  name: string;
+  text: string;
+  /** Picture: an item, or "building:oak", "animal:coop", "fish:trout", or one of a few symbols. */
+  icon: string;
+  target: number;
+  gems: number;
+  /** How far the player is. */
+  value: (g: Game) => number;
+}
+
+const num = (n: number): string => n.toLocaleString('en-US');
+const herd = (g: Game): number => PENS.reduce((n, p) => n + g.state.pens[p.id].animals.length, 0);
+const caught = (g: Game): number => Object.values(g.state.caught).reduce((n, c) => n + c.n, 0);
+
+type Row = [name: string, text: string, icon: string, target: number, gems: number, value: Goal['value']];
+const ROWS: Record<GoalGroup, Row[]> = {
+  field: [
+    ['First Sheaf', 'Harvest # plants', 'wheat', 10, 5, (g) => g.state.stats.harvested],
+    ['Green Thumb', 'Harvest # plants', 'carrot', 250, 10, (g) => g.state.stats.harvested],
+    ['Harvest Hero', 'Harvest # plants', 'corn', 2_500, 20, (g) => g.state.stats.harvested],
+    ['Golden Fields', 'Harvest # plants', 'sunflower', 15_000, 50, (g) => g.state.stats.harvested],
+    ['Colorful Fields', 'Harvest # different crops', 'tomato', 10, 10, (g) => g.state.grown.length],
+    ['Seed Keeper', 'Harvest # different crops', 'eggplant', 25, 20, (g) => g.state.grown.length],
+    ['Every Seed', 'Harvest every crop there is', 'saffron', CROPS.length, 50, (g) => g.state.grown.length],
+    ['Wide Open Land', 'Own # pieces of land', 'land', 10, 20, (g) => g.plotsOwned],
+    ['Under Glass', 'Build the greenhouse', 'building:greenhouse', 1, 10, (g) => g.state.buildings.greenhouse],
+  ],
+  kitchen: [
+    ['First Loaf', 'Cook something', 'bread', 1, 5, (g) => g.state.stats.cooked],
+    ['Home Cook', 'Cook # dishes', 'garden-soup', 50, 10, (g) => g.state.stats.cooked],
+    ['Village Chef', 'Cook # dishes', 'hat', 500, 20, (g) => g.state.stats.cooked],
+    ['Master Chef', 'Cook # dishes', 'building:farmhouse', 2_500, 50, (g) => g.state.stats.cooked],
+    ['Recipe Hunter', 'Cook # different dishes', 'pancakes', 15, 10, (g) => g.state.dishes.length],
+    ['Open Cookbook', 'Cook # different dishes', 'lasagne', 45, 20, (g) => g.state.dishes.length],
+    ['Every Page', 'Cook every dish there is', 'book', DISHES.length, 100, (g) => g.state.dishes.length],
+    ['Three Stars', 'Cook a dish with three stars', 'star', 1, 10, (g) => +(Object.values(g.state.kitchen).some((k) => k.jobs.some((j) => starsOf(j.dish) === 3)) || g.state.barn.some((s) => s !== null && starsOf(s.id) === 3))],
+    ['Right on Time', 'Hit the green zone # times', 'clock', 25, 10, (g) => g.state.counts.hits],
+  ],
+  animals: [
+    ['New Friend', 'Bring an animal home', 'animal:coop', 1, 5, herd],
+    ['Given Name', 'Give an animal a name', 'animal:goatshed', 1, 5, (g) => +PENS.some((p) => g.state.pens[p.id].animals.some((a) => a.name))],
+    ['Fresh Every Day', 'Collect from your animals # times', 'egg', 100, 10, (g) => g.state.counts.gathered],
+    ['Busy Barns', 'Collect from your animals # times', 'milk', 1_000, 50, (g) => g.state.counts.gathered],
+    ['Full Barnyard', 'Have all # kinds at the same time', 'animal:fold', PENS.length, 20, (g) => PENS.filter((p) => g.state.pens[p.id].animals.length > 0).length],
+    ['Large Herd', 'Have # animals at the same time', 'animal:cowbarn', 20, 20, herd],
+    ['Little One', 'Have a young one on its way', 'animal:pigpen', 1, 20, (g) => +PENS.some((p) => g.state.pens[p.id].baby !== undefined)],
+    ['Nothing Wasted', 'Spread # bone meal', 'bone-meal', 50, 10, (g) => g.state.counts.spread],
+    ['Fine Cuts', 'Raise the butcher to level #', 'building:butcher', 3, 20, (g) => g.state.buildings.butcher],
+  ],
+  water: [
+    ['First Catch', 'Catch a fish', 'fish:roach', 1, 5, caught],
+    ['Patient Hands', 'Catch # fish', 'fish:trout', 100, 20, caught],
+    ['Calm Waters', 'Catch # fish', 'building:jetty', 500, 50, caught],
+    ['Angler', 'Catch # different fish', 'fish:perch', 8, 10, (g) => Object.keys(g.state.caught).length],
+    ['Fish Book', 'Catch every fish there is', 'fish:koi', FISH.length, 100, (g) => Object.keys(g.state.caught).length],
+    ['Big One', 'Catch a fish of # kg', 'fish:sturgeon', 50, 20, (g) => Math.floor(Math.max(0, ...Object.values(g.state.caught).map((c) => c.best)) / 1000)],
+    ['Living Legend', 'Catch a legendary fish', 'fish:moon-carp', 1, 50, (g) => Object.keys(g.state.caught).filter((id) => fish(id).rarity === 'legendary').length],
+    ['Trap Setter', 'Pull up # fish traps', 'trap', 25, 10, (g) => g.state.counts.traps],
+    ['Pond Keeper', 'Net your fish ponds # times', 'fish:carp', 20, 20, (g) => g.state.counts.netted],
+  ],
+  village: [
+    ['First Savings', 'Earn # coins', 'coin', 1_000, 5, (g) => g.state.stats.earned],
+    ['Merchant', 'Earn # coins', 'building:market', 50_000, 20, (g) => g.state.stats.earned],
+    ['Tycoon', 'Earn # coins', 'coin', 500_000, 50, (g) => g.state.stats.earned],
+    ['Good Neighbor', 'Deliver # orders', 'note', 10, 10, (g) => g.state.delivered],
+    ['Talk of the Village', 'Deliver # orders', 'present', 100, 50, (g) => g.state.delivered],
+    ['Growing Up', 'Reach farm level #', 'building:oak:3', 3, 5, (g) => g.level],
+    ['Big Farm', 'Reach farm level #', 'building:oak:6', 6, 20, (g) => g.level],
+    ['Mighty Oak', 'Reach farm level #', 'building:oak:10', 10, 100, (g) => g.level],
+    ['Full Circle', 'Live through all # seasons', 'season', 4, 20, (g) => (g.season === undefined ? 0 : Math.min(4, g.state.seen + 1))],
+  ],
+};
+
+export const GOALS: readonly Goal[] = GOAL_GROUPS.flatMap(([group]) => ROWS[group].map(([name, text, icon, target, gems, value]) => ({
+  id: name.toLowerCase().replaceAll(' ', '-'), group, name, text: text.replace('#', num(target)), icon, target, gems, value,
+})));
+export const goal = (id: string): Goal => GOALS.find((g) => g.id === id)!;
+
+/** What is counted only for goals. */
+export type Count = 'hits' | 'gathered' | 'spread' | 'traps' | 'netted';
+export const COUNTS: readonly Count[] = ['hits', 'gathered', 'spread', 'traps', 'netted'];

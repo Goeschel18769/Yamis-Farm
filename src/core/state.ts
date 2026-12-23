@@ -1,0 +1,407 @@
+import {
+  CHEST_COLS, CHEST_ROWS, BUILDERS, GLASS_PLOTS, GLUT, MAX_PLACES, ORDERS_AT, PLOTS_AT, PRESENT_EVERY, PLOT_COUNT, START_COINS, START_PLACES, START_PLOT, START_WHEAT, STORE_AT, SUPPLY_AT, SWAP_MS, TILE_COUNT, TILES_PER_PLOT, UPGRADES, isGlassPlot,
+  type BuildingId,
+} from './balance';
+import { BREEDING, LOOKS, MAX_NAME, PENS, type PenId } from './animals';
+import { CROPS, crop, isCropId } from './crops';
+import { FISH, MAX_TANKS, TANKS_AT, TRAPS_AT, TRAP_MS, canBreed, fish, isWaterId, tankMs, water, type WaterId } from './fish';
+import { COUNTS, GOALS, type Count } from './goals';
+import { ACTIONS, HARVEST, type Action } from './harvest';
+import { DISHES, STATIONS, baseOf, isDishId, isGoodId, recipe, type StationId } from './recipes';
+import { SEASON_MS, YEAR_MS, seasonCount } from './seasons';
+
+export const SAVE_VERSION = 9;
+
+export interface Tile {
+  crop: string;
+  /** When it was sown, or for a tree last harvested (ms since epoch). In the future for a tree that rests until its season. */
+  at: number;
+  /** True for a tree that has been harvested before: it stays fully grown. */
+  regrow?: true;
+  /** Bit mask of the parts already taken off a ripe plant. */
+  picked?: number;
+  /** Bone meal was spread here. */
+  meal?: true;
+}
+
+export interface Animal {
+  name?: string;
+  /** Which coat it has. */
+  look: number;
+  /** Meals so far. That is its age. */
+  meals: number;
+  /** When its product is ready. Missing while it is hungry. */
+  done?: number;
+  /** When it was fed, for the progress bar. */
+  from?: number;
+}
+
+export interface Herd {
+  animals: Animal[];
+  /** When a young one is born. */
+  baby?: number;
+}
+
+export interface Trap {
+  water: WaterId;
+  /** Where it floats, both from 0 to 1. */
+  x: number;
+  y: number;
+  start: number;
+  done: number;
+}
+
+/** A fish pond with two of a kind in it. */
+export interface Tank {
+  fish: string;
+  /** When the next ones can be netted. Missing while they are hungry. */
+  done?: number;
+  from?: number;
+}
+
+/** How many of a fish were caught by hand, and the heaviest in grams. */
+export interface Catch {
+  n: number;
+  best: number;
+}
+
+/** What somebody in the village would like to have. */
+export interface Order {
+  /** Place in the list of customers. */
+  who: number;
+  needs: { id: string; n: number }[];
+  coins: number;
+}
+/** An empty hook on the board, until the next order comes. */
+export interface Wait {
+  until: number;
+}
+export const isOrder = (o: Order | Wait | undefined): o is Order => o !== undefined && 'needs' in o;
+
+export interface Stack {
+  /** A crop, or a dish with its stars. */
+  id: string;
+  n: number;
+}
+
+export interface Build {
+  id: BuildingId;
+  start: number;
+  done: number;
+}
+
+export interface Job {
+  /** What comes out, with stars. */
+  dish: string;
+  start: number;
+  done: number;
+  /** The timing game was played for this one. */
+  tried?: true;
+}
+
+export interface Station {
+  jobs: Job[];
+  /** Dishes that fit on it. */
+  places: number;
+}
+
+export interface State {
+  version: number;
+  coins: number;
+  /** The second currency. Only goals bring it, and nothing costs any yet. */
+  gems: number;
+  /** Goals that were reached, and those whose gems were collected. */
+  reached: string[];
+  taken: string[];
+  /** Kinds of crops harvested and dishes cooked so far. */
+  grown: string[];
+  dishes: string[];
+  counts: Record<Count, number>;
+  buildings: Record<BuildingId, number>;
+  builders: number;
+  /** Upgrades under way. */
+  builds: Build[];
+  /** The silo holds crops, the barn everything else. How things are arranged is up to the player. */
+  silo: (Stack | null)[];
+  barn: (Stack | null)[];
+  kitchen: Record<StationId, Station>;
+  pens: Record<PenId, Herd>;
+  /** The fish book: everything that was ever on the hook. */
+  caught: Record<string, Catch>;
+  traps: Trap[];
+  tanks: (Tank | null)[];
+  /** What the market ran low on: units missing at a point in time. */
+  bought: Record<string, { n: number; at: number }>;
+  /** Units sold lately, which keep the price down. */
+  sold: Record<string, { n: number; at: number }>;
+  /** When the first spring began. Missing until the farm is big enough. */
+  spring?: number;
+  /** Seasons since then that the player has been told about. */
+  seen: number;
+  orders: (Order | Wait)[];
+  /** Orders delivered so far, presents not opened yet, and saplings that cost nothing. */
+  delivered: number;
+  presents: number;
+  saplings: number;
+  plots: boolean[];
+  tiles: (Tile | null)[];
+  /** Harvest gestures the player has done before. */
+  learned: Action[];
+  stats: { sown: number; harvested: number; earned: number; cooked: number };
+  savedAt: number;
+}
+
+export const emptyChest = (): (Stack | null)[] => Array.from({ length: CHEST_COLS * CHEST_ROWS }, () => null);
+
+/** Puts goods on a matching stack, else into a free slot. Adds a row when the chest has no free slot. */
+export function store(slots: (Stack | null)[], id: string, n: number): void {
+  const same = slots.find((s) => s?.id === id);
+  if (same) {
+    same.n += n;
+    return;
+  }
+  let free = slots.indexOf(null);
+  if (free < 0) {
+    free = slots.length;
+    slots.push(...Array.from({ length: CHEST_COLS }, () => null));
+  }
+  slots[free] = { id, n };
+}
+
+export function newState(now: number): State {
+  const silo = emptyChest();
+  store(silo, 'wheat', START_WHEAT);
+  return {
+    version: SAVE_VERSION,
+    coins: START_COINS,
+    gems: 0,
+    reached: [],
+    taken: [],
+    grown: [],
+    dishes: [],
+    counts: { hits: 0, gathered: 0, spread: 0, traps: 0, netted: 0 },
+    // Everything that has no first upgrade stands there from the start.
+    buildings: Object.fromEntries(Object.entries(UPGRADES).map(([id, list]) => [id, list[0].level - 1])) as State['buildings'],
+    builders: 1,
+    builds: [],
+    silo,
+    barn: emptyChest(),
+    kitchen: Object.fromEntries(STATIONS.map((k) => [k.id, { jobs: [], places: START_PLACES }])) as unknown as State['kitchen'],
+    pens: Object.fromEntries(PENS.map((p) => [p.id, { animals: [] }])) as unknown as State['pens'],
+    caught: {},
+    traps: [],
+    tanks: Array.from({ length: MAX_TANKS }, () => null),
+    bought: {},
+    sold: {},
+    seen: 0,
+    orders: [],
+    delivered: 0,
+    presents: 0,
+    saplings: 0,
+    plots: Array.from({ length: PLOT_COUNT }, (_, i) => i === START_PLOT),
+    tiles: Array.from({ length: TILE_COUNT }, () => null),
+    learned: [],
+    stats: { sown: 0, harvested: 0, earned: 0, cooked: 0 },
+    savedAt: now,
+  };
+}
+
+/** Whether a plot belongs to the farm: land that was bought, or a bed in the greenhouse. */
+export const ownsPlot = (state: State, plot: number): boolean => (isGlassPlot(plot) ? plot - PLOT_COUNT < Math.min(state.buildings.greenhouse, GLASS_PLOTS) : state.plots[plot] === true);
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const count = (v: unknown, fallback = 0): number =>
+  typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(Math.floor(v), Number.MAX_SAFE_INTEGER) : fallback;
+
+/** Brings saves from earlier versions up to date, without taking anything away. */
+function upgrade(input: Record<string, unknown>): Record<string, unknown> {
+  let raw = input;
+  if (raw.version === 1) {
+    // Version 1 kept a plain list of goods and used half as many experience points.
+    const slots = emptyChest();
+    if (isRecord(raw.stock)) for (const [id, n] of Object.entries(raw.stock)) if (isCropId(id) && count(n) > 0) store(slots, id, count(n));
+    // From version 4 on a stack names its content "id".
+    raw = { ...raw, version: 2, slots, xp: count(raw.xp) * 2 };
+  }
+  if (raw.version === 2) {
+    // Version 2 had player levels. The farmhouse gets the level that covers every crop and plot it had.
+    let level = 1;
+    while (level < 99 && count(raw.xp) >= 2 * Math.round(12 * level ** 1.8)) level++;
+    const reached = (at: number[]): number => at.filter((l) => l <= level).length;
+    const owned = Array.isArray(raw.plots) ? raw.plots.filter((p) => p === true).length : 1;
+    const places = [60, 100, 150, 220, 320, 450, 650, 1_000][Math.min(count(raw.barn), 7)];
+    raw = {
+      ...raw,
+      version: 3,
+      buildings: {
+        farmhouse: Math.max(1 + reached([4, 7, 10, 13, 16, 20, 25, 31, 38]), PLOTS_AT.findIndex((n) => n >= Math.min(owned, PLOT_COUNT))),
+        silo: STORE_AT.findIndex((n) => n >= places),
+        toolshed: reached([6, 14, 22, 35]),
+      },
+    };
+  }
+  if (raw.version === 3) {
+    // Version 3 had no kitchen, and the farmhouse carried the level that the oak has now. The house keeps its size.
+    const b = isRecord(raw.buildings) ? raw.buildings : {};
+    raw = {
+      ...raw,
+      version: 4,
+      buildings: { ...b, oak: b.farmhouse, barn: 1 },
+      builds: Array.isArray(raw.builds) ? raw.builds.map((k: unknown) => (isRecord(k) && k.id === 'farmhouse' ? { ...k, id: 'oak' } : k)) : [],
+      silo: Array.isArray(raw.slots) ? raw.slots.map((k: unknown) => (isRecord(k) ? { id: k.id ?? k.crop, n: k.n } : null)) : [],
+    };
+  }
+  if (raw.version === 4) {
+    // Version 4 gave places and the second builder away with the levels. Whoever has them keeps them.
+    const b = isRecord(raw.buildings) ? raw.buildings : {}, k = isRecord(raw.kitchen) ? raw.kitchen : {};
+    const house = count(b.farmhouse, 1), places = [0, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6][Math.min(house, 10)];
+    raw = {
+      ...raw,
+      version: 5,
+      builders: count(b.oak) >= 5 ? 2 : 1,
+      kitchen: Object.fromEntries(STATIONS.map((s) => [s.id, { ...(isRecord(k[s.id]) ? k[s.id] as object : {}), places: s.at === 'farmhouse' && s.house <= house ? places : START_PLACES }])),
+    };
+  }
+  if (typeof raw.version === 'number' && raw.version < 9) {
+    // Version 9 brought goals. Nobody wrote down what had grown or been cooked before, so whatever lies around counts.
+    const ids = (list: unknown, key: string): unknown[] => (Array.isArray(list) ? list.map((k: unknown) => (isRecord(k) ? k[key] : undefined)) : []);
+    const jobs = isRecord(raw.kitchen) ? Object.values(raw.kitchen).flatMap((k) => (isRecord(k) ? ids(k.jobs, 'dish') : [])) : [];
+    raw = { ...raw, grown: ids(raw.silo, 'id'), dishes: [...ids(raw.barn, 'id'), ...jobs].map((id) => (typeof id === 'string' ? baseOf(id) : id)) };
+  }
+  // Version 6 brought animals, version 7 fish, version 8 seasons and orders. Older saves simply have none.
+  return raw;
+}
+
+/** Slots of a chest, with everything dropped that does not belong there. */
+function readChest(input: unknown, fits: (id: unknown) => id is string): (Stack | null)[] {
+  const list: unknown[] = Array.isArray(input) ? input.slice(0, 1000) : [];
+  const read = list.map((s): Stack | null => (isRecord(s) && fits(s.id) && count(s.n) > 0 ? { id: s.id, n: count(s.n) } : null));
+  const size = Math.max(CHEST_COLS * CHEST_ROWS, Math.ceil(read.length / CHEST_COLS) * CHEST_COLS);
+  return Array.from({ length: size }, (_, i) => read[i] ?? null);
+}
+
+/**
+ * Builds a valid state from untrusted JSON (a save file or browser storage).
+ * Throws when it is not a save at all, and repairs or drops single bad values.
+ */
+export function parseState(input: unknown, now: number): State {
+  if (!isRecord(input) || !Array.isArray(input.tiles) || !Array.isArray(input.plots)) throw new Error('This is not a Yami\'s Farm save.');
+  if (typeof input.version !== 'number' || input.version > SAVE_VERSION) throw new Error('This save comes from a newer version of the game.');
+  const raw = upgrade(input);
+
+  const state = newState(now);
+  state.coins = count(raw.coins);
+  state.gems = count(raw.gems);
+  const known = (list: unknown, of: readonly { id: string }[]): string[] => (Array.isArray(list) ? of.map((k) => k.id).filter((id) => (list as unknown[]).includes(id)) : []);
+  state.taken = known(raw.taken, GOALS);
+  state.reached = GOALS.map((k) => k.id).filter((id) => state.taken.includes(id) || known(raw.reached, GOALS).includes(id));
+  state.grown = known(raw.grown, CROPS);
+  state.dishes = known(raw.dishes, DISHES);
+  if (isRecord(raw.counts)) for (const k of COUNTS) state.counts[k] = count(raw.counts[k]);
+  state.savedAt = Math.min(count(raw.savedAt, now), now);
+
+  if (isRecord(raw.buildings)) {
+    const b = raw.buildings;
+    for (const id of Object.keys(UPGRADES) as BuildingId[]) state.buildings[id] = Math.min(Math.max(count(b[id]), UPGRADES[id][0].level - 1), UPGRADES[id].at(-1)!.level);
+  }
+  state.builders = Math.min(Math.max(count(raw.builders), 1), BUILDERS.at(-1)!.n);
+  if (Array.isArray(raw.builds)) for (const b of raw.builds as unknown[]) {
+    if (!isRecord(b) || typeof b.id !== 'string' || !Object.hasOwn(UPGRADES, b.id)) continue;
+    const id = b.id as BuildingId;
+    const step = UPGRADES[id].find((s) => s.level === state.buildings[id] + 1);
+    if (!step || state.builds.some((o) => o.id === id)) continue;
+    // A computer clock that was set back would make the work take forever.
+    const start = Math.min(count(b.start, now), now);
+    state.builds.push({ id, start, done: Math.min(count(b.done), start + step.minutes * 60_000) });
+  }
+  state.silo = readChest(raw.silo, isCropId);
+  state.barn = readChest(raw.barn, isGoodId);
+  if (isRecord(raw.kitchen)) for (const { id } of STATIONS) {
+    const k = raw.kitchen[id];
+    if (!isRecord(k)) continue;
+    const at = state.kitchen[id];
+    at.places = Math.min(Math.max(count(k.places), START_PLACES), MAX_PLACES);
+    let free = 0;
+    for (const j of Array.isArray(k.jobs) ? k.jobs.slice(0, MAX_PLACES) as unknown[] : []) {
+      if (!isRecord(j) || !isDishId(j.dish) || recipe(j.dish).station !== id) continue;
+      // Jobs run one after the other, and none can start later than it was ordered.
+      const start = Math.max(free, Math.min(count(j.start, now), Math.max(now, free)));
+      const done = Math.min(Math.max(count(j.done), start), start + recipe(j.dish).minutes * 60_000);
+      at.jobs.push({ dish: j.dish, start, done, ...(j.tried === true && { tried: true as const }) });
+      free = done;
+    }
+  }
+  if (isRecord(raw.pens)) for (const p of PENS) {
+    const herd = raw.pens[p.id];
+    if (!isRecord(herd) || !Array.isArray(herd.animals)) continue;
+    const at = state.pens[p.id], ms = p.minutes * 60_000;
+    for (const a of herd.animals.slice(0, p.places(state.buildings[p.id])) as unknown[]) {
+      if (!isRecord(a)) continue;
+      const animal: Animal = { look: count(a.look) % LOOKS, meals: count(a.meals) };
+      if (typeof a.name === 'string' && a.name.trim()) animal.name = a.name.trim().slice(0, MAX_NAME);
+      if (a.done !== undefined || !p.feed) {
+        animal.from = Math.min(count(a.from, now), now);
+        animal.done = Math.min(count(a.done, now), animal.from + ms);
+      }
+      at.animals.push(animal);
+    }
+    if (herd.baby !== undefined && at.animals.length < p.places(state.buildings[p.id])) at.baby = Math.min(count(herd.baby, now), now + BREEDING.minutes * 60_000);
+  }
+  const { jetty } = state.buildings;
+  if (isRecord(raw.caught)) for (const f of FISH) {
+    const c = raw.caught[f.id];
+    if (isRecord(c) && count(c.n) > 0) state.caught[f.id] = { n: count(c.n), best: Math.min(Math.max(count(c.best), f.grams[0]), f.grams[1]) };
+  }
+  if (Array.isArray(raw.traps)) for (const t of raw.traps.slice(0, TRAPS_AT[jetty]) as unknown[]) {
+    if (!isRecord(t) || !isWaterId(t.water) || jetty < water(t.water).jetty) continue;
+    const part = (v: unknown): number => (typeof v === 'number' && v >= 0 && v <= 1 ? v : 0.5);
+    const start = Math.min(count(t.start, now), now);
+    state.traps.push({ water: t.water, x: part(t.x), y: part(t.y), start, done: Math.min(count(t.done), start + TRAP_MS) });
+  }
+  if (Array.isArray(raw.tanks)) for (let i = 0; i < TANKS_AT[jetty]; i++) {
+    const t: unknown = raw.tanks[i];
+    if (!isRecord(t) || typeof t.fish !== 'string' || !canBreed(t.fish)) continue;
+    const from = Math.min(count(t.from, now), now);
+    state.tanks[i] = t.done === undefined ? { fish: t.fish } : { fish: t.fish, from, done: Math.min(count(t.done), from + tankMs(fish(t.fish))) };
+  }
+  if (isRecord(raw.bought)) for (const [id, b] of Object.entries(raw.bought)) {
+    if (isCropId(id) && isRecord(b) && count(b.n) > 0) state.bought[id] = { n: Math.min(count(b.n), SUPPLY_AT[state.buildings.market]), at: Math.min(count(b.at), now) };
+  }
+  if (isRecord(raw.sold)) for (const [id, b] of Object.entries(raw.sold)) {
+    if ((isCropId(id) || isGoodId(id)) && isRecord(b) && count(b.n) > 0) state.sold[id] = { n: Math.min(count(b.n), SUPPLY_AT[state.buildings.market] * GLUT.shelves), at: Math.min(count(b.at), now) };
+  }
+  if (raw.spring !== undefined) {
+    state.spring = Math.min(count(raw.spring, now), now);
+    state.seen = Math.min(count(raw.seen), seasonCount(state.spring, now));
+  }
+  if (Array.isArray(raw.orders)) for (const o of raw.orders.slice(0, ORDERS_AT.at(-1)) as unknown[]) {
+    if (!isRecord(o)) continue;
+    const needs = (Array.isArray(o.needs) ? o.needs.slice(0, 3) as unknown[] : []).flatMap((k) => (isRecord(k) && (isCropId(k.id) || isGoodId(k.id)) && count(k.n) > 0 ? [{ id: k.id, n: count(k.n) }] : []));
+    if (needs.length) state.orders.push({ who: count(o.who) % 8, needs, coins: Math.min(count(o.coins), 20_000) });
+    else state.orders.push({ until: Math.min(count(o.until), now + SWAP_MS) });
+  }
+  state.delivered = count(raw.delivered);
+  state.presents = Math.min(count(raw.presents), Math.floor(state.delivered / PRESENT_EVERY));
+  state.saplings = Math.min(count(raw.saplings), 99);
+  if (Array.isArray(raw.learned)) state.learned = ACTIONS.filter((a) => (raw.learned as unknown[]).includes(a));
+  if (isRecord(raw.stats)) {
+    state.stats = { sown: count(raw.stats.sown), harvested: count(raw.stats.harvested), earned: count(raw.stats.earned), cooked: count(raw.stats.cooked) };
+  }
+  const { plots, tiles } = raw as { plots: unknown[]; tiles: unknown[] };
+  state.plots = state.plots.map((start, i) => start || plots[i] === true);
+  state.tiles = state.tiles.map((_, i) => {
+    const t: unknown = tiles[i];
+    if (!ownsPlot(state, Math.floor(i / TILES_PER_PLOT)) || !isRecord(t) || !isCropId(t.crop)) return null;
+    const { plant } = crop(t.crop);
+    // A computer clock that was set back would leave plants stuck in the future.
+    // Only trees wait for a season that is still to come.
+    const tile: Tile = { crop: t.crop, at: Math.min(count(t.at, now), plant === 'tree' && state.spring !== undefined && !isGlassPlot(Math.floor(i / TILES_PER_PLOT)) ? now + YEAR_MS - SEASON_MS : now) };
+    if (t.regrow === true && plant === 'tree') tile.regrow = true;
+    if (t.meal === true) tile.meal = true;
+    const picked = count(t.picked);
+    if (picked > 0 && picked < 2 ** HARVEST[plant].parts - 1) tile.picked = picked;
+    return tile;
+  });
+  return state;
+}

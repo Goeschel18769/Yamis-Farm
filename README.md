@@ -1,0 +1,44 @@
+# Yami's Farm
+
+A cozy pixel art farming game for the browser. Plants keep growing while the game is closed.
+
+## Develop
+
+```bash
+npm install
+npm run dev      # local server with live reload
+npm test         # tests for the game rules
+npm run build    # type check and production build into dist/
+```
+
+## Deploy
+
+In Netlify: Add new project, import this repository, choose the branch `main` and deploy. Build command, output folder and Node version come from `netlify.toml`, there is nothing to fill in and there are no secrets. Every push to the branch deploys again.
+
+## Where things are
+
+| Folder | Content |
+|---|---|
+| `src/core` | Game rules without graphics: crops, prices, saves. Balance values are in `balance.ts`, `crops.ts`, `recipes.ts`, `goods.ts`, `animals.ts`, `fish.ts`, `seasons.ts`, `orders.ts`, `harvest.ts` and `goals.ts`. |
+| `src/art` | All pictures, drawn by code. No image files. |
+| `src/scene` | `FarmScene` is the overview, `FieldScene` the close-up of one plot or a greenhouse bed, `PenScene` the close-up of one pen, `FishScene` the view from the jetty, `TankScene` the fish ponds (Phaser). |
+| `src/audio` | All sound, made by code. No audio files. `songs.ts` holds the music as text, `music.ts` plays it, `effects.ts` has one sound per action, `nature.ts` birds, wind and water, `sound.ts` the sliders. |
+| `src/ui` | Buttons, dialogs and messages (plain DOM). |
+| `docs/concept.html` | Game concept (German). |
+
+Saves live in the browser's local storage. The menu can export and import them.
+
+## Stages
+
+1. **Fields: sow, harvest, sell, buy land, save (done)**
+2. **Close-up views: work the field by hand, storage as a chest, market stall (done)**
+3. **Farmhouse levels, a farm that grows, upgrades that take time, silo, toolshed, buying and replanting crops, in-game Farm Book (done)**
+4. **Old oak that raises the farm level, kitchen, barn, every building upgraded on its own (done)**
+5. **Animals in six pens, livestock market, butcher with a workshop, breeding, 72 dishes (done)**
+6. **Fishing in first person at pond, river and sea, traps, bait, fish ponds, smoker, 20 more dishes (done)**
+7. **Seasons for crops, trees and fish, seasonal looks and prices, orders with presents, greenhouse (done)**
+8. **45 achievements, gems as a second currency (no use yet), music, sounds and nature with their own sliders (done)**
+
+## Test farm
+
+Menu, "Open test farm" starts a second farm with its own save, lots of coins and shortcut buttons (`src/core/dev.ts`). Remove it before the public release.

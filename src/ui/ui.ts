@@ -1,0 +1,1606 @@
+import { BREEDING, MAX_NAME, PENS, SWING_MS, ageOf, isPenId, pen, penSpeed, sizeOf, type PenId } from '../core/animals';
+import { BUILDERS, BUILDING_NAMES, CHEST_COLS, DISH_BONUS, DISH_BONUS_AT, FASTER, FORECAST_AT, HELPER_AT, ORDERS_AT, ORDERS_FARM, PLACES, PLOTS_AT, PLOT_COUNT, PRESENT_EVERY, SWAP_MS, TILES_PER_PLOT, STORE_AT, SUPPLY_AT, UPGRADES, YIELD, isGlassPlot, type BuildingId } from '../core/balance';
+import { CROPS, crop, growMs, type Crop } from '../core/crops';
+import { FISH, HOURS_TEXT, LEGENDS_AT, isFishId, STRONG_TRAPS_AT, TANK, TANKS_AT, TRAPS_AT, TRAP_MS, TRAP_PRICE, WATERS, canBreed, fish, isWaterId, water, weightText, type WaterId } from '../core/fish';
+import type { ChestId, Game } from '../core/game';
+import { hourAt } from '../core/clock';
+import { GOALS, GOAL_GROUPS, goal, type Goal, type GoalGroup } from '../core/goals';
+import { HARVEST, TOOLS } from '../core/harvest';
+import { Sound, type Channel } from '../audio/sound';
+import type { Scene } from '../audio/nature';
+import { CHEATS } from '../core/dev';
+import { CUSTOMERS, hasBoard } from '../core/orders';
+import { ALL_YEAR, SEASONS, SEASONS_AT, SEASON_MS, type Season } from '../core/seasons';
+import { DISHES, STATIONS, basePrice, isDishId, isFree, levelOf, nameOf, recipe } from '../core/recipes';
+import { freshState, type AutoSave, fromText, toText } from '../core/save';
+import { isOrder, type Animal, type Trap } from '../core/state';
+import { animalImage } from '../art/animals';
+import { buildingImage } from '../art/buildings';
+import { cursorImage } from '../art/cursors';
+import { FISH_PIC, fishImage } from '../art/fish';
+import { trapImage } from '../art/water';
+import { bookIcon, checkIcon, clockIcon, coinIcon, cropIcon, gemIcon, hammerIcon, hatIcon, itemIcon, landIcon, noteIcon, placeIcon, presentIcon, seasonIcon, shovelIcon, speakerIcon, starIcon } from '../art/icons';
+import { dishIcon, stationImage } from '../art/kitchen';
+import { personImage } from '../art/people';
+import { roomImage, type RoomId } from '../art/rooms';
+import { duration, h, icon, num } from './dom';
+import { Kitchen, starRow } from './kitchen';
+
+/** "2 Eggs". Most goods are counted like the market does it, without a plural. */
+const units = (n: number, id: string): string => `${n} ${nameOf(id)}${n > 1 && (id === 'egg' || id === 'truffle') ? 's' : ''}`;
+
+/** The drill sows a whole plot with one click. */
+export type Tool = { type: 'seed'; id: string } | { type: 'shovel' } | { type: 'meal' };
+/** Where the player stands: over the farm, in one plot of the field, in a pen, at the water or at the fish ponds. */
+export type View = number | PenId | WaterId | 'tanks' | null;
+export type Child = Node | string | false | null | undefined;
+type Point = { x: number; y: number };
+export type Guide = Point & { kind: 'tap' | 'hold' | 'pull' | 'sow'; via?: Point; to?: Point };
+type MarketTab = 'buy' | 'sell' | 'animals' | 'orders' | 'upgrade';
+/** Shelves of the market, so a full barn still fits on the screen. */
+type Shelf = 'crops' | 'farm' | 'fish' | 'parts' | 'dishes';
+const SHELVES: readonly (readonly [Shelf, string])[] = [['crops', 'Crops'], ['farm', 'Farm'], ['fish', 'Fish'], ['parts', 'Kitchen'], ['dishes', 'Dishes']];
+/** Four rows of cards. More than that get pages, so nothing has to scroll. */
+const PER_PAGE = 44;
+const shelfOf = (id: string): Shelf => (isDishId(id) ? (recipe(id).part ? 'parts' : 'dishes') : isFishId(id) ? 'fish' : CROPS.some((c) => c.id === id) ? 'crops' : 'farm');
+type BookPage = 'howto' | 'goals' | 'crops' | 'animals' | 'fish' | 'dishes' | 'tools';
+
+/** Heads-up display, seed bar, messages and dialogs. All plain DOM on top of the canvas. */
+export class Ui {
+  tool: Tool = { type: 'seed', id: CROPS[0].id };
+  private drillOn = false;
+  /** Set by the field: called while a seed is dragged out of the bar. */
+  onSeedDrag: (x: number, y: number) => void = () => {};
+  /** Set by pens and waters: called while something is dragged out of the bar, and once more when it is let go. The keyboard has no place, so it gives -1. */
+  onDrag: (x: number, y: number, what: string, drop: boolean) => void = () => {};
+  /** Set at start: changes between the farm, a plot of the field and a pen. */
+  onView: (view: View) => void = () => {};
+  /** Set at start: switches between the real farm and the test farm. */
+  saves!: Pick<AutoSave, 'account' | 'switchTo'>;
+
+  /** Everything that can be heard. */
+  readonly sound = new Sound(() => this.scene());
+  private gem = gemIcon();
+  private gems = h('b');
+  private gemChip = h('button', { className: 'chip', title: 'Achievements (T)', onclick: () => this.openBook('goals') }, icon(this.gem, 20), this.gems);
+  private speaker = h('button', { className: 'chip', title: 'Sound', aria: { label: 'Sound' }, onclick: () => this.openSound() });
+  private goalGroup: GoalGroup = 'field';
+  /** The room that is open, for what is heard in there. */
+  private room: RoomId | undefined;
+  private coins = h('b');
+  private purse = h('div', { className: 'chip' });
+  private level = h('b');
+  private fill = { silo: h('b'), barn: h('b') };
+  private clock = h('span', { className: 'chip' });
+  private seeds = h('div', { className: 'seeds', hidden: true, role: 'toolbar', aria: { label: 'Seeds and tools' } });
+  private toasts = h('div', { className: 'toasts', role: 'status' });
+  private tip = h('div', { className: 'tip', hidden: true });
+  private hand = h('div', { className: 'hand', hidden: true, aria: { hidden: 'true' } });
+  private handKey = '';
+  private dialog = h('dialog');
+  private back = h('button', { hidden: true, onclick: () => this.leave() }, '‹ Farm');
+  private view: View = null;
+  /** Leads to the other waters. */
+  private post = h('nav', { className: 'post', hidden: true, aria: { label: 'Signpost' } });
+  private water: WaterId = 'pond';
+  private baitOn = true;
+  private bookFish = FISH[0].id;
+  /** The bar at the bottom of a pen, and at the water. */
+  private penBar = h('div', { className: 'seeds', hidden: true });
+  private penKey = '';
+  private dev = h('div', { className: 'dev', hidden: true });
+  private redraw: (() => void) | undefined;
+  /** Parts of the open dialog that change with the clock. */
+  live: (() => void)[] = [];
+  private seedsKey = '';
+  private tipKey = '';
+  private coin = coinIcon();
+  private time = clockIcon();
+  private seasonChip = h('button', { className: 'chip', hidden: true, onclick: () => this.openSeasons() });
+  private seasonKey = '';
+  private marketTab: MarketTab = 'buy';
+  private shelf: Shelf = 'crops';
+  private shelfPage = 0;
+  private calendar: Season = 0;
+  /** Big cards waiting for their turn. */
+  private news: HTMLElement[] = [];
+  private marketPen: PenId = 'coop';
+  private shopTab: 'animals' | 'workshop' | 'upgrade' = 'animals';
+  private bookPen: PenId = 'coop';
+  private workshop: Kitchen;
+  private marketPick: string = CROPS[0].id;
+  private page: BookPage = 'howto';
+  private bookPick: string = CROPS[0].id;
+  private dishPick: string = DISHES[0].id;
+  private houseTab: 'cook' | 'upgrade' = 'cook';
+  private kitchen: Kitchen;
+
+  constructor(private game: Game, root: HTMLElement, private saveNow: () => void) {
+    this.purse.append(icon(this.coin, 20), this.coins);
+    this.kitchen = new Kitchen(game, this, 'farmhouse');
+    this.workshop = new Kitchen(game, this, 'butcher');
+    const chip = (id: BuildingId, look: number, text: HTMLElement): HTMLElement =>
+      h('button', { className: 'chip', title: BUILDING_NAMES[id], onclick: () => this.openBuilding(id), aria: { label: BUILDING_NAMES[id] } }, icon(buildingImage(id, look), 26), text);
+    root.append(
+      h('header', {},
+        this.back,
+        this.purse,
+        this.gemChip,
+        chip('oak', 3, this.level),
+        chip('silo', 1, this.fill.silo),
+        chip('barn', 1, this.fill.barn),
+        h('span', { className: 'grow' }),
+        this.seasonChip,
+        this.clock,
+        h('button', { className: 'chip', onclick: () => this.openBook(), title: 'Farm Book (H)', aria: { label: 'Farm Book' } }, icon(bookIcon(), 26)),
+        this.speaker,
+        h('button', { onclick: () => this.openMenu() }, 'Menu')),
+      this.dev, this.toasts, this.tip, this.seeds, this.penBar, this.post, this.hand, this.dialog);
+
+    this.dialog.addEventListener('close', () => {
+      if (this.dialog.open) return; // opened again before the event arrived
+      this.redraw = undefined;
+      this.live = [];
+      this.room = undefined;
+      this.sound.play('shut');
+      root.append(this.toasts, ...this.dialog.querySelectorAll('.built'));
+    });
+    this.dialog.addEventListener('click', (e) => { if (e.target === this.dialog) this.dialog.close(); });
+    for (const bar of [this.seeds, this.penBar]) bar.addEventListener('wheel', (e) => { bar.scrollLeft += e.deltaY || e.deltaX; e.preventDefault(); }, { passive: false });
+    this.seeds.addEventListener('pointerdown', (e) => this.dragSeed(e));
+    this.penBar.addEventListener('pointerdown', (e) => this.dragFeed(e));
+    window.addEventListener('keydown', (e) => this.onKey(e));
+
+    // Every button can be heard. What it does has a sound of its own.
+    root.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('button')) this.sound.play('tap'); }, { capture: true });
+    this.drawSpeaker();
+
+    game.on((e) => {
+      if (e.type === 'did') return this.sound.did(e.act, e.id);
+      this.update();
+      if (e.type === 'built') this.showBuilt(e.id, e.level);
+      else if (e.type === 'season') this.showSeason(e.season, e.first);
+      else if (e.type === 'goals') this.showGoals(e.ids);
+    });
+    window.setInterval(() => {
+      game.settle();
+      this.live.forEach((fn) => fn());
+      this.updateSeason();
+    }, 500);
+    this.update();
+  }
+
+  /** What there is to hear right now. */
+  private scene(): Scene {
+    const { game, view } = this, inside = this.inside;
+    return {
+      spot: this.room === 'farmhouse' ? 'kitchen' : view === null ? 'farm' : typeof view === 'number' ? (inside ? 'glass' : 'field') : view,
+      hour: hourAt(game.now()),
+      season: game.season ?? 0,
+      herd: isPenId(view) ? game.state.pens[view].animals.length : 0,
+    };
+  }
+
+  get busy(): boolean {
+    return this.dialog.open;
+  }
+
+  /** Whether a click sows a whole plot right now. */
+  get drill(): boolean {
+    return this.drillOn && this.game.hasTool('drill') && this.tool.type === 'seed' && crop(this.tool.id).plant !== 'tree';
+  }
+
+  // ---- views
+
+  enterField(plot: number): void {
+    this.go(plot);
+  }
+
+  enterWater(id: WaterId | 'tanks'): void {
+    if (id !== 'tanks') this.water = id;
+    this.go(id);
+  }
+
+  /** Whether there is bait on the hook. */
+  get hasBait(): boolean {
+    return this.baitOn && this.game.amount('bait') > 0;
+  }
+
+  enterPen(id: PenId): void {
+    this.go(id);
+  }
+
+  leave(): void {
+    this.go(null);
+  }
+
+  private go(view: View): void {
+    if (view !== this.view) this.sound.play('step');
+    this.view = view;
+    this.back.hidden = view === null;
+    this.seeds.hidden = typeof view !== 'number';
+    this.penBar.hidden = typeof view !== 'string';
+    this.post.hidden = true;
+    this.penKey = '';
+    this.onView(view);
+    this.update();
+  }
+
+  /** Drags feed, traps or fish from the bar to where they belong. */
+  private dragFeed(e: PointerEvent): void {
+    const from = (e.target as HTMLElement).closest<HTMLElement>('[data-feed]'), id = from?.dataset.feed;
+    if (!id || e.button !== 0) return;
+    e.preventDefault();
+    const { hint = '' } = from.dataset;
+    const ghost = h('div', { className: 'ghost', hidden: true }, icon(id === 'trap' ? trapImage() : itemIcon(id), 44));
+    this.penBar.after(ghost);
+    const move = (m: PointerEvent): void => {
+      ghost.hidden = Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 6;
+      ghost.style.left = `${m.clientX}px`;
+      ghost.style.top = `${m.clientY}px`;
+      this.onDrag(m.clientX, m.clientY, id, false);
+    };
+    const end = (m: PointerEvent): void => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      if (ghost.hidden) this.toast(hint);
+      else this.onDrag(m.clientX, m.clientY, id, m.type === 'pointerup');
+      ghost.remove();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  }
+
+  /** Press a seed and drag it over the field to sow, all in one go. */
+  private dragSeed(e: PointerEvent): void {
+    const id = (e.target as HTMLElement).closest<HTMLElement>('[data-tool]')?.dataset.tool;
+    if (!id || e.button !== 0) return;
+    e.preventDefault();
+    // The click that follows picks these two.
+    if (id === 'shovel' || id === 'drill' || id === 'bone-meal') return;
+    this.pick(id);
+    const ghost = h('div', { className: 'ghost', hidden: true }, icon(cropIcon(crop(id)), 40));
+    this.seeds.after(ghost);
+    const move = (m: PointerEvent): void => {
+      const { top } = this.seeds.getBoundingClientRect();
+      ghost.hidden = m.clientY > top;
+      ghost.style.left = `${m.clientX}px`;
+      ghost.style.top = `${m.clientY}px`;
+      if (!ghost.hidden) this.onSeedDrag(m.clientX, m.clientY);
+    };
+    const end = (): void => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      ghost.remove();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  }
+
+  // ---- heads-up display
+
+  private update(): void {
+    const { game } = this;
+    this.coins.textContent = num(game.state.coins);
+    this.level.textContent = String(game.level);
+    this.gems.textContent = num(game.state.gems);
+    this.gemChip.classList.toggle('due', game.claims.length > 0);
+    this.gemChip.setAttribute('aria-label', `${game.state.gems} gems, achievements${game.claims.length ? `, ${game.claims.length} to collect` : ''}`);
+    for (const id of ['silo', 'barn'] as const) {
+      this.fill[id].textContent = `${num(game.stored(id))}/${num(game.capacity(id))}`;
+      this.fill[id].classList.toggle('full', game.room(id) < (id === 'silo' ? YIELD : 1));
+    }
+    this.updateSeason();
+    this.updateSeeds();
+    this.updatePenBar();
+    this.redraw?.();
+  }
+
+  private updateSeason(): void {
+    const { season, seasonLeft } = this.game;
+    const key = season === undefined ? '' : `${season}${Math.ceil(seasonLeft / 60_000)}`;
+    if (key === this.seasonKey) return;
+    this.seasonKey = key;
+    this.seasonChip.hidden = season === undefined;
+    if (season === undefined) return;
+    this.seasonChip.title = `${SEASONS[(season + 1) % 4]} in ${duration(Math.ceil(seasonLeft / 60_000) * 60_000)}`;
+    this.seasonChip.replaceChildren(icon(seasonIcon(season), 24), h('b', {}, SEASONS[season]));
+  }
+
+  /** What can be sown right now: goods from the silo, and trees. */
+  private get sowable(): Crop[] {
+    const { game, tool } = this;
+    const list = CROPS.filter((c) => game.isUnlocked(c) && (c.plant === 'tree' || game.amount(c.id) > 0 || (tool.type === 'seed' && tool.id === c.id)));
+    // What grows here right now comes first.
+    return [...list.filter((c) => this.growsHere(c)), ...list.filter((c) => !this.growsHere(c))];
+  }
+
+  private get inside(): boolean {
+    return typeof this.view === 'number' && isGlassPlot(this.view);
+  }
+
+  private growsHere(c: Crop): boolean {
+    return this.inside || this.game.inSeason(c);
+  }
+
+  private updateSeeds(): void {
+    const { game } = this;
+    const list = this.sowable;
+    const key = `${game.season}${+this.inside}${game.state.saplings}${game.state.buildings.greenhouse}${this.tool.type === 'seed' ? this.tool.id : '-'}${this.tool.type}${game.amount('bone-meal')}${game.hasTool('drill') ? +this.drillOn : ''}|${list.map((c) => `${c.id}${+this.growsHere(c)}${c.sapling ? +(game.state.coins >= c.sapling) : game.amount(c.id)}`).join()}`;
+    if (key === this.seedsKey) return;
+    this.seedsKey = key;
+    const scroll = this.seeds.scrollLeft;
+    const focus = (document.activeElement as HTMLElement | null)?.dataset.tool;
+    const slot = (id: string, name: string, img: string, sub: Node | string, on: boolean, poor = false): HTMLButtonElement => {
+      const b = h('button', { className: poor ? 'slot poor' : 'slot', onclick: () => this.pick(id), aria: { pressed: String(on) } }, icon(img), h('span', {}, name), h('small', {}, sub));
+      b.dataset.tool = id;
+      return b;
+    };
+    this.seeds.replaceChildren(
+      ...(this.inside ? [h('button', { className: 'slot', onclick: () => this.openGreenhouse() }, icon(buildingImage('greenhouse', game.state.buildings.greenhouse), 34), h('span', {}, 'Upgrade'), h('small', {}, `Level ${game.state.buildings.greenhouse}`))] : []),
+      slot('shovel', 'Shovel', shovelIcon(), '', this.tool.type === 'shovel'),
+      ...(game.hasTool('drill') ? [slot('drill', 'Seed Drill', cursorImage('drill'), this.drillOn ? 'On' : 'Off', this.drillOn)] : []),
+      ...(game.amount('bone-meal') || this.tool.type === 'meal' ? [slot('bone-meal', 'Bone Meal', itemIcon('bone-meal'), num(game.amount('bone-meal')), this.tool.type === 'meal', !game.amount('bone-meal'))] : []),
+      ...list.map((c) => {
+        const on = this.tool.type === 'seed' && this.tool.id === c.id;
+        const free = game.state.saplings > 0;
+        const b = c.sapling ? slot(c.id, c.name, cropIcon(c), free ? 'Free' : this.price(c.sapling, 12), on, !free && game.state.coins < c.sapling) : slot(c.id, c.name, cropIcon(c), num(game.amount(c.id)), on, !game.amount(c.id));
+        if (!this.growsHere(c)) {
+          b.classList.add('off');
+          b.title = c.sapling ? `Rests until ${this.nextSeason(c)}` : `Grows again in ${this.nextSeason(c)}`;
+          b.append(icon(seasonIcon(this.seasonAfter(c)), 16));
+        }
+        return b;
+      }),
+      h('button', { className: 'slot', onclick: () => { this.marketTab = 'buy'; this.openBuilding('market'); } }, icon(buildingImage('market', 1), 34), h('span', {}, 'Buy'), h('small', {}, '')));
+    this.seeds.scrollLeft = scroll;
+    if (focus) this.seeds.querySelector<HTMLElement>(`[data-tool="${focus}"]`)?.focus();
+  }
+
+  /** The season in which a crop grows outside again. */
+  private seasonAfter(c: Crop): Season {
+    const now = this.game.season ?? 0;
+    return ALL_YEAR.map((k) => ((now + 1 + k) % 4) as Season).find((k) => c.seasons.includes(k)) ?? now;
+  }
+
+  private nextSeason(c: Crop): string {
+    return SEASONS[this.seasonAfter(c)].toLowerCase();
+  }
+
+  /** Four small pictures, faded where nothing happens. */
+  private seasonRow(list: readonly Season[]): HTMLElement {
+    return h('span', { className: 'year', title: list.map((k) => SEASONS[k]).join(', '), role: 'img', aria: { label: list.map((k) => SEASONS[k]).join(', ') } }, ...ALL_YEAR.map((k) => {
+      const i = icon(seasonIcon(k), 24);
+      i.classList.toggle('faded', !list.includes(k));
+      return i;
+    }));
+  }
+
+  /** Feed on the left, then a new animal and the stable. */
+  private updatePenBar(): void {
+    const { game, view: id } = this;
+    if (id === 'tanks' || isWaterId(id)) return this.updateFishBar(id);
+    if (typeof id !== 'string') return;
+    const p = pen(id), { feed } = p;
+    const all = game.feedsOf(p), have = all.filter((f) => game.amount(f) > 0);
+    const foods = have.length ? have : all.slice(0, 1);
+    const free = game.freePlaces(id), price = game.animalPrice(id), herd = game.state.pens[id].animals.length;
+    const key = [id, game.state.buildings[id], herd, free, price, +(game.state.coins >= price), ...foods.map((f) => f + game.amount(f))].join();
+    if (key === this.penKey) return;
+    this.penKey = key;
+    const { slot } = this;
+    this.penBar.replaceChildren(
+      ...foods.map((f, i) => {
+        const b = this.dragSlot(i ? `feed${i}` : 'feed', f, cropIcon(crop(f)), nameOf(f), num(game.amount(f)), 'Drag it into the trough', game.amount(f) < feed!.n);
+        b.title = `One meal is ${feed!.n} ${nameOf(f)}`;
+        return b;
+      }),
+      ...(feed ? [slot('buy', buildingImage('market', 1), 'Buy feed', '', () => this.shop(have[0] ?? all[0]))] : []),
+      slot('animal', animalImage(id, 'young'), p.animal, free ? this.price(price, 12) : 'Full', () => { this.marketTab = 'animals'; this.marketPen = id; this.openMarket(); }, free > 0 && game.state.coins < price),
+      slot('stable', buildingImage(id, game.state.buildings[id]), 'Upgrade', `${herd}/${game.places(id)}`, () => this.openPen(id)));
+  }
+
+  private slot = (k: string, img: string, name: string, sub: Node | string, go: () => void, poor = false): HTMLButtonElement => {
+    const b = h('button', { className: poor ? 'slot poor' : 'slot', onclick: go }, icon(img, 34), h('span', {}, name), h('small', {}, sub));
+    b.dataset.bar = k;
+    return b;
+  };
+
+  /** A button that is dragged by mouse. The keyboard clicks it. */
+  private dragSlot(k: string, what: string, img: string, name: string, sub: Node | string, hint: string, poor = false): HTMLButtonElement {
+    const b = this.slot(k, img, name, sub, () => {}, poor);
+    b.dataset.feed = what;
+    b.dataset.hint = hint;
+    b.onclick = (e) => { if (!e.detail) this.onDrag(-1, -1, what, true); };
+    return b;
+  }
+
+  /** At the water: bait and traps. At the fish ponds: corn, and fish that could move in. */
+  private updateFishBar(view: WaterId | 'tanks'): void {
+    const { game, slot } = this, { jetty } = game.state.buildings;
+    const bait = game.amount('bait'), corn = game.amount(TANK.feed.id), out = game.state.traps.length;
+    const pairs = view === 'tanks' ? game.contents('barn').filter((id) => canBreed(id)) : [];
+    const poor = game.state.coins < TRAP_PRICE;
+    const key = [view, jetty, bait, +this.baitOn, corn, out, +poor, game.level, ...pairs.map((id) => id + game.amount(id))].join();
+    if (key === this.penKey) return;
+    this.penKey = key;
+    const upgrade = slot('jetty', buildingImage('jetty', jetty), 'Upgrade', `Level ${jetty}`, () => this.openJetty());
+    if (view === 'tanks') {
+      const meal = this.dragSlot('feed', TANK.feed.id, itemIcon(TANK.feed.id), nameOf(TANK.feed.id), num(corn), 'Drag it into a pond', corn < TANK.feed.n);
+      meal.title = `One meal is ${TANK.feed.n} ${nameOf(TANK.feed.id)}`;
+      this.penBar.replaceChildren(meal,
+        slot('buy', buildingImage('market', 1), 'Buy feed', '', () => this.shop(TANK.feed.id)),
+        upgrade,
+        ...pairs.map((id, i) => this.dragSlot(i ? `fish${i}` : 'fish', id, itemIcon(id), nameOf(id), num(game.amount(id)), `Drag ${TANK.stock} of them into a pond`, game.amount(id) < TANK.stock)));
+    } else {
+      const hook = slot('bait', itemIcon('bait'), 'Bait', num(bait), () => {
+        if (!game.amount('bait')) return this.toast('Tie some at the Bait Bench in the workshop');
+        this.baitOn = !this.baitOn;
+        this.updatePenBar();
+      }, !bait);
+      hook.setAttribute('aria-pressed', String(this.hasBait));
+      const max = game.trapsMax;
+      const trap = this.dragSlot('trap', 'trap', trapImage(), `Trap ${max - out}/${max}`, this.price(TRAP_PRICE, 12), out < max ? 'Drag it into the water' : 'All your traps are out', poor || out >= max);
+      this.penBar.replaceChildren(...(bait || game.level >= levelOf('bait') ? [hook] : []), ...(max ? [trap] : []), upgrade);
+    }
+    const places = [...game.waters.map((w) => [w.id, w.name] as const), ...(game.tankCount ? [['tanks', 'Fish Ponds'] as const] : [])];
+    this.post.hidden = places.length < 2;
+    this.post.replaceChildren(...places.map(([id, name]) => {
+      const b = h('button', { className: 'sign', onclick: () => { if (id !== this.view) this.enterWater(id); } }, name);
+      if (id === view) b.setAttribute('aria-current', 'true');
+      return b;
+    }));
+  }
+
+  /** Middle of a button in the bar of a pen or a water. */
+  barPoint(key: 'feed' | 'animal' | 'trap' | 'fish'): Point | undefined {
+    const b = this.penBar.querySelector(`[data-bar=${key}]:not(.poor)`)?.getBoundingClientRect();
+    return b && { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+  }
+
+  price(n: number, size = 16): HTMLElement {
+    return h('span', { className: 'price' }, icon(this.coin, size), num(n));
+  }
+
+  pick(id: string): void {
+    if (id === 'drill') {
+      this.drillOn = !this.drillOn;
+      if (this.drillOn && this.tool.type !== 'seed') this.tool = { type: 'seed', id: CROPS[0].id };
+      return this.updateSeeds();
+    }
+    this.tool = id === 'shovel' ? { type: 'shovel' } : id === 'bone-meal' ? { type: 'meal' } : { type: 'seed', id };
+    this.updateSeeds();
+    this.seeds.querySelector('[aria-pressed=true]:not([data-tool=drill])')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  private onKey(e: KeyboardEvent): void {
+    if (e.ctrlKey || e.metaKey || e.altKey || this.busy) return;
+    const key = e.key.toLowerCase();
+    if (key === 'm') this.openBuilding('market');
+    else if (key === 'i') this.openBuilding('silo');
+    else if (key === 'b') this.openBuilding('barn');
+    else if (key === 'o') this.openBuilding('oak');
+    else if (key === 'f') this.openBuilding('farmhouse');
+    else if (key === 'j') this.openBuilding('jetty');
+    else if (key === 'g') this.openBuilding('greenhouse');
+    else if (key === 'r') this.openOrders();
+    else if (key === 'h') this.openBook();
+    else if (key === 't') this.openBook('goals');
+    else if (key === 'n') this.mute();
+    else if (typeof this.view !== 'number') return;
+    else if (key === '0') this.pick('shovel');
+    else if (key === 'e' && this.game.hasTool('drill')) this.pick('drill');
+    else if (/^[1-9]$/.test(key)) {
+      const c = this.sowable[+key - 1];
+      if (c) this.pick(c.id);
+    }
+  }
+
+  setClock(text: string): void {
+    if (this.clock.textContent !== text) this.clock.textContent = text;
+  }
+
+  // ---- short messages
+
+  /** `heard` is true when something else already sounds for it. */
+  toast(text: string, tone: 'info' | 'good' = 'info', heard = false): void {
+    if ([...this.toasts.children].some((t) => t.textContent === text)) return;
+    const t = h('div', { className: `toast ${tone}` }, text);
+    if (tone === 'info' && !heard) this.sound.play('no', 0.4);
+    // An open dialog covers everything else, so messages have to move into it.
+    (this.dialog.open ? this.dialog : this.dialog.parentElement!).append(this.toasts);
+    this.toasts.append(t);
+    while (this.toasts.children.length > 3) this.toasts.firstChild!.remove();
+    setTimeout(() => t.remove(), tone === 'good' ? 6000 : 3000);
+  }
+
+  /** A little "+2" that rises from a point on the screen. */
+  float(x: number, y: number, img: string, text: string): void {
+    const f = h('div', { className: 'float', style: `left:${x}px;top:${y}px`, aria: { hidden: 'true' } }, icon(img, 20), text);
+    this.hand.before(f);
+    setTimeout(() => f.remove(), 900);
+  }
+
+  /** Coins that fly from a button into the purse. */
+  private flyCoins(a: DOMRect, coins: number, img = this.coin, to: HTMLElement = this.purse): void {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const b = to.getBoundingClientRect();
+    const n = Math.min(10, Math.max(3, Math.round(Math.log2(coins + 1))));
+    for (let i = 0; i < n; i++) {
+      const c = icon(img, 24);
+      c.className = 'px coin';
+      this.dialog.append(c);
+      const x = a.left + a.width / 2, y = a.top;
+      c.animate([
+        { transform: `translate(${x}px, ${y}px)` },
+        { transform: `translate(${x + (i - n / 2) * 16}px, ${y - 40 - (i % 3) * 16}px)`, offset: 0.35, easing: 'ease-in' },
+        { transform: `translate(${b.left + 12}px, ${b.top + 10}px)` },
+      ], { duration: 520 + i * 45, easing: 'ease-out', fill: 'both' }).onfinish = () => c.remove();
+    }
+  }
+
+  /** Presents what an upgrade brought. */
+  private showBuilt(id: BuildingId, level: number): void {
+    const gains = this.gains(id, level);
+    const box = h('div', { className: 'built', role: 'status' }, icon(buildingImage(id, level), 0), h('h2', {}, `${BUILDING_NAMES[id]} ${level}`), h('div', { className: 'gains' }, ...gains));
+    box.querySelector('img')!.removeAttribute('width');
+    box.querySelector('img')!.removeAttribute('height');
+    this.present(box, 5000, 'built');
+  }
+
+  /** What the new season brings. The first one ever also says what seasons are. */
+  private showSeason(season: Season, first: boolean): void {
+    const { game } = this;
+    const all = CROPS.filter((c) => game.isUnlocked(c) && c.seasons.includes(season) && c.seasons.length < 4), list = all.slice(-10);
+    const trees = game.state.tiles.some((t, i) => t && !isGlassPlot(Math.floor(i / TILES_PER_PLOT)) && crop(t.crop).plant === 'tree' && crop(t.crop).seasons.includes(season));
+    this.present(h('div', { className: 'built season', role: 'status' }, icon(seasonIcon(season), 60), h('h2', {}, first ? 'The seasons begin' : SEASONS[season]),
+      first && h('p', {}, `It is spring. Every season lasts ${duration(SEASON_MS)}, and most crops grow outside only in some of them.`),
+      h('div', { className: 'gains' }, ...list.map((c) => h('span', { className: 'gain' }, icon(cropIcon(c), 34), h('small', {}, c.name)))),
+      trees && h('p', {}, 'Some of your trees bear fruit again.')), first ? 9000 : 6000, 'season');
+  }
+
+  private goalImage(k: Goal): string {
+    const [kind, id, level] = k.icon.split(':');
+    if (kind === 'building') return buildingImage(id as BuildingId, Number(level ?? 3));
+    if (kind === 'animal') return animalImage(id as PenId);
+    if (kind === 'fish') return fishImage(id);
+    const signs: Record<string, () => string> = { land: landIcon, hat: hatIcon, book: bookIcon, star: starIcon, clock: () => this.time, trap: trapImage, coin: () => this.coin, note: noteIcon, present: presentIcon, season: () => seasonIcon(2) };
+    return (signs[kind] ?? (() => itemIcon(kind)))();
+  }
+
+  /** Tells what was reached. An old farm that reaches many at once hears about it once. */
+  private showGoals(ids: string[]): void {
+    const list = ids.map(goal), gems = list.reduce((n, k) => n + k.gems, 0);
+    this.goalGroup = list[0].group;
+    this.present(h('div', { className: 'built goal', role: 'status' }, ...list.slice(0, 5).map((k) => icon(this.goalImage(k), 44)),
+      h('div', {}, h('small', {}, list.length > 1 ? 'Achievements' : 'Achievement'), h('h2', {}, list.length > 1 ? `${list.length} at once` : list[0].name)),
+      h('span', { className: 'cost' }, icon(this.gem, 24), num(gems))), 3500, 'goal');
+  }
+
+  /** Shows a big card. When one is up already, the next waits for its turn. */
+  private present(box: HTMLElement, ms: number, heard: 'built' | 'season' | 'goal'): void {
+    const next = (): void => {
+      const card = this.news[0];
+      if (!card) return;
+      (this.dialog.open ? this.dialog : this.dialog.parentElement!).append(card);
+      this.sound.play(card.dataset.heard as typeof heard);
+      setTimeout(() => { card.remove(); this.news.shift(); next(); }, Number(card.dataset.ms));
+    };
+    box.dataset.ms = String(ms);
+    box.dataset.heard = heard;
+    this.news.push(box);
+    if (this.news.length === 1) next();
+  }
+
+  private card: HTMLElement | undefined;
+
+  /** What was just caught. Goes away by itself, or with the next cast. */
+  showCatch(id: string, grams: number, first: boolean, record: boolean): void {
+    this.clearCatch();
+    const img = h('img', { src: fishImage(id), alt: '', width: FISH_PIC.w * 3, height: FISH_PIC.h * 3, className: 'px', draggable: false });
+    const card = h('div', { className: 'built catch', role: 'status' }, img, h('h2', {}, fish(id).name), h('b', {}, weightText(grams)), (first || record) && h('span', { className: 'news' }, first ? 'New in your Farm Book' : 'New record'));
+    this.card = card;
+    if (fish(id).rarity === 'legendary') this.sound.play('rare');
+    this.hand.before(card);
+    setTimeout(() => card.remove(), 4500);
+  }
+
+  clearCatch(): void {
+    this.card?.remove();
+    this.card = undefined;
+  }
+
+  // ---- next to the mouse
+
+  private openTip(x: number, y: number, key: string, body: () => Child[]): void {
+    if (key !== this.tipKey) {
+      this.tipKey = key;
+      this.tip.replaceChildren(...body().filter((c): c is Node | string => !!c));
+    }
+    this.tip.hidden = false;
+    this.tip.style.left = `${Math.min(x + 18, window.innerWidth - this.tip.offsetWidth - 8)}px`;
+    this.tip.style.top = `${Math.max(8, y - this.tip.offsetHeight - 12)}px`;
+  }
+
+  private meter(part: number): HTMLElement {
+    return h('div', { className: 'xp' }, h('i', { style: `width:${Math.min(100, part * 100)}%` }));
+  }
+
+  showPlantTip(x: number, y: number, c: Crop, progress: number, left: number, resting = false): void {
+    const text = duration(left);
+    if (resting) return this.openTip(x, y, `${c.id}rests${text}`, () => [h('div', { className: 'grows' }, icon(cropIcon(c), 24), icon(seasonIcon(this.seasonAfter(c)), 20), h('span', {}, `Rests until ${this.nextSeason(c)}`))]);
+    this.openTip(x, y, `${c.id}${text}`, () => [h('div', { className: 'grows' }, icon(cropIcon(c), 24), this.meter(progress), h('b', {}, text))]);
+  }
+
+  /** All plants of a plot at a glance, the next ripe ones first. */
+  showPlotTip(x: number, y: number, tiles: number[]): void {
+    const { game } = this;
+    const groups = new Map<string, { c: Crop; n: number; left: number; progress: number }>();
+    for (const i of tiles) {
+      const t = game.state.tiles[i];
+      if (!t) continue;
+      const left = game.msLeft(t);
+      const key = left ? `${t.crop}${Math.round(left / 5000)}` : t.crop;
+      const g = groups.get(key);
+      if (g) g.n++;
+      else groups.set(key, { c: crop(t.crop), n: 1, left, progress: game.progress(t) });
+    }
+    if (!groups.size) return this.hideTip();
+    const list = [...groups.values()].sort((a, b) => a.left - b.left);
+    this.openTip(x, y, list.map((g) => `${g.c.id}${g.n}${duration(g.left)}`).join(), () =>
+      list.map((g) => h('div', { className: 'grows' }, icon(cropIcon(g.c), 24), h('span', {}, `×${g.n}`), this.meter(g.progress), h('b', {}, g.left ? duration(g.left) : 'Ripe'))));
+  }
+
+  /** Who it is, how old, and how long it still takes. */
+  showAnimalTip(x: number, y: number, id: PenId, a: Animal): void {
+    const { game } = this, p = pen(id);
+    const status = game.status(a), left = status === 'busy' ? duration(a.done! - game.now()) : status === 'ready' ? 'Ready' : 'Hungry';
+    this.openTip(x, y, `${id}${a.name}${a.meals}${left}${p.grown ? '' : a.from}`, () => [
+      h('b', {}, a.name ?? p.animal),
+      h('div', { className: 'grows' }, icon(itemIcon(p.product.id), 24), status === 'busy' && this.meter((game.now() - a.from!) / (a.done! - a.from!)), h('b', {}, left)),
+      p.grown > 0 && h('span', {}, a.meals < p.grown ? `${ageOf(p, a.meals)}, ${a.meals}/${p.grown} meals` : ageOf(p, a.meals)),
+    ]);
+  }
+
+  showTrapTip(x: number, y: number, t: Trap): void {
+    const { game } = this, left = Math.max(0, t.done - game.now()), text = left ? duration(left) : 'Full';
+    this.openTip(x, y, `trap${text}`, () => [h('b', {}, 'Fish Trap'), h('div', { className: 'grows' }, left > 0 && this.meter(1 - left / TRAP_MS), h('b', {}, text))]);
+  }
+
+  showTankTip(x: number, y: number, i: number): void {
+    const { game } = this, t = game.state.tanks[i], status = game.tankStatus(i);
+    const text = !t ? 'Empty' : status === 'busy' ? duration(t.done! - game.now()) : status === 'ready' ? 'Ready' : 'Hungry';
+    this.openTip(x, y, `tank${i}${t?.fish ?? ''}${text}`, () => [
+      h('b', {}, t ? fish(t.fish).name : 'Fish Pond'),
+      h('div', { className: 'grows' }, t && icon(itemIcon(t.fish), 24), t && status === 'busy' && this.meter((game.now() - t.from!) / (t.done! - t.from!)), h('b', {}, text)),
+    ]);
+  }
+
+  showBuildingTip(x: number, y: number, id: BuildingId): void {
+    const build = this.game.buildOf(id);
+    const left = build && duration(Math.max(0, build.done - this.game.now()));
+    this.openTip(x, y, `${id}${this.game.state.buildings[id]}${left ?? ''}`, () => [
+      h('b', {}, this.game.nameOf(id)),
+      build && h('div', { className: 'grows' }, this.meter((this.game.now() - build.start) / (build.done - build.start)), h('span', {}, left)),
+    ]);
+  }
+
+  showNameTip(x: number, y: number, name: string): void {
+    this.openTip(x, y, name, () => [h('b', {}, name)]);
+  }
+
+  hideTip(): void {
+    this.tip.hidden = true;
+  }
+
+  /** The hand that shows a gesture. Called on every frame, without a guide it goes away. */
+  guide(g?: Guide): void {
+    const key = g ? [g.kind, g.x, g.y, g.to?.x, g.to?.y].map((v) => (typeof v === 'number' ? Math.round(v) : v)).join() : '';
+    if (key === this.handKey) return;
+    const kind = this.handKey.split(',')[0];
+    this.handKey = key;
+    this.hand.hidden = !g;
+    if (!g) return;
+    if (kind !== g.kind) this.hand.style.backgroundImage = `url(${cursorImage(g.kind === 'tap' || g.kind === 'hold' ? 'hand' : 'grab')})`;
+    this.hand.className = `hand ${g.kind}`;
+    const { via = g, to = g } = g;
+    for (const [name, v] of Object.entries({ x: g.x, y: g.y, vx: via.x, vy: via.y, tx: to.x, ty: to.y })) this.hand.style.setProperty(`--${name}`, `${Math.round(v)}px`);
+  }
+
+  /** Middle of the chosen seed in the bar. */
+  seedPoint(): Point | undefined {
+    const r = this.seeds.querySelector('[aria-pressed=true]:not([data-tool=drill])')?.getBoundingClientRect();
+    return r && { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+
+  // ---- dialogs
+
+  private show(title: () => string, body: () => Child[], room?: RoomId): void {
+    if (!this.dialog.open) this.sound.play('open');
+    this.room = room;
+    this.hideTip();
+    this.guide();
+    const content = h('div', { className: 'content' });
+    const heading = h('h2', { id: 'dialog-title' });
+    const draw = (): void => {
+      const focus = (document.activeElement as HTMLElement | null)?.dataset.key;
+      const { scrollTop } = content;
+      this.live = [];
+      heading.textContent = title();
+      content.replaceChildren(...body().filter((c): c is Node | string => !!c));
+      content.scrollTop = scrollTop;
+      if (focus) {
+        const same = content.querySelector<HTMLButtonElement>(`[data-key="${focus}"]`);
+        (same && !same.disabled ? same : this.dialog.querySelector<HTMLElement>('.close'))?.focus();
+      }
+    };
+    this.dialog.replaceChildren(
+      h('div', { className: 'bar' }, heading, room && h('span', { className: 'chip' }, icon(this.coin, 20), this.liveText(() => num(this.game.state.coins))), h('button', { className: 'close', onclick: () => this.dialog.close(), aria: { label: 'Close' } }, '×')),
+      content);
+    this.dialog.className = room ? 'room' : '';
+    this.dialog.style.backgroundImage = room ? `url(${roomImage(room)})` : '';
+    this.dialog.setAttribute('aria-labelledby', 'dialog-title');
+    draw();
+    this.redraw = () => {
+      draw();
+      this.dialog.querySelectorAll<HTMLElement>('.bar [data-live]').forEach((e) => { e.textContent = num(this.game.state.coins); });
+    };
+    if (!this.dialog.open) this.dialog.showModal();
+  }
+
+  refresh(): void {
+    this.redraw?.();
+  }
+
+  /** Text that follows the clock while a dialog is open. */
+  liveText(text: () => string): HTMLElement {
+    const el = h('span', {}, text());
+    el.dataset.live = '';
+    this.live.push(() => { const t = text(); if (el.textContent !== t) el.textContent = t; });
+    return el;
+  }
+
+  button(key: string, label: Child, onclick: (b: HTMLButtonElement) => void, disabled = false, className = ''): HTMLButtonElement {
+    const b = h('button', { onclick: () => onclick(b), disabled, className }, label);
+    b.dataset.key = key;
+    return b;
+  }
+
+  private tabs<T extends string>(list: readonly (readonly [T, string])[], now: T, go: (t: T) => void, key = 'tab'): HTMLElement {
+    return h('div', { className: 'tabs' }, ...list.map(([id, name]) => {
+      const b = this.button(`${key}-${id}`, name, () => { go(id); this.redraw?.(); });
+      b.setAttribute('aria-pressed', String(id === now));
+      return b;
+    }));
+  }
+
+  openBuilding(id: BuildingId): void {
+    if (isPenId(id)) return this.game.state.buildings[id] ? this.enterPen(id) : this.openPen(id);
+    ({
+      oak: () => this.openOak(), farmhouse: () => this.openFarmhouse(), silo: () => this.openChest('silo'), barn: () => this.openChest('barn'),
+      market: () => this.openMarket(), toolshed: () => this.openToolshed(), butcher: () => this.openButcher(),
+      greenhouse: () => { if (this.game.state.buildings.greenhouse) this.enterField(PLOT_COUNT); else if (this.game.level >= UPGRADES.greenhouse[0].farm) this.openGreenhouse(); },
+      jetty: () => { if (!this.game.state.buildings.jetty) this.openJetty(); else if (!isWaterId(this.view) && this.view !== 'tanks') this.enterWater(this.game.waters.some((w) => w.id === this.water) ? this.water : 'pond'); },
+    })[id]();
+  }
+
+  // ---- upgrades
+
+  /** Pictures of everything a level brings. */
+  private gains(id: BuildingId, level: number): HTMLElement[] {
+    const gain = (img: string, text: string): HTMLElement => h('span', { className: 'gain' }, icon(img, 34), h('small', {}, text));
+    if (id === 'silo' || id === 'barn') return [gain(buildingImage(id, level), `${num(STORE_AT[level])} places`)];
+    if (id === 'market') return [
+      gain(buildingImage('market', level), `${SUPPLY_AT[level]} of each`),
+      ...(level > 1 && ORDERS_AT[level] > ORDERS_AT[level - 1] ? [gain(noteIcon(), `${ORDERS_AT[level]} orders at once`)] : []),
+      ...(level === FORECAST_AT ? [gain(seasonIcon(1), 'Prices of the next season')] : []),
+      ...(level === DISH_BONUS_AT ? [gain(this.coin, `Dishes +${Math.round((DISH_BONUS - 1) * 100)}%`)] : []),
+    ];
+    if (id === 'greenhouse') return [gain(cropIcon(crop('tomato')), `${level * TILES_PER_PLOT} beds`)];
+    if (isPenId(id)) {
+      const p = pen(id), more = p.places(level) - p.places(level - 1), speed = penSpeed(id, level);
+      return [
+        ...(level === 1 ? [gain(itemIcon(p.product.id), nameOf(p.product.id))] : []),
+        ...(more ? [gain(animalImage(id), `${p.places(level)} ${p.places(level) === 1 ? 'place' : 'places'}`)] : []),
+        ...(speed < penSpeed(id, level - 1) ? [gain(this.time, `${Math.round((1 - speed) * 100)}% faster`)] : []),
+      ];
+    }
+    if (id === 'butcher') return [
+      ...[...new Set(PENS.flatMap((p) => p.loot.filter((l) => l.stage === level).map((l) => l.id)))].map((k) => gain(itemIcon(k), nameOf(k))),
+      ...STATIONS.filter((s) => s.at === 'butcher' && s.house === level).map((s) => gain(stationImage(s.id), s.name)),
+    ];
+    if (id === 'jetty') return [
+      ...WATERS.filter((w) => w.jetty === level).map((w) => gain(itemIcon(FISH.find((f) => f.water === w.id)!.id), w.name)),
+      ...(TRAPS_AT[level] > TRAPS_AT[level - 1] ? [gain(trapImage(), `${TRAPS_AT[level]} traps at once`)] : []),
+      ...(level === STRONG_TRAPS_AT ? [gain(trapImage(), '+1 fish in a trap')] : []),
+      ...(TANKS_AT[level] > TANKS_AT[level - 1] ? [gain(itemIcon('koi'), `${TANKS_AT[level]} fish ponds`)] : []),
+      ...(level === LEGENDS_AT ? [gain(itemIcon('moon-carp'), 'Legendary fish')] : []),
+    ];
+    if (id === 'toolshed') return TOOLS.filter((t) => t.shed === level).map((t) => gain(cursorImage(t.id), t.name));
+    if (id === 'farmhouse') return [
+      ...STATIONS.filter((s) => s.at === 'farmhouse' && s.house === level).map((s) => gain(stationImage(s.id), s.name)),
+      ...PLACES.filter((p) => p.house === level).map((p) => gain(placeIcon(), `Up to ${p.n} places`)),
+      ...(level === HELPER_AT ? [gain(hatIcon(), 'Kitchen Helper')] : []),
+      ...FASTER.filter((f) => f.house === level).map((f) => gain(this.time, `${Math.round((1 - f.time) * 100)}% faster`)),
+    ];
+    const land = PLOTS_AT[level] - PLOTS_AT[level - 1];
+    return [
+      ...CROPS.filter((c) => c.level === level).map((c) => gain(cropIcon(c), c.name)),
+      ...DISHES.filter((r) => r.level === level).map((r) => gain(dishIcon(r), r.name)),
+      gain(landIcon(), `+${land} land`),
+      ...(level === ORDERS_FARM ? [gain(noteIcon(), 'Orders')] : []),
+      ...(level === SEASONS_AT ? [gain(seasonIcon(0), 'Seasons')] : []),
+      ...(Object.keys(BUILDING_NAMES) as BuildingId[]).filter((b) => UPGRADES[b][0].level === 1 && UPGRADES[b][0].farm === level).map((b) => gain(buildingImage(b, 1), BUILDING_NAMES[b])),
+      ...BUILDERS.filter((b) => b.farm === level).map(() => gain(hammerIcon(), 'Builder for hire')),
+    ];
+  }
+
+  /** What the next level brings and costs, or how far the work is. */
+  private upgradePanel(id: BuildingId): HTMLElement {
+    const { game } = this;
+    const step = game.nextStep(id), build = game.buildOf(id);
+    if (!step) return h('div', { className: 'upgrade' }, h('b', {}, 'Highest level'));
+    const head = h('div', { className: 'row between' }, h('h3', {}, `Level ${step.level}`), h('span', { className: 'price' }, icon(this.time, 18), build ? this.liveText(() => duration(Math.max(0, build.done - game.now()))) : duration(step.minutes * 60_000)));
+    const gains = h('div', { className: 'gains' }, ...this.gains(id, step.level));
+    if (build) {
+      const bar = h('i');
+      const fill = (): void => { bar.style.width = `${Math.min(100, ((game.now() - build.start) / (build.done - build.start)) * 100)}%`; };
+      fill();
+      this.live.push(fill);
+      return h('div', { className: 'upgrade' }, head, gains, h('div', { className: 'xp big' }, bar));
+    }
+    const cost = (img: string, have: number, need: number, name: string): HTMLElement =>
+      h('span', { className: have >= need ? 'cost' : 'cost short', title: name, aria: { label: `${name}: ${num(have)} of ${num(need)}` } }, icon(img, 26), h('span', {}, name ? `${num(Math.min(have, need))}/${num(need)}` : num(need)));
+    const reason = game.blocker(id);
+    // Costs already say what is missing. Only other reasons need words.
+    const words = reason && !reason.startsWith('Not enough') ? reason : step.level === 1 ? 'Build' : 'Upgrade';
+    return h('div', { className: 'upgrade' }, head, gains,
+      h('div', { className: 'row between foot' },
+        h('div', { className: 'row' }, cost(this.coin, game.state.coins, step.coins, ''), ...step.goods.map((g) => cost(itemIcon(g.id), game.amountAny(g.id), g.n, nameOf(g.id)))),
+        this.button('up', words, () => {
+          const r = game.startUpgrade(id);
+          if (!r.ok) this.toast(r.reason);
+        }, reason !== undefined)));
+  }
+
+  private openOak(): void {
+    const { game } = this;
+    this.show(() => `${BUILDING_NAMES.oak}, farm level ${game.level}`, () => {
+      const builders = Array.from({ length: game.state.builders }, (_, i) => {
+        const b = game.state.builds[i];
+        return h('span', { className: b ? 'cost' : 'cost free' }, icon(hammerIcon(), 26), b ? h('span', {}, `${BUILDING_NAMES[b.id]} `, this.liveText(() => duration(Math.max(0, b.done - game.now())))) : 'Free');
+      });
+      const next = game.nextBuilder;
+      const hire = next && this.button('hire', game.level < next.farm ? `Next builder at farm level ${next.farm}` : h('span', {}, 'Hire a builder ', this.price(next.coins)), () => {
+        const r = game.hireBuilder();
+        if (!r.ok) this.toast(r.reason);
+        else this.toast('A new builder joins your farm', 'good');
+      }, game.level < next.farm || game.state.coins < next.coins);
+      return [this.upgradePanel('oak'), h('div', { className: 'row builders' }, ...builders, h('span', { className: 'grow' }), hire)];
+    }, 'oak');
+  }
+
+  private openJetty(): void {
+    const { game } = this;
+    this.show(() => game.nameOf('jetty'), () => [
+      !game.state.buildings.jetty && h('div', { className: 'page' }, icon(fishImage('carp'), 96), h('p', {}, 'A place to fish at your pond. Later it leads on to the river and the sea.')),
+      this.upgradePanel('jetty'),
+    ]);
+  }
+
+  private openGreenhouse(): void {
+    const { game } = this;
+    this.show(() => game.nameOf('greenhouse'), () => [
+      !game.state.buildings.greenhouse && h('div', { className: 'page' }, icon(cropIcon(crop('tomato')), 96), h('p', {}, 'Everything grows in here, in every season. Trees never rest.')),
+      this.upgradePanel('greenhouse'),
+    ]);
+  }
+
+  /** What grows and what bites in each season. */
+  private openSeasons(): void {
+    const { game } = this;
+    if (game.season === undefined) return;
+    this.calendar = game.season;
+    this.show(() => SEASONS[this.calendar], () => {
+      const s = this.calendar, crops = CROPS.filter((c) => game.isUnlocked(c) && c.seasons.includes(s)), fishes = FISH.filter((f) => f.id in game.state.caught && f.seasons.includes(s) && f.seasons.length < 4);
+      const list = (all: readonly { id: string }[]): HTMLElement => h('div', { className: 'cards small' }, ...all.map((k) => h('div', { className: 'card', title: nameOf(k.id) }, icon(itemIcon(k.id), 40))));
+      return [
+        h('div', { className: 'tabs' }, ...ALL_YEAR.map((k) => {
+          const b = this.button(`season-${k}`, null, () => { this.calendar = k; this.redraw?.(); });
+          b.append(icon(seasonIcon(k), 24), h('span', {}, SEASONS[k]));
+          b.setAttribute('aria-pressed', String(k === s));
+          return b;
+        })),
+        h('div', { className: 'row between' }, h('h3', {}, 'Grows outside'), h('span', { className: 'price' }, icon(this.time, 18), s === game.season ? this.liveText(() => `${duration(Math.ceil(game.seasonLeft / 60_000) * 60_000)} left`) : this.liveText(() => `in ${duration(Math.ceil((game.seasonLeft + ((s - game.season! + 3) % 4) * SEASON_MS) / 60_000) * 60_000)}`))),
+        list(crops),
+        fishes.length > 0 && h('h3', {}, 'Bites now, but not all year'),
+        fishes.length > 0 && list(fishes),
+      ];
+    });
+  }
+
+  private openFarmhouse(): void {
+    this.show(() => this.game.nameOf('farmhouse'), () => [
+      this.tabs([['cook', 'Kitchen'], ['upgrade', 'Upgrade']], this.houseTab, (t) => { this.houseTab = t; }),
+      ...(this.houseTab === 'cook' ? this.kitchen.body() : [this.upgradePanel('farmhouse')]),
+    ], 'farmhouse');
+  }
+
+  // ---- animals
+
+  /** The stable: build it, make it bigger, and let animals have young ones. */
+  openPen(id: PenId): void {
+    const { game } = this, p = pen(id);
+    this.show(() => game.nameOf(id), () => {
+      const built = game.state.buildings[id] > 0, herd = game.state.pens[id];
+      const young = p.feed && built && game.level >= BREEDING.farm;
+      const reason = game.breedBlocker(id);
+      const wait = herd.baby !== undefined && h('span', { className: 'price' }, icon(this.time, 18), this.liveText(() => duration(Math.max(0, herd.baby! - game.now()))));
+      return [
+        !built && h('div', { className: 'page' }, icon(animalImage(id), 96), h('div', {}, h('div', { className: 'facts' }, ...this.penFacts(id)))),
+        this.upgradePanel(id),
+        young && h('div', { className: 'upgrade' },
+          h('div', { className: 'row between' }, h('h3', {}, 'A young one'), wait || h('span', { className: 'price' }, icon(this.time, 18), duration(BREEDING.minutes * 60_000))),
+          h('div', { className: 'row between foot' },
+            h('span', { className: 'cost' }, icon(animalImage(id, 'young'), 34), icon(itemIcon(game.breedFeed(id) ?? p.feed!.id), 26), h('span', {}, num(p.feed!.n * BREEDING.meals))),
+            this.button('breed', reason ?? 'Feed two grown ones', () => {
+              const res = game.breed(id);
+              if (!res.ok) this.toast(res.reason);
+            }, reason !== undefined))),
+      ];
+    });
+  }
+
+  private penFacts(id: PenId): HTMLElement[] {
+    const { fact } = this, p = pen(id), got = this.game.productOf(id);
+    return [
+      p.feed ? fact('Eats', h('span', { className: 'cost' }, icon(itemIcon(p.feed.id), 24), `${p.feed.n} ${isFree(p.feed.id) ? nameOf(p.feed.id).toLowerCase() : nameOf(p.feed.id)}`)) : fact('Eats', 'Nothing. Flowers and fruit trees on your field bring one more'),
+      fact('Gives', h('span', { className: 'cost' }, icon(itemIcon(got.id), 24), units(got.n, got.id))),
+      fact('Takes', duration(this.game.penMs(id))),
+      fact('Costs', this.price(this.game.animalPrice(id))),
+      ...(p.grown ? [fact('Grown up after', `${p.grown} meals`)] : []),
+    ];
+  }
+
+  private lootRow(list: readonly { id: string; n: number }[]): HTMLElement {
+    return h('div', { className: 'row' }, ...list.map((l) => h('span', { className: 'cost', title: nameOf(l.id) }, icon(itemIcon(l.id), 26), h('span', {}, units(l.n, l.id)))));
+  }
+
+  /** One animal: give it a name, keep it, sell it or bring it to the butcher. */
+  openAnimal(id: PenId, a: Animal): void {
+    const { game, fact } = this, p = pen(id);
+    let name = a.name ?? '';
+    let sure: 'sell' | 'butcher' | undefined;
+    const gone = (): void => { this.dialog.close(); };
+    // An animal with a name is asked about twice.
+    const really = (what: 'sell' | 'butcher'): boolean => {
+      if (!a.name || sure === what) return true;
+      sure = what;
+      this.redraw?.();
+      return false;
+    };
+    this.show(() => a.name ?? p.animal, () => {
+      const got = game.productOf(id), reason = game.butcherBlocker(id, a);
+      const field = h('input', { type: 'text', value: name, maxLength: MAX_NAME, placeholder: 'No name yet', spellcheck: false, aria: { label: 'Name' }, oninput: () => { name = field.value; }, onchange: () => game.rename(id, a, field.value) });
+      field.dataset.key = 'name';
+      const status = game.status(a);
+      return [
+        h('div', { className: 'page' }, icon(animalImage(id, sizeOf(p, a.meals), a.look), 96), h('div', {},
+          field,
+          h('div', { className: 'facts' },
+            ...(p.grown ? [fact('Age', h('span', { className: 'row' }, ageOf(p, a.meals), a.meals < p.grown && this.meter(a.meals / p.grown)))] : []),
+            fact('Meals', num(a.meals)),
+            fact('Gives', h('span', { className: 'cost' }, icon(itemIcon(got.id), 24), units(got.n, got.id))),
+            fact(status === 'busy' ? 'Ready in' : 'Now', status === 'busy' ? this.liveText(() => (a.done! > game.now() ? duration(a.done! - game.now()) : 'Ready')) : status === 'ready' ? 'Ready' : 'Hungry')))),
+        h('div', { className: 'upgrade' }, h('div', { className: 'row between foot' },
+          h('span', {}, a.meals < p.grown ? 'Worth more when it is grown up.' : p.grown && ageOf(p, a.meals) === 'Old' ? 'Worth less because it is old.' : 'Livestock market'),
+          this.button('sell-animal', sure === 'sell' ? `Really sell ${a.name}?` : h('span', {}, 'Sell ', this.price(game.animalWorth(id, a))), (b) => {
+            if (!really('sell')) return;
+            const from = b.getBoundingClientRect(), res = game.sellAnimal(id, a);
+            if (!res.ok) return this.toast(res.reason);
+            this.flyCoins(from, res.coins);
+            setTimeout(gone, 700);
+          }, !game.state.pens[id].animals.includes(a)))),
+        p.loot.length > 0 && game.state.buildings.butcher > 0 && h('div', { className: 'upgrade' },
+          this.lootRow(game.lootOf(id)),
+          h('div', { className: 'row between foot' }, h('span', {}, 'Butcher'), this.button('butcher', sure === 'butcher' ? `Really say goodbye to ${a.name}?` : reason && reason !== 'Not enough coins' ? reason : h('span', {}, 'Take it there ', this.price(p.fee)), () => {
+            if (!really('butcher')) return;
+            const res = game.butcher(id, a);
+            if (!res.ok) return this.toast(res.reason);
+            gone();
+            this.toast(`In your barn: ${res.loot.map((l) => units(l.n, l.id)).join(', ')}`, 'good');
+          }, reason !== undefined))),
+      ];
+    });
+  }
+
+  /** Grown animals to choose from, and from level 2 the workshop for hides and bones. */
+  private openButcher(): void {
+    const { game } = this;
+    let pick: Animal | undefined;
+    this.show(() => game.nameOf('butcher'), () => {
+      const level = game.state.buildings.butcher;
+      if (!level) return [this.upgradePanel('butcher')];
+      const tabs = this.tabs([['animals', 'Animals'], ...(level > 1 ? [['workshop', 'Workshop'] as const] : []), ['upgrade', 'Upgrade']], this.shopTab, (t) => { this.shopTab = t; });
+      if (this.shopTab === 'upgrade') return [tabs, this.upgradePanel('butcher')];
+      if (this.shopTab === 'workshop' && level > 1) return [tabs, ...this.workshop.body()];
+      const list = PENS.filter((p) => p.loot.length).flatMap((p) => game.state.pens[p.id].animals.filter((a) => game.isGrown(p.id, a)).map((a) => ({ id: p.id, a })));
+      const now = list.find((e) => e.a === pick) ?? list[0];
+      return [
+        tabs,
+        list.length ? h('div', { className: 'cards' }, ...list.map((e, i) => {
+          const b = this.button(`cut${i}`, null, () => { pick = e.a; this.redraw?.(); }, false, 'card');
+          b.append(icon(animalImage(e.id, 'grown', e.a.look), 56), h('b', {}, e.a.name ?? pen(e.id).animal), h('small', {}, ageOf(pen(e.id), e.a.meals)));
+          b.setAttribute('aria-pressed', String(e === now));
+          return b;
+        })) : h('p', { className: 'empty' }, 'None of your animals is fully grown yet.'),
+        now && this.lootRow(game.lootOf(now.id)),
+        now && h('div', { className: 'foot' }, this.button('to-animal', `Choose ${now.a.name ?? `this ${pen(now.id).animal.toLowerCase()}`}`, () => this.openAnimal(now.id, now.a))),
+      ];
+    }, 'butcher');
+  }
+
+  /** The livestock market: young animals, at prices that move every few hours. */
+  private livestock(): Child[] {
+    const { game } = this;
+    const open = PENS.filter((p) => game.level >= UPGRADES[p.id][0].farm);
+    if (!open.some((p) => p.id === this.marketPen)) this.marketPen = open[0].id;
+    const id = this.marketPen, p = pen(id), built = game.state.buildings[id] > 0, free = game.freePlaces(id);
+    const window = Math.floor(game.now() / SWING_MS);
+    this.live.push(() => { if (Math.floor(game.now() / SWING_MS) !== window) this.refresh(); });
+    return [
+      h('div', { className: 'cards' }, ...open.map((k) => {
+        const price = game.animalPrice(k.id), off = Math.round((price / k.price - 1) * 100);
+        const b = this.button(`pen-${k.id}`, null, () => { this.marketPen = k.id; this.redraw?.(); }, false, game.freePlaces(k.id) ? 'card' : 'card out');
+        b.append(icon(animalImage(k.id, 'young'), 56), h('b', {}, k.animal), h('small', {}, this.price(price, 14), h('span', { className: off > 0 ? 'up' : off < 0 ? 'down' : '' }, `${off > 0 ? '+' : ''}${off}%`)));
+        b.setAttribute('aria-pressed', String(k.id === id));
+        return b;
+      })),
+      h('div', { className: 'row between foot trade' },
+        h('span', { className: 'cost' }, icon(animalImage(id, 'young'), 40), h('b', {}, p.animal), h('span', { className: 'price', title: 'Until prices change' }, icon(this.time, 16), this.liveText(() => duration(SWING_MS - (game.now() % SWING_MS))))),
+        built ? this.button('buy-animal', free ? h('span', {}, 'Buy ', this.price(game.animalPrice(id), 14)) : 'No free place', () => {
+          const res = game.buyAnimal(id);
+          if (!res.ok) this.toast(res.reason);
+          else this.toast(`Welcome! ${game.nameOf(id)}: ${game.state.pens[id].animals.length} of ${game.places(id)} places taken`, 'good');
+        }, !free || game.state.coins < game.animalPrice(id)) : this.button('build-pen', `Build the ${BUILDING_NAMES[id]} first`, () => this.openPen(id))),
+      h('div', { className: 'facts' }, ...this.penFacts(id)),
+    ];
+  }
+
+  /** Opens the market with one crop picked. */
+  shop(id: string): void {
+    this.marketTab = 'buy';
+    this.marketPick = id;
+    this.openMarket();
+  }
+
+  private openToolshed(): void {
+    const { game } = this;
+    this.show(() => game.nameOf('toolshed'), () => {
+      const own = TOOLS.filter((t) => game.hasTool(t.id));
+      return [
+        own.length > 0 && h('div', { className: 'cards' }, ...own.map((t) => h('div', { className: 'card' }, icon(cursorImage(t.id), 72), h('b', {}, t.name)))),
+        this.upgradePanel('toolshed'),
+      ];
+    }, 'toolshed');
+  }
+
+  // ---- market
+
+  openMarket(): void {
+    const { game } = this;
+    this.show(() => (this.marketTab === 'orders' ? 'Orders' : game.nameOf('market')), () => {
+      const live = game.level >= UPGRADES.coop[0].farm, board = hasBoard(game.level);
+      const list: (readonly [MarketTab, string])[] = [['buy', 'Buy'], ['sell', 'Sell'], ...(live ? [['animals', 'Livestock'] as const] : []), ...(board ? [['orders', 'Orders'] as const] : []), ['upgrade', 'Upgrade']];
+      if (!list.some(([t]) => t === this.marketTab)) this.marketTab = 'buy';
+      const tabs = this.tabs(list, this.marketTab, (t) => { this.marketTab = t; });
+      const tab = this.marketTab;
+      return [tabs, ...(tab === 'animals' ? this.livestock() : tab === 'orders' ? this.orders() : tab === 'upgrade' ? [this.upgradePanel('market')] : this.trades(tab))];
+    }, 'market');
+    this.dialog.classList.add('wide');
+  }
+
+  openOrders(): void {
+    if (!hasBoard(this.game.level)) return;
+    this.marketTab = 'orders';
+    this.openMarket();
+  }
+
+  /** How far a price is from the usual one. More is good when selling, and bad when buying. */
+  private change(id: string, buying: boolean): HTMLElement | false {
+    const { game } = this, off = Math.round(((game.fullPrice(id) / basePrice(id)) * (buying ? 1 : 1 - game.drop(id)) - 1) * 100);
+    return off !== 0 && h('span', { className: off > 0 === buying ? 'up' : 'down' }, `${off > 0 ? '+' : ''}${off}%`);
+  }
+
+  private trades(tab: 'buy' | 'sell'): Child[] {
+    const { game } = this, buying = tab === 'buy';
+    const all = buying ? CROPS.filter((c) => game.isUnlocked(c)).map((c) => c.id) : [...game.contents('barn'), ...game.contents('silo')];
+    const shelves = SHELVES.filter(([k]) => all.some((id) => shelfOf(id) === k));
+    if (!shelves.some(([k]) => k === this.shelf)) this.shelf = shelves[0]?.[0] ?? 'crops';
+    const stock = buying ? all : all.filter((id) => shelfOf(id) === this.shelf);
+    const pages = Math.ceil(stock.length / PER_PAGE);
+    this.shelfPage = Math.max(0, Math.min(this.shelfPage, pages - 1));
+    const list = stock.slice(this.shelfPage * PER_PAGE, (this.shelfPage + 1) * PER_PAGE);
+    if (!list.includes(this.marketPick)) this.marketPick = list[0] ?? CROPS[0].id;
+    const id = this.marketPick;
+    const n = (k: string): number => (buying ? game.supply(crop(k)) : game.amount(k));
+    const priceOf = (k: string): number => (buying ? game.buyPriceOf(crop(k)) : game.priceOf(k));
+    const cards = h('div', { className: 'cards goods' }, ...list.map((k) => {
+      const amount = buying ? this.liveText(() => `×${n(k)}`) : h('span', {}, `×${num(n(k))}`);
+      const b = this.button(`card-${k}`, null, () => { this.marketPick = k; this.redraw?.(); }, false, n(k) ? 'card' : 'card out');
+      b.append(icon(itemIcon(k), 34), ...[starRow(k)].filter((c) => c !== false), h('b', {}, nameOf(k)), h('small', {}, this.price(priceOf(k), 12), amount));
+      b.setAttribute('aria-pressed', String(k === id));
+      return b;
+    }));
+    const trade = (k: number) => (b: HTMLButtonElement): void => {
+      // Selling redraws the dialog, so the place has to be known before.
+      const from = b.getBoundingClientRect();
+      const r = buying ? game.buy(id, k) : game.sell(id, k);
+      if (!r.ok) this.toast(r.reason);
+      else if (!buying) this.flyCoins(from, r.coins);
+    };
+    const total = (k: number): number => (buying ? k * priceOf(id) : game.quote(id, k));
+    const most = buying ? Math.max(1, Math.min(n(id), game.room('silo'), Math.floor(game.state.coins / priceOf(id)))) : n(id);
+    const amounts = [...new Set([1, 10, most])].filter((k) => k === 1 || k <= most);
+    const isCrop = shelfOf(id) === 'crops', next = game.season === undefined ? undefined : (((game.season + 1) % 4) as Season);
+    const forecast = next !== undefined && isCrop && game.state.buildings.market >= FORECAST_AT && Math.round(game.fullPrice(id, next)) !== Math.round(game.fullPrice(id));
+    return [
+      ((!buying && shelves.length > 1) || pages > 1) && h('div', { className: 'row between' },
+        !buying && this.tabs(shelves, this.shelf, (t) => { this.shelf = t; this.shelfPage = 0; }),
+        pages > 1 && this.tabs(Array.from({ length: pages }, (_, k) => [String(k), String(k + 1)] as const), String(this.shelfPage), (t) => { this.shelfPage = +t; })),
+      list.length ? cards : h('p', { className: 'empty' }, 'Your silo and your barn are empty.'),
+      list.length > 0 && h('div', { className: 'row between foot trade' },
+        h('div', { className: 'about' },
+          h('span', { className: 'cost' }, icon(itemIcon(id), 34), h('b', {}, nameOf(id)), this.change(id, buying)),
+          h('span', { className: 'row' },
+            isCrop && game.season !== undefined && this.seasonRow(crop(id).seasons),
+            forecast && h('span', { className: 'price', title: `Price in ${SEASONS[next].toLowerCase()}` }, icon(seasonIcon(next), 18), this.price(Math.round(game.fullPrice(id, next)) * (buying ? 2 : 1), 14)),
+            !buying && game.drop(id) > 0.02 && h('small', {}, 'You sold a lot of it lately'),
+            buying && game.nextDelivery(crop(id)) > 0 && h('span', { className: 'price', title: 'Next delivery' }, icon(this.time, 16), this.liveText(() => duration(game.nextDelivery(crop(id))))))),
+        h('div', { className: 'row' }, ...amounts.map((k, i) => this.button(`trade${i}`, h('span', {}, `${buying ? 'Buy' : 'Sell'} ${num(k)} `, this.price(total(k), 14)), trade(k), buying && (n(id) < k || game.state.coins < total(k)))))),
+      game.isStuck && h('div', { className: 'row between foot' }, h('span', {}, 'A little help from the neighbours'), this.button('gift', 'Take free wheat', () => { game.gift(); })),
+    ];
+  }
+
+  /** The board: what the village would like to have, and the present after every tenth order. */
+  private orders(): Child[] {
+    const { game } = this, { state } = game, done = state.delivered % PRESENT_EVERY;
+    return [
+      h('div', { className: 'orders' }, ...state.orders.map((o, i) => {
+        if (!isOrder(o)) return h('div', { className: 'order wait' }, icon(noteIcon(), 40), h('span', { className: 'price' }, icon(this.time, 18), this.liveText(() => duration(Math.max(0, o.until - game.now())))));
+        const ready = !game.orderBlocker(o);
+        const away = this.button(`swap${i}`, '×', () => { game.swapOrder(i); }, false, 'away');
+        away.title = `Send away. The next one comes in ${duration(SWAP_MS)}`;
+        away.setAttribute('aria-label', `Send this order away. The next one comes in ${duration(SWAP_MS)}`);
+        return h('div', { className: ready ? 'order ready' : 'order' },
+          h('div', { className: 'who' }, icon(personImage(o.who), 48), h('b', {}, CUSTOMERS[o.who]), away),
+          h('div', { className: 'needs' }, ...o.needs.map((k) => {
+            const have = game.amountAny(k.id);
+            return h('div', { className: have >= k.n ? 'cost' : 'cost short' }, icon(itemIcon(k.id), 30), h('span', {}, nameOf(k.id)), h('b', {}, `${num(Math.min(have, k.n))}/${num(k.n)}`));
+          })),
+          h('div', { className: 'foot' }, this.button(`deliver${i}`, h('span', {}, 'Deliver ', this.price(o.coins, 16)), (b) => {
+            const from = b.getBoundingClientRect(), r = game.deliver(i);
+            if (!r.ok) return this.toast(r.reason);
+            this.flyCoins(from, r.coins);
+            if (r.present) this.toast('The village has a present for you', 'good');
+          }, !ready)));
+      })),
+      h('div', { className: 'row between foot gift' },
+        h('span', { className: 'cost' }, icon(presentIcon(), 34), h('span', { className: 'dots', role: 'img', aria: { label: `${done} of ${PRESENT_EVERY} orders until the next present` } }, ...Array.from({ length: PRESENT_EVERY }, (_, k) => h('i', { className: k < done ? 'on' : '' })))),
+        state.presents > 0 && this.button('present', state.presents > 1 ? `Open a present (${state.presents})` : 'Open the present', () => {
+          const r = game.openPresent();
+          if (!r.ok) return this.toast(r.reason);
+          this.toast(r.id === 'sapling' ? 'A sapling! The next tree you plant is free' : `${r.n} ${nameOf(r.id)} for you`, 'good');
+        })),
+    ];
+  }
+
+  // ---- silo and barn
+
+  /** A chest you tidy up yourself: click or drag stacks, right click takes half or puts down one. */
+  private openChest(chest: ChestId): void {
+    const { game } = this;
+    let held: { from: number; n: number } | undefined;
+    let pressed = -1;
+    const ghost = h('div', { className: 'ghost', hidden: true });
+    const face = (s: { id: string; n: number }): Node[] => [icon(itemIcon(s.id), 40), ...[starRow(s.id, 11)].filter((c) => c !== false), h('b', {}, num(s.n))];
+    const follow = (e: PointerEvent | MouseEvent): void => {
+      ghost.style.left = `${e.clientX}px`;
+      ghost.style.top = `${e.clientY}px`;
+    };
+    const redraw = (): void => this.redraw?.();
+    const press = (i: number, half: boolean): void => {
+      const slots = game.state[chest];
+      if (!held) {
+        const s = slots[i];
+        if (s) held = { from: i, n: half ? Math.ceil(s.n / 2) : s.n };
+      } else if (i === held.from) held = undefined;
+      else {
+        // Moving redraws the chest, so the hand has to be empty before and refilled after.
+        const hand = held;
+        const n = half ? 1 : hand.n;
+        held = undefined;
+        if (!game.moveStack(chest, hand.from, i, n)) held = hand;
+        else if (hand.n > n) held = { from: hand.from, n: hand.n - n };
+      }
+      redraw();
+    };
+    const slotAt = (e: Event): number => {
+      const el = (e.target as HTMLElement).closest<HTMLElement>('[data-slot]');
+      return el ? Number(el.dataset.slot) : -1;
+    };
+
+    const grid = (): HTMLElement => {
+      const slots = game.state[chest];
+      if (held && !slots[held.from]) held = undefined;
+      const g = h('div', { className: 'chest', style: `--cols:${CHEST_COLS}` }, ...slots.map((s, i) => {
+        const rest = s && held?.from === i ? { ...s, n: s.n - held.n } : s;
+        const name = s ? nameOf(s.id) : '';
+        const b = h('button', { title: name, aria: { label: s ? `${s.n} ${name}` : 'Empty slot' } }, ...(rest && rest.n > 0 ? face(rest) : []));
+        b.dataset.slot = String(i);
+        b.dataset.key = `slot${i}`;
+        return b;
+      }));
+      g.addEventListener('pointerdown', (e) => {
+        const i = slotAt(e);
+        if (i < 0) return;
+        follow(e);
+        pressed = held ? -1 : i;
+        press(i, e.button === 2);
+      });
+      g.addEventListener('pointerup', (e) => {
+        // Drag and drop: released over another slot than the one it was picked up from.
+        const i = slotAt(e);
+        if (held && pressed >= 0 && i >= 0 && i !== pressed) press(i, false);
+        pressed = -1;
+      });
+      g.addEventListener('click', (e) => { if (e.detail === 0 && slotAt(e) >= 0) press(slotAt(e), false); });
+      g.addEventListener('contextmenu', (e) => e.preventDefault());
+      g.addEventListener('pointermove', follow);
+      return g;
+    };
+
+    this.show(() => game.nameOf(chest), () => {
+      const slots = grid();
+      const inHand = held && game.state[chest][held.from];
+      ghost.hidden = !inHand;
+      if (held && inHand) ghost.replaceChildren(...face({ id: inHand.id, n: held.n }));
+      return [
+        slots,
+        h('div', { className: 'row fill' },
+          this.meter(game.stored(chest) / game.capacity(chest)),
+          h('b', {}, `${num(game.stored(chest))}/${num(game.capacity(chest))}`),
+          this.button('sort', 'Sort', () => { held = undefined; game.sortChest(chest); })),
+        this.upgradePanel(chest),
+        ghost,
+      ];
+    }, chest);
+  }
+
+  // ---- land
+
+  buyLand(): void {
+    const r = this.game.buyPlot();
+    if (r.ok) return;
+    // Not enough coins: the purse shakes, that says it all.
+    this.purse.classList.remove('shake');
+    void this.purse.offsetWidth;
+    this.purse.classList.add('shake');
+  }
+
+  // ---- Farm Book
+
+  openBook(page?: BookPage): void {
+    if (page) this.page = page;
+    const { game } = this;
+    const pages = { howto: () => this.howTo(), goals: () => this.goalPages(), crops: () => this.cropPages(), animals: () => this.animalPages(), fish: () => this.fishPages(), dishes: () => this.dishPages(), tools: () => this.toolPages() };
+    this.show(() => 'Farm Book', () => [
+      this.tabs([['howto', 'How to'], ['crops', `Crops ${CROPS.filter((c) => game.isUnlocked(c)).length}/${CROPS.length}`], ['animals', `Animals ${PENS.filter((p) => game.level >= UPGRADES[p.id][0].farm).length}/${PENS.length}`], ['fish', `Fish ${Object.keys(game.state.caught).length}/${FISH.length}`], ['dishes', `Dishes ${DISHES.filter((r) => game.knows(r)).length}/${DISHES.length}`], ['tools', 'Tools'], ['goals', `Achievements ${game.state.reached.length}/${GOALS.length}`]], this.page, (t) => { this.page = t; }),
+      ...pages[this.page](),
+    ]);
+    this.dialog.className = 'book';
+  }
+
+  /** What there is to reach, nine at a time, and the gems for it. */
+  private goalPages(): Child[] {
+    const { game } = this, { reached, taken } = game.state, { claims } = game;
+    const collect = (ids: string[]) => (b: HTMLButtonElement): void => {
+      const from = b.getBoundingClientRect(), r = game.claim(ids);
+      if (r.ok) this.flyCoins(from, r.gems, this.gem, this.dialog.querySelector<HTMLElement>('.gems')!);
+    };
+    const inGroup = (g: GoalGroup): readonly Goal[] => GOALS.filter((k) => k.group === g);
+    return [
+      h('div', { className: 'row between' },
+        h('span', { className: 'cost gems', title: 'Gems' }, icon(this.gem, 28), `${num(game.state.gems)} gems`),
+        claims.length > 1 && this.button('claim-all', h('span', { className: 'cost' }, 'Collect all', icon(this.gem, 20), num(claims.reduce((n, k) => n + k.gems, 0))), collect(claims.map((k) => k.id)), false, 'due')),
+      this.tabs(GOAL_GROUPS.map(([g, name]) => {
+        const due = claims.filter((k) => k.group === g).length;
+        return [g, `${name} ${inGroup(g).filter((k) => reached.includes(k.id)).length}/${inGroup(g).length}${due ? ' !' : ''}`] as const;
+      }), this.goalGroup, (g) => { this.goalGroup = g; }, 'goals'),
+      h('div', { className: 'goals' }, ...inGroup(this.goalGroup).map((k) => {
+        const got = taken.includes(k.id), due = !got && reached.includes(k.id), n = Math.min(k.target, k.value(game));
+        return h('div', { className: `aim${due ? ' due' : got ? ' got' : ''}` },
+          icon(this.goalImage(k), 48),
+          h('div', {}, h('b', {}, k.name), h('p', {}, k.text)),
+          got ? h('span', { className: 'cost' }, icon(checkIcon(), 24), 'Done')
+            : due ? this.button(`claim-${k.id}`, h('span', { className: 'cost' }, 'Collect', icon(this.gem, 20), num(k.gems)), collect([k.id]))
+              : h('div', { className: 'row fill' }, this.meter(n / k.target), h('small', {}, `${num(n)}/${num(k.target)}`), h('span', { className: 'cost' }, icon(this.gem, 18), num(k.gems))));
+      })),
+    ];
+  }
+
+  private howTo(): Child[] {
+    const example = (...ids: string[]): HTMLElement[] => ids.map((id) => icon(cropIcon(crop(id)), 26));
+    const entry = (img: string, title: string, text: string, ...more: Child[]): HTMLElement =>
+      h('div', { className: 'entry' }, icon(img, 48), h('div', {}, h('b', {}, title), h('p', {}, text), more.length > 0 && h('div', { className: 'row' }, ...more)));
+    return [h('div', { className: 'entries' },
+      entry(cropIcon(CROPS[0]), 'Sow', 'Drag a crop from the bar across the soil. It takes one from your silo, and the harvest gives two back.'),
+      entry(cursorImage('hand'), 'Cut', 'Click every stalk.', ...example('wheat', 'mint', 'sunflower')),
+      entry(cursorImage('hand'), 'Pick', 'Click every fruit.', ...example('corn', 'tomato', 'grape')),
+      entry(cursorImage('grab'), 'Pull', 'Hold the plant and drag it up.', ...example('carrot', 'onion', 'potato')),
+      entry(cursorImage('hand'), 'Chop', 'Click a few times on the same spot.', ...example('lettuce', 'cabbage', 'pumpkin')),
+      entry(cropIcon(crop('apple')), 'Trees', 'Buy a sapling once. It stays and bears fruit again and again.'),
+      entry(shovelIcon(), 'Shovel', 'Digs up a plant. Nothing comes back.'),
+      entry(buildingImage('market', 1), 'Market', 'Buying costs twice what selling brings. Empty shelves fill up again within two hours. From farm level 4 on, crops are dearer out of season, and selling a lot of the same lowers its price for a while. Dishes always keep theirs.'),
+      entry(noteIcon(), 'Orders', `The village pays more than the market. An order never runs out. Every tenth one brings a present. Send away what you do not like, and another comes after ${duration(SWAP_MS)}.`),
+      entry(seasonIcon(0), 'Seasons', `They begin at farm level ${SEASONS_AT} and last ${duration(SEASON_MS)} each. Outside you can only sow what is in season. What already grows still ripens. Trees rest until their time comes.`),
+      entry(buildingImage('greenhouse', 1), 'Greenhouse', `From farm level ${UPGRADES.greenhouse[0].farm}. Everything grows inside all year, trees as well.`),
+      entry(buildingImage('oak', 3), 'Old Oak', 'Gifts on its altar raise the farm level. That brings new crops, dishes and land. No building can be higher than the farm level.'),
+      entry(animalImage('coop'), 'Animals', 'Build a pen, then buy young ones at the market under Livestock. Drag feed into the trough. They give something after every meal, and every meal makes them older. Hungry ones just wait.'),
+      entry(itemIcon('egg'), 'Eggs', 'Click them, or press and sweep over the nests.'),
+      entry(itemIcon('milk'), 'Milk', 'Hold the udder and let go while the bar is in the green part.', ...[itemIcon('goat-milk')].map((i) => icon(i, 26))),
+      entry(cursorImage('shears'), 'Wool', 'Press and sweep over the sheep.'),
+      entry(itemIcon('truffle'), 'Truffles', 'Dig where the pig has found something.'),
+      entry(itemIcon('honey'), 'Honey', 'Drag the frames up out of the hive.'),
+      entry(buildingImage('butcher', 1), 'Butcher', 'Takes fully grown animals. With every level he uses more of them: hides, bones, and at last the liver, heart and kidneys.'),
+      entry(itemIcon('bone-meal'), 'Bone Meal', 'Bones from the mill in his workshop. Spread it on growing plants, and the next harvest brings one more.'),
+      entry(itemIcon('leather'), 'Leather', 'Tanned from hides in his workshop. Silo, barn and stables need it from level 6 on.'),
+      entry(fishImage('trout'), 'Fishing', 'At the jetty: hold the mouse to swing, let go to cast. Far out the fish are bigger and rarer. Click as soon as the float dives.'),
+      entry(fishImage('pike'), 'Winding in', 'Hold to wind, let go while the fish pulls, and keep the marker in the green part. If it gets away, just cast again.'),
+      entry(itemIcon('bait'), 'Bait', 'From feathers and wheat, at the Bait Bench in the workshop. Fish bite sooner, and rare ones more often. One is gone with every bite. You never need it.'),
+      entry(trapImage(), 'Fish traps', `Drag one into the water and pull it up after ${duration(TRAP_MS)}. It catches common fish, and works once.`),
+      entry(itemIcon('koi'), 'Fish ponds', `Drag two of a kind into a pond and feed them ${TANK.feed.n} corn. Sweep the net over the ${TANK.gives} young ones. The old two stay.`),
+      entry(buildingImage('farmhouse', 3), 'Kitchen', 'In the farmhouse. Every step of work makes the ingredients 30% more valuable. Different and finer ingredients give up to three stars.'),
+      entry(this.time, 'Speed up', 'Stop the marker in the green zone and a dish is ready a quarter sooner. One try per dish, a miss costs nothing.'),
+      entry(placeIcon(), 'More dishes at a time', 'Every station has its own places. Buy more with the plus next to its queue.'),
+      entry(hammerIcon(), 'Builder', 'Works on one building at a time. Hire more at the oak, from farm level 5. Work and plants go on while the game is closed.'),
+      entry(buildingImage('barn', 1), 'Silo and barn', 'The silo keeps crops, the barn everything from the kitchen and the animals. Click or drag stacks. Right click takes half, or puts down one.'),
+      entry(this.gem, 'Gems', 'Achievements bring them. There is nothing to buy with them yet, so just collect them.'),
+      entry(speakerIcon(true), 'Sound', 'The speaker at the top has a slider for everything, for music, for sounds and for nature.'),
+      entry(bookIcon(), 'Keys', 'O Oak, F Farmhouse, J Jetty, G Greenhouse, R Orders, I Silo, B Barn, M Market, H this book, T achievements, N sound on or off, Esc back. In the field: 1 to 9 crops, 0 shovel, E seed drill, arrows to the next plot.'))];
+  }
+
+  private fact = (name: string, value: Child): HTMLElement => h('div', {}, h('small', {}, name), h('b', {}, value));
+
+  private cropPages(): Child[] {
+    const { game } = this;
+    const c = crop(this.bookPick), known = game.isUnlocked(c);
+    const how = { cut: 'Cut', pick: 'Pick', pull: 'Pull', chop: 'Chop' }[HARVEST[c.plant].action];
+    const { fact } = this;
+    return [
+      h('div', { className: known ? 'page' : 'page dark' }, icon(cropIcon(c), 96), h('div', {},
+        h('h3', {}, known ? c.name : '???'),
+        h('div', { className: 'facts' }, ...(known ? [
+          fact('Grows', duration(growMs(c))),
+          game.season !== undefined && fact(c.plant === 'tree' ? 'Fruit in' : 'Grows in', this.seasonRow(c.seasons)),
+          fact('Sells for', this.price(game.priceOf(c.id))),
+          fact('Buy for', this.price(game.buyPriceOf(c))),
+          c.sapling > 0 && fact('Sapling', this.price(c.sapling)),
+          fact('Harvest', how),
+          fact('In the silo', num(game.amount(c.id))),
+        ] : [fact('Needs', `Farm level ${c.level}`)])))),
+      h('div', { className: 'cards small' }, ...CROPS.map((k) => {
+        const open = game.isUnlocked(k);
+        const b = this.button(`book-${k.id}`, icon(cropIcon(k), 40), () => { this.bookPick = k.id; this.redraw?.(); }, false, open ? 'card' : 'card dark');
+        b.setAttribute('aria-pressed', String(k.id === this.bookPick));
+        b.setAttribute('aria-label', open ? k.name : `Locked, needs farm level ${k.level}`);
+        return b;
+      })),
+    ];
+  }
+
+  private animalPages(): Child[] {
+    const { game, fact } = this;
+    const id = this.bookPen, p = pen(id), farm = UPGRADES[id][0].farm, known = game.level >= farm;
+    return [
+      h('div', { className: known ? 'page' : 'page dark' }, icon(animalImage(id), 96), h('div', {},
+        h('h3', {}, known ? p.animal : '???'),
+        h('div', { className: 'facts' }, ...(known ? [...this.penFacts(id), fact('Lives in', BUILDING_NAMES[id])] : [fact('Needs', `Farm level ${farm}`)])))),
+      known && p.loot.length > 0 && game.level >= UPGRADES.butcher[0].farm && h('div', { className: 'row' }, h('b', {}, 'Butcher'), this.lootRow(game.lootOf(id))),
+      h('div', { className: 'cards' }, ...PENS.map((k) => {
+        const open = game.level >= UPGRADES[k.id][0].farm;
+        const b = this.button(`animal-${k.id}`, icon(animalImage(k.id), 64), () => { this.bookPen = k.id; this.redraw?.(); }, false, open ? 'card' : 'card dark');
+        b.setAttribute('aria-pressed', String(k.id === id));
+        b.setAttribute('aria-label', open ? k.animal : `Locked, needs farm level ${UPGRADES[k.id][0].farm}`);
+        return b;
+      })),
+    ];
+  }
+
+  /** A fish stays dark until it was on the hook. Where and when to look for it is written down before. */
+  private fishPages(): Child[] {
+    const { game, fact } = this;
+    const f = fish(this.bookFish), got = game.state.caught[f.id], w = water(f.water), there = game.state.buildings.jetty >= w.jetty;
+    const legend = f.rarity === 'legendary';
+    return [
+      h('div', { className: got ? 'page' : 'page dark' }, icon(fishImage(f.id), 96), h('div', {},
+        h('h3', {}, got ? f.name : '???'),
+        h('div', { className: 'facts' }, ...(there ? [
+          fact('Lives in the', w.name),
+          fact('Bites', HOURS_TEXT[f.hours]),
+          game.season !== undefined && f.seasons.length < 4 && fact('Around in', this.seasonRow(f.seasons)),
+          fact('How often', legend ? `Legendary, from jetty ${LEGENDS_AT}` : { common: 'Common', normal: 'Now and then', rare: 'Rare' }[f.rarity as 'common']),
+          ...(got ? [fact('Sells for', this.price(game.priceOf(f.id))), fact('Caught', num(got.n)), fact('Biggest', weightText(got.best))] : []),
+        ] : [fact('Needs', `Jetty ${w.jetty}`)])))),
+      ...WATERS.map((k) => h('div', {}, h('h3', {}, k.name), h('div', { className: 'cards small' }, ...FISH.filter((x) => x.water === k.id).map((x) => {
+        const known = x.id in game.state.caught;
+        const b = this.button(`fish-${x.id}`, icon(fishImage(x.id), 52), () => { this.bookFish = x.id; this.redraw?.(); }, false, known ? 'card' : 'card dark');
+        b.setAttribute('aria-pressed', String(x.id === this.bookFish));
+        b.setAttribute('aria-label', known ? x.name : 'Not caught yet');
+        return b;
+      })))),
+    ];
+  }
+
+  private dishPages(): Child[] {
+    const { game, fact } = this;
+    const r = recipe(this.dishPick), known = game.knows(r);
+    const cookIt = known && game.hasStation(r.station) && this.button('cook-it', 'Cook this', () => {
+      this.kitchen.choose(r);
+      this.houseTab = 'cook';
+      this.openFarmhouse();
+    });
+    return [
+      h('div', { className: known ? 'page' : 'page dark' }, icon(dishIcon(r), 96), h('div', {},
+        h('h3', {}, known ? r.name : '???'),
+        h('div', { className: 'facts' }, ...(known ? [
+          fact('Needs', h('span', { className: 'row' }, ...r.needs.map((k) => h('span', { className: 'cost', title: nameOf(k.id) }, icon(itemIcon(k.id), 24), `${k.n} ${isFree(k.id) ? nameOf(k.id).toLowerCase() : nameOf(k.id)}`)))),
+          fact('Station', STATIONS.find((s) => s.id === r.station)!.name),
+          fact('Takes', duration(game.cookMs(r))),
+          fact('Sells for', this.price(game.priceOf(r.id))),
+          fact('In the barn', num(game.amountAny(r.id))),
+        ] : [fact('Needs', `Farm level ${r.level}`)])), cookIt && h('div', { className: 'foot' }, cookIt))),
+      h('div', { className: 'cards small' }, ...DISHES.map((k) => {
+        const open = game.knows(k);
+        const b = this.button(`dish-${k.id}`, icon(dishIcon(k), 40), () => { this.dishPick = k.id; this.redraw?.(); }, false, open ? 'card' : 'card dark');
+        b.setAttribute('aria-pressed', String(k.id === this.dishPick));
+        b.setAttribute('aria-label', open ? k.name : `Locked, needs farm level ${levelOf(k.id)}`);
+        return b;
+      })),
+    ];
+  }
+
+  private toolPages(): Child[] {
+    const { game } = this;
+    return [h('div', { className: 'entries' }, ...TOOLS.map((t) => {
+      const own = game.hasTool(t.id);
+      return h('div', { className: own ? 'entry' : 'entry dark' }, icon(cursorImage(t.id), 48), h('div', {}, h('b', {}, own ? t.name : '???'), h('p', {}, own ? t.hint : `Toolshed ${t.shed}`)));
+    }))];
+  }
+
+  // ---- sound
+
+  private drawSpeaker(): void {
+    const { mute, all } = this.sound.volumes;
+    this.speaker.replaceChildren(icon(speakerIcon(!mute && all > 0), 24));
+  }
+
+  private mute(): void {
+    const mute = !this.sound.volumes.mute;
+    this.sound.set({ mute });
+    this.drawSpeaker();
+    this.toast(mute ? 'Sound off' : 'Sound on', 'good');
+  }
+
+  openSound(): void {
+    const { sound } = this;
+    const row = (k: Channel, name: string): HTMLElement => {
+      const value = h('b', {}, String(sound.volumes[k]));
+      const slider = h('input', { type: 'range', min: '0', max: '100', step: '5', value: String(sound.volumes[k]), id: `vol-${k}` });
+      const fill = (): void => { slider.style.setProperty('--part', `${slider.value}%`); };
+      fill();
+      slider.oninput = () => {
+        sound.set({ [k]: Number(slider.value) });
+        value.textContent = slider.value;
+        fill();
+        this.drawSpeaker();
+      };
+      // A little sample, so the new volume can be heard.
+      slider.onchange = () => { if (k === 'sounds' || k === 'all') sound.play('collect'); };
+      return h('label', { className: 'volume' }, h('span', {}, name), slider, value);
+    };
+    const check = (k: 'mute' | 'back', text: string): HTMLElement => {
+      const box = h('input', { type: 'checkbox', checked: sound.volumes[k], id: `sound-${k}` });
+      box.onchange = () => { sound.set({ [k]: box.checked }); this.drawSpeaker(); };
+      return h('label', { className: 'check' }, box, text);
+    };
+    this.show(() => 'Sound', () => [
+      row('all', 'Everything'), row('music', 'Music'), row('sounds', 'Sounds'), row('nature', 'Nature'),
+      check('mute', 'Mute'), check('back', 'Keep playing while another tab is open'),
+      h('p', { className: 'playing' }, this.liveText(() => (sound.title ? `Playing: ${sound.title}` : ''))),
+    ]);
+    // Redrawing would pull the slider out of the hand.
+    this.redraw = undefined;
+  }
+
+  // ---- menu
+
+  openMenu(): void {
+    const { game } = this;
+    const code = h('textarea', { rows: 4, spellcheck: false, placeholder: 'Paste a saved game here', id: 'save-text', aria: { label: 'Saved game as text' } });
+    const note = h('p', { role: 'status', className: 'note' });
+    const say = (t: string): void => { note.textContent = t; };
+    const text = (): string => { this.saveNow(); return toText(game.state); };
+    const read = (t: string): void => {
+      try {
+        game.replace(fromText(t, game.now()));
+        this.saveNow();
+        this.dialog.close();
+        this.toast('Saved game loaded', 'good');
+      } catch (e) {
+        say(e instanceof Error ? e.message : String(e));
+      }
+    };
+    const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => { const f = file.files?.[0]; if (f) read(await f.text()); file.value = ''; } });
+    let sure = false;
+    const reset = h('button', { className: 'danger', onclick: () => {
+      if (!sure) { sure = true; reset.textContent = 'Really delete everything?'; return; }
+      game.replace(freshState(game.now(), this.saves.account));
+      this.saveNow();
+      this.pick(CROPS[0].id);
+      this.kitchen.reset();
+      this.workshop.reset();
+      this.dialog.close();
+    } }, 'Start over');
+
+    this.show(() => 'Menu', () => [
+      h('div', { className: 'row between' },
+        h('span', {}, this.saves.account === 'farm' ? 'Try things out on a second farm. Yours stays as it is.' : 'This is the test farm. Your own farm is waiting unchanged.'),
+        h('button', { onclick: () => this.switchAccount() }, this.saves.account === 'farm' ? 'Open test farm' : 'Back to my farm')),
+      h('div', { className: 'row between' }, h('span', {}, 'Music, sounds and nature have their own sliders.'), h('button', { onclick: () => this.openSound() }, 'Sound')),
+      h('h3', {}, 'Saved game'),
+      h('p', {}, 'The game saves by itself in this browser. Take a copy before you clear your browser data or change computers.'),
+      h('div', { className: 'row' },
+        h('button', { onclick: () => {
+          const url = URL.createObjectURL(new Blob([text()], { type: 'application/json' }));
+          h('a', { href: url, download: 'yamis-farm-save.json' }).click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } }, 'Download file'),
+        h('button', { onclick: async () => {
+          code.value = text();
+          code.select();
+          try { await navigator.clipboard.writeText(code.value); say('Copied. Paste it somewhere safe.'); } catch { say('Select the text below and copy it.'); }
+        } }, 'Copy as text')),
+      code,
+      h('div', { className: 'row' }, h('button', { onclick: () => file.click() }, 'Open file'), h('button', { onclick: () => read(code.value) }, 'Load text'), file),
+      note,
+      h('div', { className: 'foot' }, h('span', {}, 'Deletes your farm for good.'), reset),
+    ]);
+    // Static content: redrawing would only throw away what was typed.
+    this.redraw = undefined;
+  }
+
+  private switchAccount(): void {
+    const account = this.saves.account === 'farm' ? 'test' : 'farm';
+    this.dialog.close();
+    if (this.view !== null) this.leave();
+    this.pick(CROPS[0].id);
+    this.saves.switchTo(account);
+    this.kitchen.reset();
+    this.workshop.reset();
+    this.dev.hidden = account === 'farm';
+    this.dev.replaceChildren(h('b', {}, 'Test farm'),
+      ...CHEATS.map((c) => h('button', { onclick: () => c.run(this.game) }, c.name)),
+      h('button', { onclick: () => this.switchAccount() }, 'Leave'));
+  }
+
+  /** Blocks the game for good, for example when another tab took over. */
+  block(title: string, text: string): void {
+    this.sound.stop();
+    document.body.append(h('div', { className: 'block', role: 'alertdialog' }, h('div', {}, h('h2', {}, title), h('p', {}, text), h('button', { onclick: () => location.reload() }, 'Play here'))));
+  }
+}

@@ -1,0 +1,1110 @@
+import {
+  BONE_MEAL, BUILDERS, BUILDING_NAMES, BUY_FACTOR, DISH_BONUS, DISH_BONUS_AT, FASTER, GIFT, GLUT, ORDERS_AT, PRESENT_EVERY, SWAP_MS, HELPER_AT, PLACES, PLOTS_AT, PLOT_ORDER, RESTOCK_MS, STORE_AT, SUPPLY_AT,
+  TILES_PER_PLOT, TIMING_BONUS, UPGRADES, YIELD, isGlassPlot, plotPrice, type BuildingId, type Step,
+} from './balance';
+import { BREEDING, MAX_NAME, PENS, anyLook, pen, penSpeed, swing, worth, type Pen, type PenId } from './animals';
+import { hourAt } from './clock';
+import { CROPS, crop, growMs, isCropId, type Crop } from './crops';
+import { STRONG_TRAPS_AT, TANK, TANKS_AT, TRAPS_AT, TRAP_MS, TRAP_PRICE, WATERS, anyBite, canBreed, fish, tankMs, trapCatch, water, type Water, type WaterId } from './fish';
+import { GOALS, type Goal } from './goals';
+import { GOODS } from './goods';
+import { hasBoard, newOrder } from './orders';
+import { OFF_SEASON, SEASONS_AT, SEASON_MS, seasonCount, seasonsText, type Season } from './seasons';
+import { HARVEST, TOOLS, type Action, type ToolId } from './harvest';
+import { DISHES, FREE, baseOf, basePrice, isDishId, isFree, nameOf, rate, recipe, station, withStars, yieldOf, type Recipe, type StationId } from './recipes';
+import { emptyChest, isOrder, ownsPlot, store, type Animal, type Build, type Job, type Order, type State, type Tank, type Tile, type Trap } from './state';
+
+export type Result<T = object> = ({ ok: true } & T) | { ok: false; reason: string };
+/** Everything the player can do. The game tells about it, so it can be heard. */
+export type Act =
+  | 'sow' | 'meal' | 'uproot' | 'cut' | 'pick' | 'pull' | 'chop' | 'harvest' | 'plot' | 'buy' | 'sell' | 'deliver' | 'send' | 'present' | 'build' | 'hire' | 'place' | 'move'
+  | 'cook' | 'hit' | 'miss' | 'collect' | 'feed' | 'gather' | 'animal' | 'butcher' | 'breed' | 'bite' | 'land' | 'trap' | 'haul' | 'stock' | 'net' | 'claim';
+export type GameEvent = { type: 'change' } | { type: 'did'; act: Act; id?: string } | { type: 'goals'; ids: string[] } | { type: 'built'; id: BuildingId; level: number } | { type: 'season'; season: Season; first: boolean };
+
+export interface Harvest {
+  crop: Crop;
+  amount: number;
+}
+
+/** Where goods are kept. */
+export type ChestId = 'silo' | 'barn';
+const chestOf = (id: string): ChestId => (isCropId(id) ? 'silo' : 'barn');
+const FULL: Record<ChestId, string> = { silo: 'Your silo is full', barn: 'Your barn is full' };
+const fail = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });
+
+/** All rules of the game. Knows nothing about graphics, storage or the DOM. */
+export class Game {
+  private listeners = new Set<(e: GameEvent) => void>();
+
+  constructor(public state: State, readonly now: () => number = Date.now, private random: () => number = Math.random) {}
+
+  on(fn: (e: GameEvent) => void): void {
+    this.listeners.add(fn);
+  }
+
+  private emit(e: GameEvent): void {
+    for (const fn of this.listeners) fn(e);
+  }
+
+  private did(act: Act, id?: string): void {
+    this.emit({ type: 'did', act, ...(id !== undefined && { id }) });
+  }
+
+  /** Swaps in another state, for example an imported save. */
+  replace(state: State): void {
+    this.state = state;
+    this.emit({ type: 'change' });
+  }
+
+  /** Changes the state past the rules. Only for the test farm. */
+  edit(change: (state: State) => void): void {
+    change(this.state);
+    this.emit({ type: 'change' });
+  }
+
+  // ---- buildings
+
+  /** Farm level, raised at the oak. It decides about land, crops, recipes and how far the rest can be upgraded. */
+  get level(): number {
+    return this.state.buildings.oak;
+  }
+
+  /** The next builder to hire, if there is one. */
+  get nextBuilder(): (typeof BUILDERS)[number] | undefined {
+    return BUILDERS.find((b) => b.n > this.state.builders);
+  }
+
+  hireBuilder(): Result {
+    const next = this.nextBuilder;
+    if (!next) return fail('No more builders around');
+    if (this.level < next.farm) return fail(`Needs farm level ${next.farm}`);
+    if (this.state.coins < next.coins) return fail('Not enough coins');
+    this.state.coins -= next.coins;
+    this.state.builders = next.n;
+    this.emit({ type: 'change' });
+    this.did('hire');
+    return { ok: true };
+  }
+
+  buildOf(id: BuildingId): Build | undefined {
+    return this.state.builds.find((b) => b.id === id);
+  }
+
+  /** The next upgrade of a building, whether or not it can be paid yet. */
+  nextStep(id: BuildingId): Step | undefined {
+    return UPGRADES[id].find((s) => s.level === this.state.buildings[id] + 1);
+  }
+
+  /** Why an upgrade cannot start right now, if so. */
+  blocker(id: BuildingId): string | undefined {
+    const step = this.nextStep(id);
+    if (!step) return 'Highest level reached';
+    if (this.buildOf(id)) return 'Already being built';
+    if (this.level < step.farm) return `Needs farm level ${step.farm}`;
+    if (this.state.builds.length >= this.state.builders) return this.state.builders > 1 ? 'Your builders are busy' : 'Your builder is busy';
+    if (this.state.coins < step.coins) return 'Not enough coins';
+    const short = step.goods.find((g) => this.amountAny(g.id) < g.n);
+    return short && `Not enough ${nameOf(short.id)}`;
+  }
+
+  startUpgrade(id: BuildingId): Result<Build> {
+    const reason = this.blocker(id);
+    if (reason) return fail(reason);
+    const step = this.nextStep(id)!;
+    this.state.coins -= step.coins;
+    for (const g of step.goods) this.takeAny(g.id, g.n);
+    const start = this.now();
+    const build: Build = { id, start, done: start + step.minutes * 60_000 };
+    this.state.builds.push(build);
+    this.emit({ type: 'change' });
+    this.did('build', id);
+    return { ok: true, ...build };
+  }
+
+  /** Finishes every upgrade whose time has come, brings young animals into the world, turns the seasons, hangs up orders and checks the goals. Call it regularly. */
+  settle(): void {
+    this.settleWork();
+    this.settleSeason();
+    this.settleOrders();
+    this.settleGoals();
+  }
+
+  // ---- goals
+
+  /** Writes down what was reached. It stays reached, even when the number falls again. */
+  private settleGoals(): void {
+    const { reached } = this.state;
+    const ids = GOALS.filter((k) => !reached.includes(k.id) && k.value(this) >= k.target).map((k) => k.id);
+    if (!ids.length) return;
+    reached.push(...ids);
+    this.emit({ type: 'change' });
+    this.emit({ type: 'goals', ids });
+  }
+
+  /** Goals that still have gems to collect. */
+  get claims(): readonly Goal[] {
+    return GOALS.filter((k) => this.state.reached.includes(k.id) && !this.state.taken.includes(k.id));
+  }
+
+  claim(ids: readonly string[]): Result<{ gems: number }> {
+    const due = this.claims.filter((k) => ids.includes(k.id));
+    if (!due.length) return fail('Nothing to collect');
+    const gems = due.reduce((n, k) => n + k.gems, 0);
+    this.state.taken.push(...due.map((k) => k.id));
+    this.state.gems += gems;
+    this.emit({ type: 'change' });
+    this.did('claim');
+    return { ok: true, gems };
+  }
+
+  private settleSeason(): void {
+    const { state } = this;
+    if (state.spring === undefined) {
+      if (this.level < SEASONS_AT) return;
+      state.spring = this.now();
+      state.seen = 0;
+      this.emit({ type: 'change' });
+      this.emit({ type: 'season', season: 0, first: true });
+      return;
+    }
+    const count = seasonCount(state.spring, this.now());
+    if (count === state.seen) return;
+    state.seen = count;
+    this.emit({ type: 'change' });
+    this.emit({ type: 'season', season: (count % 4) as Season, first: false });
+  }
+
+  private settleOrders(): void {
+    if (!hasBoard(this.level)) return;
+    const { orders } = this.state;
+    let news = false;
+    for (let i = 0; i < ORDERS_AT[this.state.buildings.market]; i++) {
+      const o = orders[i];
+      if (isOrder(o) || (o && o.until > this.now())) continue;
+      orders[i] = newOrder(this, orders.filter(isOrder), this.random);
+      news = true;
+    }
+    if (news) this.emit({ type: 'change' });
+  }
+
+  private settleWork(): void {
+    for (const p of PENS) {
+      const herd = this.state.pens[p.id];
+      if (herd.baby === undefined || herd.baby > this.now()) continue;
+      delete herd.baby;
+      herd.animals.push({ look: anyLook(), meals: 0 });
+      this.emit({ type: 'change' });
+    }
+    for (;;) {
+      const due = this.state.builds.filter((b) => b.done <= this.now()).sort((a, b) => a.done - b.done)[0];
+      if (!due) return;
+      this.state.builds = this.state.builds.filter((b) => b !== due);
+      const level = ++this.state.buildings[due.id];
+      this.emit({ type: 'change' });
+      this.emit({ type: 'built', id: due.id, level });
+    }
+  }
+
+  nameOf(id: BuildingId): string {
+    return `${BUILDING_NAMES[id]} ${this.state.buildings[id] || ''}`.trim();
+  }
+
+  isUnlocked(c: Crop): boolean {
+    return c.level <= this.level;
+  }
+
+  hasTool(id: ToolId): boolean {
+    return this.state.buildings.toolshed >= TOOLS.find((t) => t.id === id)!.shed;
+  }
+
+  // ---- seasons
+
+  /** Undefined until the farm is big enough for seasons. */
+  get season(): Season | undefined {
+    return this.state.spring === undefined ? undefined : (seasonCount(this.state.spring, this.now()) % 4) as Season;
+  }
+
+  /** Time until the next season. */
+  get seasonLeft(): number {
+    return this.state.spring === undefined ? 0 : SEASON_MS - (Math.max(0, this.now() - this.state.spring) % SEASON_MS);
+  }
+
+  /** Whether a crop can be sown outside right now, or a tree bears fruit there. */
+  inSeason(c: Crop): boolean {
+    return this.season === undefined || c.seasons.includes(this.season);
+  }
+
+  /** Whether a crop grows in a plot right now. In the greenhouse everything always does, and trees simply wait. */
+  growsIn(plot: number, c: Crop): boolean {
+    return isGlassPlot(plot) || c.plant === 'tree' || this.inSeason(c);
+  }
+
+  /** When a tree on a tile starts with its next fruit: now, or as soon as its season comes. */
+  private fruitFrom(i: number, c: Crop): number {
+    const { spring } = this.state;
+    if (spring === undefined || isGlassPlot(Math.floor(i / TILES_PER_PLOT)) || this.inSeason(c)) return this.now();
+    let count = seasonCount(spring, this.now()) + 1;
+    while (!c.seasons.includes((count % 4) as Season)) count++;
+    return spring + count * SEASON_MS;
+  }
+
+  /** Whether a tree rests until its season comes. */
+  isResting(t: Tile): boolean {
+    return t.at > this.now();
+  }
+
+  // ---- silo and barn
+
+  stored(chest: ChestId): number {
+    return this.state[chest].reduce((sum, s) => sum + (s?.n ?? 0), 0);
+  }
+
+  capacity(chest: ChestId): number {
+    return STORE_AT[this.state.buildings[chest]];
+  }
+
+  /** Free places. */
+  room(chest: ChestId): number {
+    return Math.max(0, this.capacity(chest) - this.stored(chest));
+  }
+
+  /** How many units there are of exactly this. */
+  amount(id: string): number {
+    return this.state[chestOf(id)].reduce((sum, s) => sum + (s?.id === id ? s.n : 0), 0);
+  }
+
+  /** How many units there are, no matter how many stars. */
+  amountAny(id: string): number {
+    return this.state[chestOf(id)].reduce((sum, s) => sum + (s && baseOf(s.id) === id ? s.n : 0), 0);
+  }
+
+  /** Removes goods, last stacks first, so the player's tidy front row empties last. */
+  private take(id: string, n: number): void {
+    const slots = this.state[chestOf(id)];
+    for (let i = slots.length - 1; i >= 0 && n > 0; i--) {
+      const s = slots[i];
+      if (s?.id !== id) continue;
+      const taken = Math.min(s.n, n);
+      n -= taken;
+      s.n -= taken;
+      if (!s.n) slots[i] = null;
+    }
+  }
+
+  /** Removes the plainest ones first. */
+  private takeAny(id: string, n: number): void {
+    for (const stars of [1, 2, 3]) {
+      const one = withStars(id, stars);
+      const taken = Math.min(n, this.amount(one));
+      this.take(one, taken);
+      n -= taken;
+    }
+  }
+
+  /**
+   * Moves part of a stack to another slot of a chest. Same goods are merged,
+   * and a whole stack trades places with different goods.
+   */
+  moveStack(chest: ChestId, from: number, to: number, n: number): boolean {
+    const slots = this.state[chest];
+    const a = slots[from], b = slots[to];
+    if (!a || from === to || to < 0 || to >= slots.length || !(n >= 1)) return false;
+    const amount = Math.min(Math.floor(n), a.n);
+    if (b && b.id !== a.id) {
+      if (amount < a.n) return false;
+      slots[from] = b;
+      slots[to] = a;
+    } else {
+      if (b) b.n += amount;
+      else slots[to] = { id: a.id, n: amount };
+      a.n -= amount;
+      if (!a.n) slots[from] = null;
+    }
+    this.emit({ type: 'change' });
+    this.did('move');
+    return true;
+  }
+
+  /** Everything in a chest, in the order of the Farm Book. */
+  contents(chest: ChestId): string[] {
+    const order = chest === 'silo' ? CROPS.map((c) => c.id) : [...GOODS.map((g) => g.id), ...DISHES.flatMap((r) => [3, 2, 1].map((k) => withStars(r.id, k)))];
+    return order.filter((id) => this.amount(id) > 0);
+  }
+
+  /** Merges all stacks and lines them up. */
+  sortChest(chest: ChestId): void {
+    const totals = this.contents(chest).map((id) => [id, this.amount(id)] as const);
+    this.state[chest] = emptyChest();
+    for (const [id, n] of totals) store(this.state[chest], id, n);
+    this.emit({ type: 'change' });
+    this.did('move');
+  }
+
+  // ---- kitchen
+
+  hasStation(id: StationId): boolean {
+    const k = station(id);
+    return this.state.buildings[k.at] >= k.house;
+  }
+
+  get hasHelper(): boolean {
+    return this.state.buildings.farmhouse >= HELPER_AT;
+  }
+
+  /** The next place to buy for a station, if there is one. */
+  nextPlace(id: StationId): (typeof PLACES)[number] | undefined {
+    return PLACES.find((p) => p.n > this.state.kitchen[id].places);
+  }
+
+  /** What the next place still needs, if anything. The workshop goes by the farm level. */
+  placeWait(id: StationId): string | undefined {
+    const next = this.nextPlace(id), kitchen = station(id).at === 'farmhouse';
+    return next && (kitchen ? this.state.buildings.farmhouse : this.level) < next.house ? `${kitchen ? 'Farmhouse' : 'Farm level'} ${next.house}` : undefined;
+  }
+
+  /** One more dish at a time, for this station only. */
+  buyPlace(id: StationId): Result {
+    const next = this.nextPlace(id);
+    if (!next || !this.hasStation(id)) return fail('No more places here');
+    const wait = this.placeWait(id);
+    if (wait) return fail(`Needs ${wait.toLowerCase()}`);
+    if (this.state.coins < next.coins) return fail('Not enough coins');
+    this.state.coins -= next.coins;
+    this.state.kitchen[id].places = next.n;
+    this.emit({ type: 'change' });
+    this.did('place');
+    return { ok: true };
+  }
+
+  knows(r: Recipe): boolean {
+    return r.level <= this.level;
+  }
+
+  cookMs(r: Recipe): number {
+    return Math.round(r.minutes * 60_000 * (station(r.station).at === 'farmhouse' ? FASTER.find((f) => this.state.buildings.farmhouse >= f.house)?.time ?? 1 : 1));
+  }
+
+  /**
+   * One ingredient for every place in a recipe, as far as the stores allow. Free places get
+   * different things if possible, cheap ones first. Undefined where something is missing.
+   */
+  fill(r: Recipe): (string | undefined)[] {
+    const used = new Map<string, number>();
+    const left = (id: string): number => this.amount(id) - (used.get(id) ?? 0);
+    const use = (id: string | undefined): string | undefined => {
+      if (id === undefined || left(id) < 1) return undefined;
+      used.set(id, (used.get(id) ?? 0) + 1);
+      return id;
+    };
+    const places = this.placesOf(r);
+    const picks: (string | undefined)[] = places.map((id) => (isFree(id) ? undefined : use(id)));
+    places.forEach((id, i) => {
+      if (!isFree(id)) return;
+      const list = FREE[id].of.filter((k) => left(k) > 0).sort((a, b) => (used.get(a) ?? 0) - (used.get(b) ?? 0) || basePrice(a) - basePrice(b));
+      picks[i] = use(list[0]);
+    });
+    return picks;
+  }
+
+  /** The places of a recipe, one per unit. */
+  placesOf(r: Recipe): string[] {
+    return r.needs.flatMap((k) => Array.from({ length: k.n }, () => k.id));
+  }
+
+  /** Whether an ingredient fits a place of a recipe. */
+  fits(place: string, id: string): boolean {
+    return isFree(place) ? FREE[place].of.includes(id) : place === id;
+  }
+
+  /** Puts a dish on its station. `picks` has one ingredient for every place of the recipe. */
+  cook(id: string, picks: readonly (string | undefined)[]): Result<{ job: Job }> {
+    const r = recipe(id);
+    const at = this.state.kitchen[r.station];
+    if (!this.knows(r)) return fail(`Needs farm level ${r.level}`);
+    if (!this.hasStation(r.station)) return fail('Your kitchen cannot do this yet');
+    if (at.jobs.length >= at.places) return fail('No room left here');
+    const places = this.placesOf(r);
+    if (picks.length !== places.length || picks.some((p, i) => p === undefined || !this.fits(places[i], p))) return fail('Something is missing');
+    const chosen = picks as readonly string[];
+    for (const p of new Set(chosen)) if (this.amount(p) < chosen.filter((k) => k === p).length) return fail(`Not enough ${nameOf(p)}`);
+    const start = Math.max(this.now(), at.jobs.at(-1)?.done ?? 0);
+    const job = this.put(r, chosen, start);
+    this.emit({ type: 'change' });
+    this.did('cook', id);
+    return { ok: true, job };
+  }
+
+  private put(r: Recipe, picks: readonly string[], start: number): Job {
+    for (const p of picks) this.take(p, 1);
+    const places = this.placesOf(r);
+    const job: Job = { dish: withStars(r.id, rate(picks.filter((_, i) => isFree(places[i])))), start, done: start + this.cookMs(r) };
+    this.state.kitchen[r.station].jobs.push(job);
+    this.state.stats.cooked++;
+    if (!r.gives && !this.state.dishes.includes(r.id)) this.state.dishes.push(r.id);
+    return job;
+  }
+
+  /** The timing game, once per dish. A hit saves a quarter of the cooking time, a miss changes nothing. */
+  timing(id: StationId, job: Job, hit: boolean): Result<{ saved: number }> {
+    const { jobs } = this.state.kitchen[id];
+    const i = jobs.indexOf(job);
+    if (i < 0 || job.tried || job.done <= this.now()) return fail('Too late for this one');
+    job.tried = true;
+    const total = job.done - job.start;
+    if (hit) this.state.counts.hits++;
+    const saved = hit ? Math.min(Math.round(total * TIMING_BONUS), job.done - Math.max(this.now(), job.start)) : 0;
+    job.done -= saved;
+    for (const later of jobs.slice(i + 1)) {
+      later.start -= saved;
+      later.done -= saved;
+    }
+    this.emit({ type: 'change' });
+    this.did(hit ? 'hit' : 'miss');
+    return { ok: true, saved };
+  }
+
+  /** Brings finished dishes to the barn. */
+  collect(id: StationId): Result<{ dishes: string[] }> {
+    const { jobs } = this.state.kitchen[id];
+    const dishes: string[] = [];
+    while (jobs[0]?.done <= this.now() && this.room('barn') >= yieldOf(jobs[0].dish).n) {
+      const got = yieldOf(jobs.shift()!.dish);
+      store(this.state.barn, got.id, got.n);
+      dishes.push(got.id);
+    }
+    if (!dishes.length) return fail(jobs[0]?.done <= this.now() ? FULL.barn : 'Nothing is ready');
+    this.emit({ type: 'change' });
+    this.did('collect');
+    return { ok: true, dishes };
+  }
+
+  // ---- animals
+
+  places(id: PenId): number {
+    return pen(id).places(this.state.buildings[id]);
+  }
+
+  /** Free places, one kept for a young one on its way. */
+  freePlaces(id: PenId): number {
+    const herd = this.state.pens[id];
+    return Math.max(0, this.places(id) - herd.animals.length - +(herd.baby !== undefined));
+  }
+
+  penMs(id: PenId): number {
+    return Math.round(pen(id).minutes * 60_000 * penSpeed(id, this.state.buildings[id]));
+  }
+
+  /** What a young one costs on the livestock market right now. */
+  animalPrice(id: PenId): number {
+    return Math.round(pen(id).price * swing(id, this.now()));
+  }
+
+  /** What the livestock market pays for this one right now. */
+  animalWorth(id: PenId, a: Animal): number {
+    return Math.round(pen(id).price * swing(id, this.now()) * worth(pen(id), a.meals));
+  }
+
+  buyAnimal(id: PenId): Result<{ price: number }> {
+    if (!this.state.buildings[id]) return fail('Build the pen first');
+    if (this.freePlaces(id) < 1) return fail('This pen is full');
+    const price = this.animalPrice(id);
+    if (this.state.coins < price) return fail('Not enough coins');
+    this.state.coins -= price;
+    const now = this.now();
+    this.state.pens[id].animals.push(pen(id).feed ? { look: anyLook(), meals: 0 } : { look: anyLook(), meals: 0, from: now, done: now + this.penMs(id) });
+    this.emit({ type: 'change' });
+    this.did('animal', id);
+    return { ok: true, price };
+  }
+
+  status(a: Animal): 'hungry' | 'busy' | 'ready' {
+    return a.done === undefined ? 'hungry' : a.done > this.now() ? 'busy' : 'ready';
+  }
+
+  /** Crops that fit into the trough of a pen. */
+  feedsOf(p: Pen): readonly string[] {
+    return !p.feed ? [] : isFree(p.feed.id) ? FREE[p.feed.id].of : [p.feed.id];
+  }
+
+  /** Fills the trough: every hungry animal gets a meal, as far as the crop reaches. */
+  feed(id: PenId, food: string): Result<{ fed: number }> {
+    const p = pen(id);
+    if (!p.feed || !this.feedsOf(p).includes(food)) return fail(`${p.animal === 'Sheep' ? 'Sheep do' : `A ${p.animal.toLowerCase()} does`} not eat this`);
+    const hungry = this.state.pens[id].animals.filter((a) => this.status(a) === 'hungry');
+    if (!hungry.length) return fail('Nobody is hungry');
+    const now = this.now();
+    let fed = 0;
+    for (const a of hungry) {
+      if (this.amount(food) < p.feed.n) break;
+      this.take(food, p.feed.n);
+      a.meals++;
+      a.from = now;
+      a.done = now + this.penMs(id);
+      fed++;
+    }
+    if (!fed) return fail(`One meal is ${p.feed.n} ${nameOf(food)}`);
+    this.learn('feed');
+    this.emit({ type: 'change' });
+    this.did('feed', id);
+    return { ok: true, fed };
+  }
+
+  /** Bees bring a little more while flowers or fruit trees grow on the field. */
+  get blossoms(): boolean {
+    return this.state.tiles.some((t) => t && ['flower', 'tree'].includes(crop(t.crop).plant));
+  }
+
+  productOf(id: PenId): { id: string; n: number } {
+    const { product } = pen(id);
+    return id === 'hives' && this.blossoms ? { ...product, n: product.n + 1 } : product;
+  }
+
+  /** Takes the product of one animal. Afterwards it is hungry again. */
+  gather(id: PenId, i: number): Result<{ id: string; n: number }> {
+    const p = pen(id), a = this.state.pens[id].animals[i];
+    if (!a || this.status(a) !== 'ready') return fail('Not ready yet');
+    const got = this.productOf(id);
+    if (this.room('barn') < got.n) return fail(FULL.barn);
+    store(this.state.barn, got.id, got.n);
+    if (p.feed) {
+      delete a.done;
+      delete a.from;
+    } else {
+      a.from = this.now();
+      a.done = a.from + this.penMs(id);
+    }
+    this.state.counts.gathered++;
+    this.learn(p.action);
+    this.emit({ type: 'change' });
+    this.did('gather', id);
+    return { ok: true, ...got };
+  }
+
+  isGrown(id: PenId, a: Animal): boolean {
+    return a.meals >= pen(id).grown;
+  }
+
+  rename(id: PenId, a: Animal, name: string): void {
+    const clean = name.trim().slice(0, MAX_NAME);
+    if (clean) a.name = clean;
+    else delete a.name;
+    if (this.state.pens[id].animals.includes(a)) this.emit({ type: 'change' });
+  }
+
+  sellAnimal(id: PenId, a: Animal): Result<{ coins: number }> {
+    const { animals } = this.state.pens[id];
+    if (!animals.includes(a)) return fail('It is not here anymore');
+    const coins = this.animalWorth(id, a);
+    animals.splice(animals.indexOf(a), 1);
+    this.state.coins += coins;
+    this.state.stats.earned += coins;
+    this.emit({ type: 'change' });
+    this.did('sell');
+    return { ok: true, coins };
+  }
+
+  /** What the butcher makes of an animal at his present level, or at least at his first. */
+  lootOf(id: PenId, stage = Math.max(1, this.state.buildings.butcher)): readonly { id: string; n: number }[] {
+    return pen(id).loot.filter((l) => l.stage <= stage);
+  }
+
+  /** Why the butcher does not take an animal, if so. */
+  butcherBlocker(id: PenId, a: Animal): string | undefined {
+    if (!pen(id).loot.length) return 'Bees are not for the butcher';
+    if (!this.state.buildings.butcher) return 'You have no butcher yet';
+    if (!this.isGrown(id, a)) return 'Not fully grown yet';
+    if (this.state.coins < pen(id).fee) return 'Not enough coins';
+    return this.room('barn') < this.lootOf(id).reduce((sum, l) => sum + l.n, 0) ? FULL.barn : undefined;
+  }
+
+  butcher(id: PenId, a: Animal): Result<{ loot: readonly { id: string; n: number }[] }> {
+    const { animals } = this.state.pens[id];
+    if (!animals.includes(a)) return fail('It is not here anymore');
+    const reason = this.butcherBlocker(id, a);
+    if (reason) return fail(reason);
+    const loot = this.lootOf(id);
+    this.state.coins -= pen(id).fee;
+    animals.splice(animals.indexOf(a), 1);
+    for (const l of loot) store(this.state.barn, l.id, l.n);
+    this.emit({ type: 'change' });
+    this.did('butcher');
+    return { ok: true, loot };
+  }
+
+  /** Why no young one can come right now, if so. */
+  breedBlocker(id: PenId): string | undefined {
+    const p = pen(id), herd = this.state.pens[id];
+    if (!p.feed) return 'Bees do this on their own';
+    if (this.level < BREEDING.farm) return `Needs farm level ${BREEDING.farm}`;
+    if (herd.baby !== undefined) return 'A young one is on its way';
+    if (herd.animals.filter((a) => this.isGrown(id, a)).length < 2) return 'Needs two grown animals';
+    if (this.freePlaces(id) < 1) return 'This pen is full';
+    return this.breedFeed(id) ? undefined : `Needs ${p.feed.n * BREEDING.meals} ${nameOf(p.feed.id)}`;
+  }
+
+  /** The crop there is enough of for breeding. */
+  breedFeed(id: PenId): string | undefined {
+    const p = pen(id);
+    return this.feedsOf(p).find((f) => this.amount(f) >= p.feed!.n * BREEDING.meals);
+  }
+
+  breed(id: PenId): Result {
+    const reason = this.breedBlocker(id);
+    if (reason) return fail(reason);
+    this.take(this.breedFeed(id)!, pen(id).feed!.n * BREEDING.meals);
+    this.state.pens[id].baby = this.now() + BREEDING.minutes * 60_000;
+    this.emit({ type: 'change' });
+    this.did('breed', id);
+    return { ok: true };
+  }
+
+  learn(action: Action): void {
+    if (!this.state.learned.includes(action)) this.state.learned.push(action);
+  }
+
+  // ---- fish
+
+  /** Waters the jetty leads to. */
+  get waters(): readonly Water[] {
+    return WATERS.filter((w) => this.state.buildings.jetty >= w.jetty);
+  }
+
+  /** Something takes the hook. That costs the bait, if there is any on it. */
+  bite(w: WaterId, far: number, bait: boolean, random?: () => number): Result<{ id: string; grams: number; bait: boolean }> {
+    if (this.state.buildings.jetty < water(w).jetty) return fail('Your jetty does not reach there yet');
+    if (this.room('barn') < 1) return fail(FULL.barn);
+    const used = bait && this.amount('bait') > 0;
+    if (used) this.take('bait', 1);
+    const got = anyBite(w, hourAt(this.now()), this.state.buildings.jetty, far, used, random, this.season);
+    this.emit({ type: 'change' });
+    this.did('bite');
+    return { ok: true, ...got, bait: used };
+  }
+
+  /** A fish that was wound in goes to the barn and into the fish book. */
+  land(id: string, grams: number): Result<{ first: boolean; record: boolean }> {
+    if (this.room('barn') < 1) return fail(FULL.barn);
+    const old = this.state.caught[id];
+    store(this.state.barn, id, 1);
+    this.state.caught[id] = { n: (old?.n ?? 0) + 1, best: Math.max(old?.best ?? 0, grams) };
+    this.emit({ type: 'change' });
+    this.did('land', id);
+    return { ok: true, first: !old, record: old !== undefined && grams > old.best };
+  }
+
+  get trapsMax(): number {
+    return TRAPS_AT[this.state.buildings.jetty];
+  }
+
+  setTrap(w: WaterId, x: number, y: number): Result<{ trap: Trap }> {
+    if (this.state.buildings.jetty < water(w).jetty) return fail('Your jetty does not reach there yet');
+    if (this.state.traps.length >= this.trapsMax) return fail(this.trapsMax ? 'All your traps are out' : 'Needs jetty 2');
+    if (this.state.coins < TRAP_PRICE) return fail('Not enough coins');
+    this.state.coins -= TRAP_PRICE;
+    // Two traps never start at the same moment, so they never hold the same.
+    let start = this.now();
+    while (this.state.traps.some((t) => t.start === start)) start--;
+    const trap: Trap = { water: w, x, y, start, done: start + TRAP_MS };
+    this.state.traps.push(trap);
+    this.learn('trap');
+    this.emit({ type: 'change' });
+    this.did('trap');
+    return { ok: true, trap };
+  }
+
+  /** Pulls a trap up. It is worn out afterwards. */
+  pullTrap(trap: Trap): Result<{ got: { id: string; n: number }[] }> {
+    if (!this.state.traps.includes(trap)) return fail('It is not here anymore');
+    if (trap.done > this.now()) return fail('Nothing in it yet');
+    const got = trapCatch(trap.water, trap.start, this.state.buildings.jetty >= STRONG_TRAPS_AT);
+    if (this.room('barn') < got.reduce((sum, g) => sum + g.n, 0)) return fail(FULL.barn);
+    this.state.traps = this.state.traps.filter((t) => t !== trap);
+    this.state.counts.traps++;
+    for (const g of got) store(this.state.barn, g.id, g.n);
+    this.emit({ type: 'change' });
+    this.did('haul');
+    return { ok: true, got };
+  }
+
+  get tankCount(): number {
+    return TANKS_AT[this.state.buildings.jetty];
+  }
+
+  tankStatus(i: number): 'empty' | 'hungry' | 'busy' | 'ready' {
+    const t = this.state.tanks[i];
+    return !t ? 'empty' : t.done === undefined ? 'hungry' : t.done > this.now() ? 'busy' : 'ready';
+  }
+
+  /** Two of a kind move into a fish pond. Others that lived there leave for the wild. */
+  stockTank(i: number, id: string): Result<{ tank: Tank }> {
+    if (i < 0 || i >= this.tankCount) return fail('There is no pond here');
+    if (!canBreed(id)) return fail('This one needs the open water');
+    if (this.state.tanks[i]?.fish === id) return fail(`${fish(id).name} already lives here`);
+    if (this.amount(id) < TANK.stock) return fail(`Needs ${TANK.stock} ${fish(id).name}`);
+    this.take(id, TANK.stock);
+    const tank: Tank = { fish: id };
+    this.state.tanks[i] = tank;
+    this.learn('stock');
+    this.emit({ type: 'change' });
+    this.did('stock');
+    return { ok: true, tank };
+  }
+
+  /** Feeds every hungry pond, as far as the corn reaches. */
+  feedTanks(): Result<{ fed: number }> {
+    const hungry = this.state.tanks.slice(0, this.tankCount).filter((t): t is Tank => t !== null && t.done === undefined);
+    if (!hungry.length) return fail('Nobody is hungry');
+    let fed = 0;
+    for (const t of hungry) {
+      if (this.amount(TANK.feed.id) < TANK.feed.n) break;
+      this.take(TANK.feed.id, TANK.feed.n);
+      t.from = this.now();
+      t.done = t.from + tankMs(fish(t.fish));
+      fed++;
+    }
+    if (!fed) return fail(`One meal is ${TANK.feed.n} ${nameOf(TANK.feed.id)}`);
+    this.learn('feed');
+    this.emit({ type: 'change' });
+    this.did('feed', 'tanks');
+    return { ok: true, fed };
+  }
+
+  /** Nets the young ones. The two old ones stay. */
+  net(i: number): Result<{ id: string; n: number }> {
+    const t = this.state.tanks[i];
+    if (!t || this.tankStatus(i) !== 'ready') return fail('Not ready yet');
+    if (this.room('barn') < TANK.gives) return fail(FULL.barn);
+    store(this.state.barn, t.fish, TANK.gives);
+    this.state.counts.netted++;
+    delete t.done;
+    delete t.from;
+    this.learn('net');
+    this.emit({ type: 'change' });
+    this.did('net');
+    return { ok: true, id: t.fish, n: TANK.gives };
+  }
+
+  // ---- market
+
+  /** How the season moves the price of a crop. */
+  private seasonFactor(id: string, season = this.season): number {
+    return season === undefined || !isCropId(id) || crop(id).seasons.includes(season) ? 1 : OFF_SEASON;
+  }
+
+  /** What a unit sells for when nobody has sold any lately. */
+  fullPrice(id: string, season = this.season): number {
+    return basePrice(id) * this.seasonFactor(id, season) * (isDishId(id) && this.state.buildings.market >= DISH_BONUS_AT ? DISH_BONUS : 1);
+  }
+
+  /** Units it takes to push a price all the way down. */
+  private get glut(): number {
+    return this.shelf * GLUT.shelves;
+  }
+
+  /** Units sold lately that still keep the price down. Dishes and small farms are spared. */
+  private pressure(id: string): number {
+    const s = this.season === undefined || isDishId(id) ? undefined : this.state.sold[id];
+    return s ? Math.max(0, Math.min(s.n, this.glut) - ((this.now() - s.at) / GLUT.ms) * this.glut) : 0;
+  }
+
+  /** Part of the price that is missing because a lot was sold, from 0 to 0.3. */
+  drop(id: string): number {
+    return (this.pressure(id) / this.glut) * GLUT.drop;
+  }
+
+  /** What the next unit sells for. */
+  priceOf(id: string): number {
+    return Math.max(1, Math.round(this.fullPrice(id) * (1 - this.drop(id))));
+  }
+
+  /** What a number of units brings all together. Each one lowers the price of the next a little. */
+  quote(id: string, n: number): number {
+    const full = this.fullPrice(id), start = this.pressure(id);
+    if (this.season === undefined || isDishId(id)) return n * Math.max(1, Math.round(full));
+    let sum = 0;
+    for (let k = 0; k < n; k++) sum += full * (1 - (Math.min(this.glut, start + k) / this.glut) * GLUT.drop);
+    return Math.max(n ? 1 : 0, Math.round(sum));
+  }
+
+  /** Double the price in season, and dearer out of it. So buying always costs more than selling ever brings. */
+  buyPriceOf(c: Crop): number {
+    return Math.round(c.price * BUY_FACTOR * this.seasonFactor(c.id));
+  }
+
+  /** Units of each crop the market keeps when nobody buys. */
+  get shelf(): number {
+    return SUPPLY_AT[this.state.buildings.market];
+  }
+
+  private get restockMs(): number {
+    return RESTOCK_MS / this.shelf;
+  }
+
+  /** Units the market has left of a crop. */
+  supply(c: Crop): number {
+    const b = this.state.bought[c.id];
+    return b ? Math.min(this.shelf, Math.max(0, this.shelf - b.n + Math.floor((this.now() - b.at) / this.restockMs))) : this.shelf;
+  }
+
+  /** Time until the market gets another unit, 0 when the shelf is full. */
+  nextDelivery(c: Crop): number {
+    const b = this.state.bought[c.id];
+    return b && this.supply(c) < this.shelf ? this.restockMs - ((this.now() - b.at) % this.restockMs) : 0;
+  }
+
+  buy(id: string, amount: number): Result<{ bought: number; coins: number }> {
+    const c = crop(id);
+    if (!this.isUnlocked(c)) return fail('The market does not sell this');
+    const price = this.buyPriceOf(c);
+    const n = Math.min(Math.floor(amount), this.supply(c), this.room('silo'), Math.floor(this.state.coins / price));
+    if (!(n > 0)) return fail(this.room('silo') < 1 ? FULL.silo : this.supply(c) < 1 ? `No ${c.name} left` : 'Not enough coins');
+    const old = this.state.bought[id];
+    const back = old ? Math.floor((this.now() - old.at) / this.restockMs) : 0;
+    this.state.bought[id] = old && back < old.n ? { n: old.n - back + n, at: old.at + back * this.restockMs } : { n, at: this.now() };
+    this.state.coins -= n * price;
+    store(this.state.silo, id, n);
+    this.emit({ type: 'change' });
+    this.did('buy');
+    return { ok: true, bought: n, coins: n * price };
+  }
+
+  sell(id: string, amount: number): Result<{ sold: number; coins: number }> {
+    const sold = Math.min(Math.floor(amount), this.amount(id));
+    if (!(sold > 0)) return fail('Nothing to sell');
+    const coins = this.quote(id, sold);
+    if (this.season !== undefined && !isDishId(id)) this.state.sold[id] = { n: Math.min(this.glut, this.pressure(id) + sold), at: this.now() };
+    this.take(id, sold);
+    this.state.coins += coins;
+    this.state.stats.earned += coins;
+    this.emit({ type: 'change' });
+    this.did('sell');
+    return { ok: true, sold, coins };
+  }
+
+  // ---- orders
+
+  /** Why an order cannot be delivered yet, if so. */
+  orderBlocker(o: Order): string | undefined {
+    const short = o.needs.find((k) => this.amountAny(k.id) < k.n);
+    return short && `Not enough ${nameOf(short.id)}`;
+  }
+
+  /** Orders that could be delivered right now. */
+  get ordersReady(): number {
+    return this.state.orders.filter((o) => isOrder(o) && !this.orderBlocker(o)).length;
+  }
+
+  /** Hands everything over. The next order comes at once, and every tenth one brings a present. */
+  deliver(i: number): Result<{ coins: number; present: boolean }> {
+    const { state } = this, o = state.orders[i];
+    if (!isOrder(o)) return fail('There is no order here');
+    const reason = this.orderBlocker(o);
+    if (reason) return fail(reason);
+    for (const k of o.needs) this.takeAny(k.id, k.n);
+    state.coins += o.coins;
+    state.stats.earned += o.coins;
+    state.delivered++;
+    const present = state.delivered % PRESENT_EVERY === 0;
+    if (present) state.presents++;
+    state.orders[i] = newOrder(this, state.orders.filter(isOrder), this.random);
+    this.emit({ type: 'change' });
+    this.did('deliver');
+    return { ok: true, coins: o.coins, present };
+  }
+
+  /** Sends an order away. Another one comes after a while. */
+  swapOrder(i: number): Result {
+    if (!isOrder(this.state.orders[i])) return fail('There is no order here');
+    this.state.orders[i] = { until: this.now() + SWAP_MS };
+    this.emit({ type: 'change' });
+    this.did('send');
+    return { ok: true };
+  }
+
+  /** A sapling, bait or bone meal, whatever the farm can use. */
+  openPresent(): Result<{ id: 'sapling' | 'bait' | 'bone-meal'; n: number }> {
+    const { state } = this;
+    if (!state.presents) return fail('No present here');
+    const gifts = [{ id: 'bone-meal', n: 6 } as const, ...(state.buildings.jetty ? [{ id: 'bait', n: 8 } as const] : []), ...(CROPS.some((c) => c.plant === 'tree' && this.isUnlocked(c)) ? [{ id: 'sapling', n: 1 } as const] : [])];
+    const gift = gifts[Math.min(gifts.length - 1, Math.floor(this.random() * gifts.length))];
+    if (gift.id === 'sapling') state.saplings++;
+    else if (this.room('barn') < gift.n) return fail(FULL.barn);
+    else store(state.barn, gift.id, gift.n);
+    state.presents--;
+    this.emit({ type: 'change' });
+    this.did('present');
+    return { ok: true, ...gift };
+  }
+
+  /** True when there is nothing to sow, nothing growing and no money for more. */
+  get isStuck(): boolean {
+    return this.stored('silo') + this.stored('barn') === 0 && this.state.coins < this.buyPriceOf(CROPS[0])
+      && this.state.tiles.every((t) => !t) && Object.values(this.state.kitchen).every((k) => !k.jobs.length)
+      && Object.values(this.state.pens).every((h) => !h.animals.length) && !this.state.traps.length;
+  }
+
+  /** The market helps out a player who has nothing left. */
+  gift(): Result {
+    if (!this.isStuck) return fail('You still have something to work with');
+    store(this.state.silo, CROPS[0].id, GIFT);
+    this.emit({ type: 'change' });
+    this.did('present');
+    return { ok: true };
+  }
+
+  // ---- land
+
+  get plotsOwned(): number {
+    return this.state.plots.filter(Boolean).length;
+  }
+
+  /** The one plot that can be bought next. */
+  get nextPlot(): number | undefined {
+    return this.plotsOwned < PLOTS_AT[this.level] ? PLOT_ORDER.find((p) => !this.state.plots[p]) : undefined;
+  }
+
+  get nextPlotPrice(): number {
+    return plotPrice(this.plotsOwned);
+  }
+
+  buyPlot(): Result<{ plot: number; price: number }> {
+    const plot = this.nextPlot;
+    if (plot === undefined) return fail('Your farm has to grow first');
+    const price = this.nextPlotPrice;
+    if (this.state.coins < price) return fail('Not enough coins');
+    this.state.coins -= price;
+    this.state.plots[plot] = true;
+    this.emit({ type: 'change' });
+    this.did('plot');
+    return { ok: true, plot, price };
+  }
+
+  // ---- field
+
+  ownsTile(i: number): boolean {
+    return ownsPlot(this.state, Math.floor(i / TILES_PER_PLOT));
+  }
+
+  /** 0 = just sown, 1 = ripe. */
+  progress(t: Tile): number {
+    return Math.min(1, Math.max(0, (this.now() - t.at) / growMs(crop(t.crop))));
+  }
+
+  msLeft(t: Tile): number {
+    return Math.max(0, t.at + growMs(crop(t.crop)) - this.now());
+  }
+
+  isRipe(i: number): boolean {
+    const t = this.state.tiles[i];
+    return t !== null && this.progress(t) >= 1;
+  }
+
+  /** Puts one unit from the silo into the ground. Trees are bought as saplings instead. */
+  sow(i: number, id: string): Result<{ rests: boolean }> {
+    const c = crop(id);
+    if (!this.ownsTile(i)) return fail('This land is not yours yet');
+    if (this.state.tiles[i]) return fail('Something is already growing here');
+    if (!this.isUnlocked(c)) return fail(`${c.name} needs farm level ${c.level}`);
+    if (!this.growsIn(Math.floor(i / TILES_PER_PLOT), c)) return fail(`${c.name} grows in ${seasonsText(c.seasons)}`);
+    if (c.plant === 'tree') {
+      if (this.state.saplings) this.state.saplings--;
+      else if (this.state.coins < c.sapling) return fail('Not enough coins');
+      else this.state.coins -= c.sapling;
+    } else {
+      if (!this.amount(id)) return fail(`No ${c.name} left`);
+      this.take(id, 1);
+    }
+    const at = c.plant === 'tree' ? this.fruitFrom(i, c) : this.now();
+    this.state.tiles[i] = { crop: id, at };
+    this.state.stats.sown++;
+    this.emit({ type: 'change' });
+    this.did('sow');
+    return { ok: true, rests: at > this.now() };
+  }
+
+  /** The seed drill: one kind on every empty tile of a plot, as far as the silo reaches. */
+  sowPlot(plot: number, id: string): Result<{ tiles: number[] }> {
+    if (!this.hasTool('drill') || crop(id).plant === 'tree') return fail('The seed drill cannot do this');
+    const tiles: number[] = [];
+    for (let i = plot * TILES_PER_PLOT; i < (plot + 1) * TILES_PER_PLOT; i++) {
+      if (this.state.tiles[i]) continue;
+      const r = this.sow(i, id);
+      if (r.ok) tiles.push(i);
+      else if (!tiles.length) return r;
+    }
+    return tiles.length ? { ok: true, tiles } : fail('Something is already growing here');
+  }
+
+  /** Takes one part off a ripe plant. The harvest counts once the last part is gone. */
+  pick(i: number, part: number): Result<{ harvest?: Harvest }> {
+    const t = this.state.tiles[i];
+    if (!t || !this.isRipe(i)) return fail('Not ripe yet');
+    const { parts, action } = HARVEST[crop(t.crop).plant];
+    const bit = 1 << part;
+    if (part < 0 || part >= parts || (t.picked ?? 0) & bit) return fail('Already taken');
+    if (this.room('silo') < this.yieldAt(i)) return fail(FULL.silo);
+    this.learn(action);
+    this.did(action);
+    const picked = (t.picked ?? 0) | bit;
+    if (picked === (1 << parts) - 1) {
+      const r = this.harvest(i);
+      return r.ok ? { ok: true, harvest: r } : r;
+    }
+    t.picked = picked;
+    this.emit({ type: 'change' });
+    return { ok: true };
+  }
+
+  yieldAt(i: number): number {
+    return YIELD + (this.state.tiles[i]?.meal ? BONE_MEAL : 0);
+  }
+
+  /** Spreads bone meal on a growing plant. Its next harvest brings one more. */
+  fertilize(i: number): Result {
+    const t = this.state.tiles[i];
+    if (!t) return fail('Bone meal goes on growing plants');
+    if (t.meal || this.isRipe(i)) return fail(t.meal ? 'It already has bone meal' : 'It is ripe already');
+    if (!this.amount('bone-meal')) return fail('No Bone Meal left');
+    this.take('bone-meal', 1);
+    t.meal = true;
+    this.state.counts.spread++;
+    this.emit({ type: 'change' });
+    this.did('meal');
+    return { ok: true };
+  }
+
+  /** Harvests a whole tile at once. */
+  harvest(i: number): Result<Harvest> {
+    const t = this.state.tiles[i];
+    if (!t) return fail('Nothing grows here');
+    if (!this.isRipe(i)) return fail('Not ripe yet');
+    const amount = this.yieldAt(i);
+    if (this.room('silo') < amount) return fail(FULL.silo);
+    const c = crop(t.crop);
+    store(this.state.silo, c.id, amount);
+    this.state.tiles[i] = c.plant === 'tree' ? { crop: c.id, at: this.fruitFrom(i, c), regrow: true } : null;
+    this.state.stats.harvested++;
+    if (!this.state.grown.includes(c.id)) this.state.grown.push(c.id);
+    this.emit({ type: 'change' });
+    this.did('harvest', c.id);
+    return { ok: true, crop: c, amount };
+  }
+
+  /** Clears a tile. Nothing comes back. */
+  uproot(i: number): Result {
+    if (!this.state.tiles[i]) return fail('Nothing to dig up here');
+    this.state.tiles[i] = null;
+    this.emit({ type: 'change' });
+    this.did('uproot');
+    return { ok: true };
+  }
+
+  /** How many plants became ripe between the last save and now. */
+  ripenedSince(then: number): number {
+    return this.state.tiles.filter((t) => {
+      if (!t) return false;
+      const ripeAt = t.at + growMs(crop(t.crop));
+      return ripeAt > then && ripeAt <= this.now();
+    }).length;
+  }
+}

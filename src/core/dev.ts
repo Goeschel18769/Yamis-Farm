@@ -1,0 +1,64 @@
+import { MAX_PLACES, type BuildingId } from './balance';
+import { CROPS, crop, growMs } from './crops';
+import type { Game } from './game';
+import { GOODS } from './goods';
+import { PENS, anyLook, pen } from './animals';
+import { DISHES } from './recipes';
+import { store } from './state';
+
+/** Finishes the next upgrade of a building at once and for free. */
+function raise(g: Game, id: BuildingId): void {
+  const step = g.nextStep(id);
+  if (!step) return;
+  g.edit((s) => {
+    s.builds = s.builds.filter((b) => b.id !== id);
+    s.builds.push({ id, start: g.now() - step.minutes * 60_000, done: g.now() });
+  });
+  g.settle();
+}
+
+/** Shortcuts for the test farm. */
+export const CHEATS: readonly { name: string; run: (game: Game) => void }[] = [
+  { name: 'Farm level +1', run: (g) => raise(g, 'oak') },
+  { name: 'Buildings +1', run: (g) => (Object.keys(g.state.buildings) as BuildingId[]).filter((id) => id !== 'oak').forEach((id) => { if (g.level >= (g.nextStep(id)?.farm ?? 99)) raise(g, id); }) },
+  { name: 'Finish all', run: (g) => {
+    g.edit((s) => {
+      for (const b of s.builds) b.done = Math.min(b.done, g.now());
+      for (const p of Object.values(s.pens)) {
+        for (const a of p.animals) if (a.done !== undefined) a.done = Math.min(a.done, g.now());
+        if (p.baby !== undefined) p.baby = Math.min(p.baby, g.now());
+      }
+      for (const t of [...s.traps, ...s.tanks]) if (t?.done !== undefined) t.done = Math.min(t.done, g.now());
+      for (const o of s.orders) if ('until' in o) o.until = Math.min(o.until, g.now());
+      for (const k of Object.values(s.kitchen)) for (const j of k.jobs) j.start = j.done = Math.min(j.done, g.now());
+    });
+    g.settle();
+  } },
+  { name: 'Next season', run: (g) => {
+    // The year moves on, everything that grows stays as far as it is.
+    g.edit((s) => {
+      const left = g.seasonLeft;
+      if (s.spring === undefined) return;
+      s.spring -= left;
+      for (const t of s.tiles) if (t && t.at > g.now()) t.at -= left;
+    });
+    g.settle();
+  } },
+  { name: '+10,000 coins', run: (g) => g.edit((s) => { s.coins += 10_000; }) },
+  { name: 'Ripen all', run: (g) => g.edit((s) => { for (const t of s.tiles) if (t) t.at = Math.min(t.at, g.now() - growMs(crop(t.crop))); }) },
+  { name: 'All land', run: (g) => g.edit((s) => { while (g.nextPlot !== undefined) s.plots[g.nextPlot] = true; }) },
+  { name: 'All places', run: (g) => g.edit((s) => { for (const k of Object.values(s.kitchen)) k.places = MAX_PLACES; }) },
+  { name: 'Fill pens', run: (g) => g.edit((s) => { for (const p of PENS) while (g.freePlaces(p.id) > 0) s.pens[p.id].animals.push(p.feed ? { look: anyLook(), meals: 0 } : { look: anyLook(), meals: 0, from: g.now(), done: g.now() + g.penMs(p.id) }); }) },
+  { name: 'Grow animals', run: (g) => g.edit((s) => { for (const p of PENS) for (const a of s.pens[p.id].animals) a.meals = Math.max(a.meals, pen(p.id).grown); }) },
+  // Up to 10 of everything, but a few places stay free. A full barn would stop fishing and gathering.
+  { name: 'Stock up', run: (g) => g.edit((s) => {
+    for (const chest of ['silo', 'barn'] as const) {
+      const list = (chest === 'silo' ? CROPS : [...GOODS, ...DISHES]).filter((k) => k.level <= g.level);
+      const goal = Math.max(1, Math.min(10, Math.floor((g.capacity(chest) * 0.85) / list.length)));
+      for (const { id } of list) {
+        const n = Math.min(goal - g.amount(id), g.room(chest));
+        if (n > 0) store(s[chest], id, n);
+      }
+    }
+  }) },
+];

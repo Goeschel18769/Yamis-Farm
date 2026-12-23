@@ -1,0 +1,128 @@
+import type { Act } from '../core/game';
+import type { PenId } from '../core/animals';
+import { hertz, hiss, tone, type Desk } from './synth';
+
+/** Sounds that do not belong to a rule of the game. */
+type Extra = 'tap' | 'open' | 'shut' | 'step' | 'grab' | 'no' | 'built' | 'season' | 'goal' | 'chop-hit' | 'part' | 'squirt' | 'snip' | 'dig' | 'swing' | 'plop' | 'dive' | 'strike' | 'reel' | 'tug' | 'escape' | 'rare';
+export type EffectId = Act | Extra;
+
+type Effect = (d: Desk, t: number) => void;
+/** Every sound is a little different each time. */
+const about = (f: number, by = 0.05): number => f * (1 + (Math.random() * 2 - 1) * by);
+/** A few struck notes, one after the other. */
+const notes = (d: Desk, t: number, list: readonly number[], gap: number, vol: number, len = 0.35, type: OscillatorType = 'triangle'): void =>
+  list.forEach((m, i) => {
+    tone(d, t + i * gap, { from: hertz(m), len, vol, type, soft: 3_500, attack: 0.004 });
+    tone(d, t + i * gap, { from: hertz(m + 12), len: len * 0.5, vol: vol * 0.25 });
+  });
+const knock = (d: Desk, t: number, f: number, vol: number): void => {
+  tone(d, t, { from: about(f), to: f * 0.6, len: 0.09, vol });
+  hiss(d, t, { len: 0.03, vol: vol * 0.5, from: f * 4 });
+};
+const coin = (d: Desk, t: number, vol = 0.13): void => {
+  tone(d, t, { from: about(1_570, 0.02), len: 0.07, vol, type: 'triangle' });
+  tone(d, t + 0.055, { from: about(2_093, 0.02), len: 0.3, vol, type: 'triangle' });
+};
+const splash = (d: Desk, t: number, vol: number, len = 0.35): void => {
+  hiss(d, t, { len, vol, from: about(1_800, 0.2), to: 500, q: 0.7 });
+  for (let k = 0; k < 4; k++) tone(d, t + 0.05 + Math.random() * len * 0.8, { from: about(700, 0.4), to: 1_400, len: 0.05, vol: vol * 0.35 });
+};
+const rustle = (d: Desk, t: number, vol: number): void => { for (let k = 0; k < 3; k++) hiss(d, t + k * 0.045 + Math.random() * 0.015, { len: 0.06, vol: vol * (1 - k * 0.2), from: about(3_200, 0.25), q: 0.8 }); };
+const pop = (d: Desk, t: number, f: number, vol: number): void => tone(d, t, { from: about(f, 0.1), to: f * 2.1, len: 0.075, vol, attack: 0.004 });
+const earth = (d: Desk, t: number, vol: number): void => {
+  hiss(d, t, { len: 0.1, vol, from: about(420, 0.2), q: 0.8 });
+  hiss(d, t + 0.03, { len: 0.07, vol: vol * 0.5, from: about(1_400, 0.3), q: 1 });
+};
+
+export const EFFECTS: Record<EffectId, Effect> = {
+  // buttons and dialogs
+  tap: (d, t) => knock(d, t, 620, 0.07),
+  grab: (d, t) => knock(d, t, 480, 0.08),
+  move: (d, t) => knock(d, t, 340, 0.12),
+  open: (d, t) => { hiss(d, t, { len: 0.13, vol: 0.07, from: 900, to: 2_200, q: 0.8, attack: 0.03 }); knock(d, t + 0.02, 300, 0.09); },
+  shut: (d, t) => { hiss(d, t, { len: 0.1, vol: 0.05, from: 1_800, to: 700, q: 0.8, attack: 0.02 }); knock(d, t + 0.05, 220, 0.1); },
+  step: (d, t) => { for (const k of [0, 1]) { hiss(d, t + k * 0.15, { len: 0.07, vol: 0.1, from: about(700, 0.2), q: 0.9 }); tone(d, t + k * 0.15, { from: 130, to: 80, len: 0.07, vol: 0.1 }); } },
+  no: (d, t) => { for (const k of [0, 1]) tone(d, t + k * 0.1, { from: k ? 185 : 220, len: 0.12, vol: 0.12, type: 'triangle', soft: 900 }); },
+
+  // field
+  sow: (d, t) => { earth(d, t, 0.24); pop(d, t + 0.02, 240, 0.14); },
+  meal: (d, t) => { for (let k = 0; k < 5; k++) hiss(d, t + k * 0.028, { len: 0.03, vol: 0.12, from: about(4_500, 0.25), q: 1.5 }); },
+  uproot: (d, t) => { earth(d, t, 0.22); knock(d, t + 0.05, 160, 0.14); },
+  cut: (d, t) => { hiss(d, t, { len: 0.11, vol: 0.32, from: 2_600, to: 5_600, q: 1.1, attack: 0.02 }); rustle(d, t + 0.05, 0.1); },
+  pick: (d, t) => { pop(d, t, 420, 0.195); rustle(d, t + 0.03, 0.075); },
+  pull: (d, t) => { earth(d, t, 0.2); pop(d, t + 0.09, 260, 0.17); },
+  chop: (d, t) => { knock(d, t, 260, 0.18); hiss(d, t, { len: 0.06, vol: 0.13, from: 1_900, q: 0.8 }); },
+  'chop-hit': (d, t) => { knock(d, t, 330, 0.195); hiss(d, t, { len: 0.04, vol: 0.135, from: 2_300, q: 0.8 }); },
+  harvest: (d, t) => notes(d, t + 0.05, [79 + Math.floor(Math.random() * 3) * 2, 86], 0.06, 0.055, 0.22),
+  plot: (d, t) => { knock(d, t, 200, 0.2); knock(d, t + 0.14, 240, 0.2); notes(d, t + 0.3, [67, 72, 76, 79], 0.08, 0.1); },
+
+  // market and orders
+  buy: (d, t) => { coin(d, t, 0.09); knock(d, t + 0.1, 280, 0.1); },
+  sell: (d, t) => { for (let k = 0; k < 3; k++) coin(d, t + k * 0.09, 0.1); },
+  deliver: (d, t) => { knock(d, t, 220, 0.14); notes(d, t + 0.1, [72, 76, 79], 0.09, 0.1); coin(d, t + 0.36); },
+  send: (d, t) => rustle(d, t, 0.24),
+  present: (d, t) => { rustle(d, t, 0.13); notes(d, t + 0.14, [72, 79, 76, 84], 0.09, 0.1, 0.5); },
+  claim: (d, t) => { for (const [i, m] of [84, 88, 91, 96].entries()) { tone(d, t + i * 0.07, { from: hertz(m), len: 0.6, vol: 0.075 }); tone(d, t + i * 0.07, { from: hertz(m) * 2.76, len: 0.18, vol: 0.02 }); } },
+
+  // buildings
+  build: (d, t) => { for (const k of [0, 1, 2]) { knock(d, t + k * 0.19, 700, 0.1); knock(d, t + k * 0.19, 190, 0.17); } },
+  hire: (d, t) => { knock(d, t, 700, 0.09); notes(d, t + 0.14, [67, 71, 74], 0.09, 0.1); },
+  place: (d, t) => { knock(d, t, 180, 0.18); tone(d, t + 0.05, { from: 1_240, len: 0.4, vol: 0.05 }); },
+  built: (d, t) => notes(d, t, [60, 64, 67, 72, 76], 0.1, 0.13, 0.7),
+  season: (d, t) => { for (const [i, m] of [67, 72, 74, 79, 84].entries()) tone(d, t + i * 0.15, { from: hertz(m), len: 1.5, vol: 0.075 }); },
+  goal: (d, t) => { notes(d, t, [72, 76, 79], 0.1, 0.12, 0.4); notes(d, t + 0.34, [84], 0, 0.13, 0.9); },
+  rare: (d, t) => notes(d, t, [72, 76, 79, 84, 88, 91], 0.09, 0.12, 0.8),
+
+  // kitchen
+  cook: (d, t) => { knock(d, t, 900, 0.105); hiss(d, t + 0.05, { len: 0.55, vol: 0.135, from: 5_000, to: 3_000, q: 0.6, attack: 0.08 }); for (let k = 0; k < 4; k++) pop(d, t + 0.12 + Math.random() * 0.4, 330, 0.075); },
+  hit: (d, t) => { tone(d, t, { from: 1_320, len: 0.7, vol: 0.12 }); tone(d, t, { from: 3_640, len: 0.25, vol: 0.03 }); tone(d, t + 0.11, { from: 1_760, len: 0.8, vol: 0.12 }); },
+  miss: (d, t) => { tone(d, t, { from: 300, to: 200, len: 0.22, vol: 0.12, type: 'triangle', soft: 1_000 }); },
+  collect: (d, t) => { knock(d, t, 1_100, 0.07); notes(d, t + 0.04, [76, 81], 0.07, 0.08, 0.25); },
+
+  // animals
+  feed: (d, t) => { for (let k = 0; k < 9; k++) hiss(d, t + k * 0.035, { len: 0.04, vol: 0.16, from: about(2_600, 0.35), q: 1.4 }); },
+  gather: (d, t) => notes(d, t + 0.04, [79, 84], 0.07, 0.07, 0.25),
+  part: (d, t) => pop(d, t, 480, 0.11),
+  squirt: (d, t) => { hiss(d, t, { len: 0.16, vol: 0.2, from: 3_400, to: 1_900, q: 2, attack: 0.02 }); tone(d, t + 0.06, { from: 420, to: 520, len: 0.09, vol: 0.1 }); },
+  snip: (d, t) => { for (const k of [0, 1]) hiss(d, t + k * 0.055, { len: 0.03, vol: 0.24, from: k ? 5_200 : 4_200, q: 3 }); },
+  dig: (d, t) => { earth(d, t, 0.22); tone(d, t, { from: 140, to: 85, len: 0.1, vol: 0.14 }); },
+  animal: (d, t) => { coin(d, t, 0.08); hiss(d, t + 0.1, { len: 0.2, vol: 0.05, from: 900, q: 0.7, attack: 0.05 }); },
+  butcher: (d, t) => { knock(d, t, 240, 0.18); knock(d, t + 0.2, 240, 0.16); },
+  breed: (d, t) => notes(d, t, [76, 79, 83, 88], 0.12, 0.08, 0.6),
+
+  // water
+  swing: (d, t) => hiss(d, t, { len: 0.38, vol: 0.24, from: 500, to: 2_600, q: 1.2, attack: 0.16 }),
+  plop: (d, t) => { tone(d, t, { from: 320, to: 880, len: 0.1, vol: 0.16 }); splash(d, t + 0.02, 0.07, 0.2); },
+  bite: () => {}, // heard as "dive"
+  dive: (d, t) => { splash(d, t, 0.13, 0.25); notes(d, t + 0.02, [81, 88], 0.08, 0.13, 0.2); },
+  strike: (d, t) => { splash(d, t, 0.24, 0.3); hiss(d, t, { len: 0.15, vol: 0.12, from: 1_200, to: 3_200, q: 1.5 }); },
+  reel: (d, t) => { hiss(d, t, { len: 0.018, vol: 0.18, from: about(3_100), q: 4 }); tone(d, t, { from: about(900), len: 0.02, vol: 0.06, type: 'square', soft: 2_200 }); },
+  tug: (d, t) => splash(d, t, 0.14, 0.18),
+  escape: (d, t) => { splash(d, t, 0.13, 0.3); tone(d, t + 0.12, { from: 330, to: 196, len: 0.35, vol: 0.1, type: 'triangle', soft: 1_200 }); },
+  land: (d, t) => { splash(d, t, 0.17, 0.45); notes(d, t + 0.12, [72, 76, 79, 84], 0.085, 0.12, 0.45); },
+  trap: (d, t) => { splash(d, t, 0.225, 0.4); knock(d, t, 260, 0.15); },
+  haul: (d, t) => { splash(d, t, 0.18, 0.5); notes(d, t + 0.2, [72, 79], 0.09, 0.09); },
+  stock: (d, t) => { splash(d, t, 0.195, 0.3); splash(d, t + 0.17, 0.15, 0.25); },
+  net: (d, t) => { splash(d, t, 0.16, 0.45); notes(d, t + 0.15, [76, 81], 0.08, 0.08, 0.3); },
+};
+
+/** Animals talk while they eat, and now and then for no reason. Kept short and round, like everything else here. */
+export const VOICES: Record<PenId, Effect> = {
+  coop: (d, t) => {
+    const n = 2 + Math.floor(Math.random() * 3);
+    for (let k = 0; k < n; k++) tone(d, t + k * 0.17, { from: about(560, 0.08), to: k === n - 1 ? 800 : 420, len: k === n - 1 ? 0.2 : 0.08, vol: 0.09, type: 'sawtooth', soft: 1_700, attack: 0.012 });
+  },
+  cowbarn: (d, t) => {
+    tone(d, t, { from: about(135, 0.07), to: 175, len: 0.4, vol: 0.13, type: 'sawtooth', soft: 520, attack: 0.16 });
+    tone(d, t + 0.28, { from: about(172, 0.05), to: 118, len: 1.0, vol: 0.15, type: 'sawtooth', soft: 620, attack: 0.14, shake: [5, 0.012] });
+  },
+  goatshed: (d, t) => tone(d, t, { from: about(420, 0.08), to: 350, len: 0.6, vol: 0.09, type: 'sawtooth', soft: 1_500, attack: 0.04, shake: [13, 0.07] }),
+  fold: (d, t) => tone(d, t, { from: about(300, 0.1), to: 255, len: 0.75, vol: 0.11, type: 'sawtooth', soft: 1_100, attack: 0.05, shake: [10, 0.06] }),
+  pigpen: (d, t) => {
+    for (const k of [0, 1]) {
+      hiss(d, t + k * 0.24, { len: 0.17, vol: 0.12, from: about(480, 0.15), q: 2.4, attack: 0.03 });
+      tone(d, t + k * 0.24, { from: about(105, 0.1), to: 80, len: 0.17, vol: 0.12, type: 'sawtooth', soft: 420, attack: 0.03, shake: [28, 0.12] });
+    }
+  },
+  hives: (d, t) => { for (const f of [205, 212]) tone(d, t, { from: about(f, 0.04), to: about(f, 0.06), len: 1.3, vol: 0.045, type: 'sawtooth', soft: 800, attack: 0.5, shake: [9, 0.03] }); },
+};
