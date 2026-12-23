@@ -1,5 +1,5 @@
 import { BREEDING, MAX_NAME, PENS, SWING_MS, ageOf, isPenId, pen, penSpeed, sizeOf, type PenId } from '../core/animals';
-import { BUILDERS, BUILDING_NAMES, CHEST_COLS, DISH_BONUS, DISH_BONUS_AT, FASTER, FORECAST_AT, HELPER_AT, ORDERS_AT, ORDERS_FARM, PLACES, PLOTS_AT, PLOT_COUNT, PRESENT_EVERY, SWAP_MS, TILES_PER_PLOT, STORE_AT, SUPPLY_AT, UPGRADES, YIELD, isGlassPlot, type BuildingId } from '../core/balance';
+import { BUILDERS, BUILDING_NAMES, CHEST_COLS, DISH_BONUS, DISH_BONUS_AT, FASTER, FORECAST_AT, HELPER_AT, ORDERS_AT, ORDERS_FARM, PLACES, PLOTS_AT, PLOT_COUNT, PRESENT_EVERY, SWAP_MS, TILES_PER_PLOT, STORE_AT, SUPPLY_AT, UPGRADES, isGlassPlot, type BuildingId } from '../core/balance';
 import { CROPS, crop, growMs, type Crop } from '../core/crops';
 import { FISH, HOURS_TEXT, LEGENDS_AT, isFishId, STRONG_TRAPS_AT, TANK, TANKS_AT, TRAPS_AT, TRAP_MS, TRAP_PRICE, WATERS, canBreed, fish, isWaterId, water, weightText, type WaterId } from '../core/fish';
 import type { ChestId, Game } from '../core/game';
@@ -19,11 +19,11 @@ import { buildingImage } from '../art/buildings';
 import { cursorImage } from '../art/cursors';
 import { FISH_PIC, fishImage } from '../art/fish';
 import { trapImage } from '../art/water';
-import { bookIcon, checkIcon, clockIcon, coinIcon, cropIcon, gemIcon, hammerIcon, hatIcon, itemIcon, landIcon, noteIcon, placeIcon, presentIcon, seasonIcon, shovelIcon, speakerIcon, starIcon } from '../art/icons';
+import { bookIcon, checkIcon, clockIcon, coinIcon, cropIcon, gemIcon, hammerIcon, hatIcon, itemIcon, landIcon, menuIcon, noteIcon, placeIcon, presentIcon, seasonIcon, shovelIcon, speakerIcon, starIcon } from '../art/icons';
 import { dishIcon, stationImage } from '../art/kitchen';
 import { personImage } from '../art/people';
 import { roomImage, type RoomId } from '../art/rooms';
-import { duration, h, icon, num } from './dom';
+import { TOUCH, hinted, duration, h, icon, num } from './dom';
 import { Kitchen, starRow } from './kitchen';
 
 /** "2 Eggs". Most goods are counted like the market does it, without a plural. */
@@ -43,6 +43,10 @@ const SHELVES: readonly (readonly [Shelf, string])[] = [['crops', 'Crops'], ['fa
 /** Four rows of cards. More than that get pages, so nothing has to scroll. */
 const PER_PAGE = 44;
 const shelfOf = (id: string): Shelf => (isDishId(id) ? (recipe(id).part ? 'parts' : 'dishes') : isFishId(id) ? 'fish' : CROPS.some((c) => c.id === id) ? 'crops' : 'farm');
+/** Rows that can be pushed sideways on a small screen. */
+const STRIPS = '.tabs, .stations, .recipes, .pantry, .goods';
+/** A phone on its side: there is no height to give away. */
+const LOW = window.matchMedia('(max-height: 520px)');
 type BookPage = 'howto' | 'goals' | 'crops' | 'animals' | 'fish' | 'dishes' | 'tools';
 
 /** Heads-up display, seed bar, messages and dialogs. All plain DOM on top of the canvas. */
@@ -62,23 +66,24 @@ export class Ui {
   readonly sound = new Sound(() => this.scene());
   private gem = gemIcon();
   private gems = h('b');
-  private gemChip = h('button', { className: 'chip', title: 'Achievements (T)', onclick: () => this.openBook('goals') }, icon(this.gem, 20), this.gems);
-  private speaker = h('button', { className: 'chip', title: 'Sound', aria: { label: 'Sound' }, onclick: () => this.openSound() });
+  private gemChip = h('button', { className: 'chip gem-chip', title: 'Achievements (T)', onclick: () => this.openBook('goals') }, icon(this.gem, 20), this.gems);
+  /** What is left in the silo or the barn, whichever this place needs. */
+  private store = h('button', { className: 'chip store', hidden: true, onclick: () => this.openBuilding(this.storeOf ?? 'silo') });
+  private storeKey = '';
   private goalGroup: GoalGroup = 'field';
   /** The room that is open, for what is heard in there. */
   private room: RoomId | undefined;
   private coins = h('b');
   private purse = h('div', { className: 'chip' });
-  private level = h('b');
-  private fill = { silo: h('b'), barn: h('b') };
-  private clock = h('span', { className: 'chip' });
+  private clock = h('span');
+  private header: HTMLElement;
   private seeds = h('div', { className: 'seeds', hidden: true, role: 'toolbar', aria: { label: 'Seeds and tools' } });
   private toasts = h('div', { className: 'toasts', role: 'status' });
   private tip = h('div', { className: 'tip', hidden: true });
   private hand = h('div', { className: 'hand', hidden: true, aria: { hidden: 'true' } });
   private handKey = '';
   private dialog = h('dialog');
-  private back = h('button', { hidden: true, onclick: () => this.leave() }, '‹ Farm');
+  private back = h('button', { hidden: true, className: 'home', onclick: () => this.leave(), aria: { label: 'Back to the farm' } }, '‹', h('span', {}, 'Farm'));
   private view: View = null;
   /** Leads to the other waters. */
   private post = h('nav', { className: 'post', hidden: true, aria: { label: 'Signpost' } });
@@ -96,7 +101,8 @@ export class Ui {
   private tipKey = '';
   private coin = coinIcon();
   private time = clockIcon();
-  private seasonChip = h('button', { className: 'chip', hidden: true, onclick: () => this.openSeasons() });
+  private seasonSign = h('span', { className: 'sign-of' }, icon(clockIcon(), 24));
+  private seasonChip = h('button', { className: 'chip when', onclick: () => { if (this.game.season === undefined) this.toast(`Seasons begin at farm level ${SEASONS_AT}`); else this.openSeasons(); } }, this.seasonSign, this.clock);
   private seasonKey = '';
   private marketTab: MarketTab = 'buy';
   private shelf: Shelf = 'crops';
@@ -119,22 +125,16 @@ export class Ui {
     this.purse.append(icon(this.coin, 20), this.coins);
     this.kitchen = new Kitchen(game, this, 'farmhouse');
     this.workshop = new Kitchen(game, this, 'butcher');
-    const chip = (id: BuildingId, look: number, text: HTMLElement): HTMLElement =>
-      h('button', { className: 'chip', title: BUILDING_NAMES[id], onclick: () => this.openBuilding(id), aria: { label: BUILDING_NAMES[id] } }, icon(buildingImage(id, look), 26), text);
-    root.append(
-      h('header', {},
-        this.back,
-        this.purse,
-        this.gemChip,
-        chip('oak', 3, this.level),
-        chip('silo', 1, this.fill.silo),
-        chip('barn', 1, this.fill.barn),
-        h('span', { className: 'grow' }),
-        this.seasonChip,
-        this.clock,
-        h('button', { className: 'chip', onclick: () => this.openBook(), title: 'Farm Book (H)', aria: { label: 'Farm Book' } }, icon(bookIcon(), 26)),
-        this.speaker,
-        h('button', { onclick: () => this.openMenu() }, 'Menu')),
+    this.header = h('header', {},
+      this.back,
+      h('div', { className: 'money' }, this.purse, this.gemChip),
+      this.store,
+      h('span', { className: 'grow' }),
+      this.seasonChip,
+      h('button', { className: 'chip bookish', onclick: () => this.openBook(), title: 'Farm Book (H)', aria: { label: 'Farm Book' } }, icon(bookIcon(), 26)),
+      h('button', { className: 'chip', onclick: () => this.openMenu(), title: 'Menu', aria: { label: 'Menu' } }, icon(menuIcon(), 24)));
+    document.documentElement.classList.toggle('touch', TOUCH);
+    root.append(this.header,
       this.dev, this.toasts, this.tip, this.seeds, this.penBar, this.post, this.hand, this.dialog);
 
     this.dialog.addEventListener('close', () => {
@@ -153,7 +153,7 @@ export class Ui {
 
     // Every button can be heard. What it does has a sound of its own.
     root.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('button')) this.sound.play('tap'); }, { capture: true });
-    this.drawSpeaker();
+    this.listenBack();
 
     game.on((e) => {
       if (e.type === 'did') return this.sound.did(e.act, e.id);
@@ -222,20 +222,47 @@ export class Ui {
     this.penBar.hidden = typeof view !== 'string';
     this.post.hidden = true;
     this.penKey = '';
-    this.onView(view);
+    if (view !== null) this.arm();
+    // The bars come first, the picture fits between them.
     this.update();
+    this.onView(view);
+  }
+
+  /** On a phone the back button closes what is open, instead of leaving the game. */
+  private armed = false;
+
+  private arm(): void {
+    if (!TOUCH || this.armed) return;
+    this.armed = true;
+    history.pushState({ inside: true }, '');
+  }
+
+  private listenBack(): void {
+    if (!TOUCH) return;
+    window.addEventListener('popstate', () => {
+      this.armed = false;
+      if (this.dialog.open) this.dialog.close();
+      else if (this.view !== null) this.leave();
+      if (this.view !== null) this.arm();
+    });
   }
 
   /** Drags feed, traps or fish from the bar to where they belong. */
   private dragFeed(e: PointerEvent): void {
+    this.slide(this.penBar, e);
     const from = (e.target as HTMLElement).closest<HTMLElement>('[data-feed]'), id = from?.dataset.feed;
     if (!id || e.button !== 0) return;
     e.preventDefault();
-    const { hint = '' } = from.dataset;
+    const { hint = '' } = from.dataset, touch = e.pointerType === 'touch';
     const ghost = h('div', { className: 'ghost', hidden: true }, icon(id === 'trap' ? trapImage() : itemIcon(id), 44));
     this.penBar.after(ghost);
     const move = (m: PointerEvent): void => {
-      ghost.hidden = Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 6;
+      if (m.pointerId !== e.pointerId) return;
+      // A finger first pushes the bar sideways. It has the thing once it leaves the bar.
+      const near = touch ? m.clientY > this.penBar.getBoundingClientRect().top : Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 6;
+      // The bar may be drawn again while something is in the hand. It keeps the finger, not the button.
+      if (ghost.hidden && !near && touch) this.penBar.setPointerCapture(e.pointerId);
+      if (!near) ghost.hidden = false;
       ghost.style.left = `${m.clientX}px`;
       ghost.style.top = `${m.clientY}px`;
       this.onDrag(m.clientX, m.clientY, id, false);
@@ -244,7 +271,7 @@ export class Ui {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', end);
       window.removeEventListener('pointercancel', end);
-      if (ghost.hidden) this.toast(hint);
+      if (ghost.hidden) { if (m.type === 'pointerup') this.toast(hint); }
       else this.onDrag(m.clientX, m.clientY, id, m.type === 'pointerup');
       ghost.remove();
     };
@@ -253,19 +280,69 @@ export class Ui {
     window.addEventListener('pointercancel', end);
   }
 
+  /** Pushes a bar sideways with a finger. The browser would take a slanted move out of the bar for scrolling, too. */
+  private slide(bar: HTMLElement, e: PointerEvent): void {
+    cancelAnimationFrame(this.gliding);
+    if (e.pointerType !== 'touch') return;
+    let x = e.clientX, at = e.timeStamp, speed = 0, on = false;
+    const move = (m: PointerEvent): void => {
+      if (m.pointerId !== e.pointerId || m.clientY < bar.getBoundingClientRect().top) return;
+      const dx = m.clientX - x;
+      if (!on && Math.abs(dx) < 8) return;
+      if (on) {
+        bar.scrollLeft -= dx;
+        speed = 0.6 * speed + (0.4 * dx) / Math.max(8, m.timeStamp - at);
+      }
+      on = true;
+      x = m.clientX;
+      at = m.timeStamp;
+    };
+    const end = (m: PointerEvent): void => {
+      if (m.pointerId !== e.pointerId) return;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      if (m.timeStamp - at > 80) return;
+      let last = performance.now();
+      const glide = (now: number): void => {
+        const ms = now - last;
+        last = now;
+        bar.scrollLeft -= speed * ms;
+        speed *= Math.exp(-ms / 260);
+        if (Math.abs(speed) > 0.03) this.gliding = requestAnimationFrame(glide);
+      };
+      this.gliding = requestAnimationFrame(glide);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  }
+
+  private gliding = 0;
+
   /** Press a seed and drag it over the field to sow, all in one go. */
   private dragSeed(e: PointerEvent): void {
+    this.slide(this.seeds, e);
     const id = (e.target as HTMLElement).closest<HTMLElement>('[data-tool]')?.dataset.tool;
     if (!id || e.button !== 0) return;
     e.preventDefault();
     // The click that follows picks these two.
     if (id === 'shovel' || id === 'drill' || id === 'bone-meal') return;
-    this.pick(id);
+    // A finger may only want to scroll the bar. It has the seed once it leaves the bar.
+    const touch = e.pointerType === 'touch';
+    let taken = !touch;
+    if (taken) this.pick(id);
     const ghost = h('div', { className: 'ghost', hidden: true }, icon(cropIcon(crop(id)), 40));
     this.seeds.after(ghost);
     const move = (m: PointerEvent): void => {
       const { top } = this.seeds.getBoundingClientRect();
+      if (m.pointerId !== e.pointerId) return;
       ghost.hidden = m.clientY > top;
+      if (!ghost.hidden && !taken) {
+        taken = true;
+        this.seeds.setPointerCapture(e.pointerId);
+        this.pick(id);
+      }
       ghost.style.left = `${m.clientX}px`;
       ghost.style.top = `${m.clientY}px`;
       if (!ghost.hidden) this.onSeedDrag(m.clientX, m.clientY);
@@ -286,18 +363,40 @@ export class Ui {
   private update(): void {
     const { game } = this;
     this.coins.textContent = num(game.state.coins);
-    this.level.textContent = String(game.level);
     this.gems.textContent = num(game.state.gems);
     this.gemChip.classList.toggle('due', game.claims.length > 0);
     this.gemChip.setAttribute('aria-label', `${game.state.gems} gems, achievements${game.claims.length ? `, ${game.claims.length} to collect` : ''}`);
-    for (const id of ['silo', 'barn'] as const) {
-      this.fill[id].textContent = `${num(game.stored(id))}/${num(game.capacity(id))}`;
-      this.fill[id].classList.toggle('full', game.room(id) < (id === 'silo' ? YIELD : 1));
-    }
+    this.updateStore();
     this.updateSeason();
     this.updateSeeds();
     this.updatePenBar();
     this.redraw?.();
+  }
+
+  /** A field needs the silo, animals and fish the barn. On the farm both buildings are in sight. */
+  private get storeOf(): 'silo' | 'barn' | undefined {
+    return this.view === null ? undefined : typeof this.view === 'number' ? 'silo' : 'barn';
+  }
+
+  private updateStore(): void {
+    const { game, storeOf: id } = this;
+    this.store.hidden = !id;
+    if (!id) return;
+    const have = game.stored(id), max = game.capacity(id), key = `${id}${have}/${max}`;
+    if (key === this.storeKey) return;
+    this.storeKey = key;
+    this.store.title = BUILDING_NAMES[id];
+    this.store.setAttribute('aria-label', `${BUILDING_NAMES[id]}, ${num(have)} of ${num(max)}`);
+    this.store.classList.toggle('full', game.isFull(id));
+    this.store.replaceChildren(icon(buildingImage(id, 1), 26), h('b', {}, `${num(have)}/${num(max)}`), this.meter(have / max));
+  }
+
+  /** How much of the screen the bars at the top and the bottom take, in CSS pixels. */
+  get space(): { top: number; bottom: number } {
+    const field = typeof this.view === 'number', bar = field ? this.seeds : this.penBar;
+    const high = window.innerHeight - bar.getBoundingClientRect().top;
+    // Upright, the arrows to the next field stand in a row above the bar.
+    return { top: this.header.offsetHeight, bottom: high + 6 + (field && window.innerWidth < 520 ? 50 : 0) };
   }
 
   private updateSeason(): void {
@@ -305,10 +404,9 @@ export class Ui {
     const key = season === undefined ? '' : `${season}${Math.ceil(seasonLeft / 60_000)}`;
     if (key === this.seasonKey) return;
     this.seasonKey = key;
-    this.seasonChip.hidden = season === undefined;
-    if (season === undefined) return;
-    this.seasonChip.title = `${SEASONS[(season + 1) % 4]} in ${duration(Math.ceil(seasonLeft / 60_000) * 60_000)}`;
-    this.seasonChip.replaceChildren(icon(seasonIcon(season), 24), h('b', {}, SEASONS[season]));
+    if (season === undefined) return this.seasonSign.replaceChildren(icon(clockIcon(), 24));
+    this.seasonChip.title = `${SEASONS[season]}, ${SEASONS[(season + 1) % 4]} in ${duration(Math.ceil(seasonLeft / 60_000) * 60_000)}`;
+    this.seasonSign.replaceChildren(icon(seasonIcon(season), 24));
   }
 
   /** What can be sown right now: goods from the silo, and trees. */
@@ -725,21 +823,34 @@ export class Ui {
     this.hideTip();
     this.guide();
     const content = h('div', { className: 'content' });
-    const heading = h('h2', { id: 'dialog-title' });
+    const heading = h('h2', { id: 'dialog-title' }), head = h('div', { className: 'head' });
+    let chosen = '';
     const draw = (): void => {
       const focus = (document.activeElement as HTMLElement | null)?.dataset.key;
-      const { scrollTop } = content;
+      const { scrollTop } = content, strips = [...this.dialog.querySelectorAll(STRIPS)].map((e) => ({ left: e.scrollLeft, top: e.scrollTop, n: e.childElementCount }));
       this.live = [];
       heading.textContent = title();
       content.replaceChildren(...body().filter((c): c is Node | string => !!c));
       content.scrollTop = scrollTop;
+      const tabs = content.querySelector<HTMLElement>(':scope > .tabs');
+      head.replaceChildren(...(LOW.matches && tabs ? [tabs] : []));
+      this.dialog.dataset.page = content.querySelector('.stations') ? 'kitchen' : content.querySelector('.goods') ? 'goods' : '';
+      const after = [...this.dialog.querySelectorAll(STRIPS)];
+      if (after.length === strips.length) after.forEach((e, i) => { if (e.childElementCount === strips[i].n) e.scrollTo(strips[i]); });
+      // On a small screen rows run off the side, so what is chosen has to come into sight.
+      const picks = [...this.dialog.querySelectorAll<HTMLElement>('.tabs [aria-pressed=true], .stations [aria-pressed=true]')], pick = picks.map((e) => e.dataset.key).join();
+      if (TOUCH && pick !== chosen) requestAnimationFrame(() => picks.forEach((e) => {
+        const row = e.parentElement!, a = e.getBoundingClientRect(), b = row.getBoundingClientRect();
+        if (a.left < b.left || a.right > b.right) row.scrollBy({ left: a.left - b.left - (b.width - a.width) / 2, behavior: 'smooth' });
+      }));
+      chosen = pick;
       if (focus) {
         const same = content.querySelector<HTMLButtonElement>(`[data-key="${focus}"]`);
         (same && !same.disabled ? same : this.dialog.querySelector<HTMLElement>('.close'))?.focus();
       }
     };
     this.dialog.replaceChildren(
-      h('div', { className: 'bar' }, heading, room && h('span', { className: 'chip' }, icon(this.coin, 20), this.liveText(() => num(this.game.state.coins))), h('button', { className: 'close', onclick: () => this.dialog.close(), aria: { label: 'Close' } }, '×')),
+      h('div', { className: 'bar' }, heading, head, room && h('span', { className: 'chip' }, icon(this.coin, 20), this.liveText(() => num(this.game.state.coins))), h('button', { className: 'close', onclick: () => this.dialog.close(), aria: { label: 'Close' } }, '×')),
       content);
     this.dialog.className = room ? 'room' : '';
     this.dialog.style.backgroundImage = room ? `url(${roomImage(room)})` : '';
@@ -750,6 +861,7 @@ export class Ui {
       this.dialog.querySelectorAll<HTMLElement>('.bar [data-live]').forEach((e) => { e.textContent = num(this.game.state.coins); });
     };
     if (!this.dialog.open) this.dialog.showModal();
+    this.arm();
   }
 
   refresh(): void {
@@ -1206,6 +1318,8 @@ export class Ui {
     const { game } = this;
     let held: { from: number; n: number } | undefined;
     let pressed = -1;
+    /** The timer of a finger that rests on a stack, or -1 once it has taken half. */
+    let half = 0;
     const ghost = h('div', { className: 'ghost', hidden: true });
     const face = (s: { id: string; n: number }): Node[] => [icon(itemIcon(s.id), 40), ...[starRow(s.id, 11)].filter((c) => c !== false), h('b', {}, num(s.n))];
     const follow = (e: PointerEvent | MouseEvent): void => {
@@ -1243,22 +1357,30 @@ export class Ui {
         const b = h('button', { title: name, aria: { label: s ? `${s.n} ${name}` : 'Empty slot' } }, ...(rest && rest.n > 0 ? face(rest) : []));
         b.dataset.slot = String(i);
         b.dataset.key = `slot${i}`;
+        if (held?.from === i) b.classList.add('held');
         return b;
       }));
+      // Fingers tap one place after the other, and hold for half. That leaves pushing the chest up and down to them.
       g.addEventListener('pointerdown', (e) => {
         const i = slotAt(e);
         if (i < 0) return;
+        if (e.pointerType === 'touch') {
+          half = window.setTimeout(() => { half = -1; if (!held) press(i, true); }, 420);
+          return;
+        }
         follow(e);
         pressed = held ? -1 : i;
         press(i, e.button === 2);
       });
+      g.addEventListener('pointercancel', () => { clearTimeout(half); });
       g.addEventListener('pointerup', (e) => {
+        if (e.pointerType === 'touch') return clearTimeout(half);
         // Drag and drop: released over another slot than the one it was picked up from.
         const i = slotAt(e);
         if (held && pressed >= 0 && i >= 0 && i !== pressed) press(i, false);
         pressed = -1;
       });
-      g.addEventListener('click', (e) => { if (e.detail === 0 && slotAt(e) >= 0) press(slotAt(e), false); });
+      g.addEventListener('click', (e) => { if ((e.detail === 0 || (e as PointerEvent).pointerType === 'touch') && half >= 0 && slotAt(e) >= 0) press(slotAt(e), false); });
       g.addEventListener('contextmenu', (e) => e.preventDefault());
       g.addEventListener('pointermove', follow);
       return g;
@@ -1267,13 +1389,13 @@ export class Ui {
     this.show(() => game.nameOf(chest), () => {
       const slots = grid();
       const inHand = held && game.state[chest][held.from];
-      ghost.hidden = !inHand;
+      ghost.hidden = !inHand || TOUCH;
       if (held && inHand) ghost.replaceChildren(...face({ id: inHand.id, n: held.n }));
       return [
         slots,
         h('div', { className: 'row fill' },
           this.meter(game.stored(chest) / game.capacity(chest)),
-          h('b', {}, `${num(game.stored(chest))}/${num(game.capacity(chest))}`),
+          h('b', {}, TOUCH && held && inHand ? `${num(held.n)} ${nameOf(inHand.id)}` : `${num(game.stored(chest))}/${num(game.capacity(chest))}`),
           this.button('sort', 'Sort', () => { held = undefined; game.sortChest(chest); })),
         this.upgradePanel(chest),
         ghost,
@@ -1339,10 +1461,10 @@ export class Ui {
       h('div', { className: 'entry' }, icon(img, 48), h('div', {}, h('b', {}, title), h('p', {}, text), more.length > 0 && h('div', { className: 'row' }, ...more)));
     return [h('div', { className: 'entries' },
       entry(cropIcon(CROPS[0]), 'Sow', 'Drag a crop from the bar across the soil. It takes one from your silo, and the harvest gives two back.'),
-      entry(cursorImage('hand'), 'Cut', 'Click every stalk.', ...example('wheat', 'mint', 'sunflower')),
-      entry(cursorImage('hand'), 'Pick', 'Click every fruit.', ...example('corn', 'tomato', 'grape')),
+      entry(cursorImage('hand'), 'Cut', hinted('Click every stalk.'), ...example('wheat', 'mint', 'sunflower')),
+      entry(cursorImage('hand'), 'Pick', hinted('Click every fruit.'), ...example('corn', 'tomato', 'grape')),
       entry(cursorImage('grab'), 'Pull', 'Hold the plant and drag it up.', ...example('carrot', 'onion', 'potato')),
-      entry(cursorImage('hand'), 'Chop', 'Click a few times on the same spot.', ...example('lettuce', 'cabbage', 'pumpkin')),
+      entry(cursorImage('hand'), 'Chop', hinted('Click a few times on the same spot.'), ...example('lettuce', 'cabbage', 'pumpkin')),
       entry(cropIcon(crop('apple')), 'Trees', 'Buy a sapling once. It stays and bears fruit again and again.'),
       entry(shovelIcon(), 'Shovel', 'Digs up a plant. Nothing comes back.'),
       entry(buildingImage('market', 1), 'Market', 'Buying costs twice what selling brings. Empty shelves fill up again within two hours. From farm level 4 on, crops are dearer out of season, and selling a lot of the same lowers its price for a while. Dishes always keep theirs.'),
@@ -1351,7 +1473,7 @@ export class Ui {
       entry(buildingImage('greenhouse', 1), 'Greenhouse', `From farm level ${UPGRADES.greenhouse[0].farm}. Everything grows inside all year, trees as well.`),
       entry(buildingImage('oak', 3), 'Old Oak', 'Gifts on its altar raise the farm level. That brings new crops, dishes and land. No building can be higher than the farm level.'),
       entry(animalImage('coop'), 'Animals', 'Build a pen, then buy young ones at the market under Livestock. Drag feed into the trough. They give something after every meal, and every meal makes them older. Hungry ones just wait.'),
-      entry(itemIcon('egg'), 'Eggs', 'Click them, or press and sweep over the nests.'),
+      entry(itemIcon('egg'), 'Eggs', hinted('Click them, or press and sweep over the nests.')),
       entry(itemIcon('milk'), 'Milk', 'Hold the udder and let go while the bar is in the green part.', ...[itemIcon('goat-milk')].map((i) => icon(i, 26))),
       entry(cursorImage('shears'), 'Wool', 'Press and sweep over the sheep.'),
       entry(itemIcon('truffle'), 'Truffles', 'Dig where the pig has found something.'),
@@ -1359,7 +1481,7 @@ export class Ui {
       entry(buildingImage('butcher', 1), 'Butcher', 'Takes fully grown animals. With every level he uses more of them: hides, bones, and at last the liver, heart and kidneys.'),
       entry(itemIcon('bone-meal'), 'Bone Meal', 'Bones from the mill in his workshop. Spread it on growing plants, and the next harvest brings one more.'),
       entry(itemIcon('leather'), 'Leather', 'Tanned from hides in his workshop. Silo, barn and stables need it from level 6 on.'),
-      entry(fishImage('trout'), 'Fishing', 'At the jetty: hold the mouse to swing, let go to cast. Far out the fish are bigger and rarer. Click as soon as the float dives.'),
+      entry(fishImage('trout'), 'Fishing', hinted('At the jetty: hold the mouse to swing, let go to cast. Far out the fish are bigger and rarer. Click as soon as the float dives.')),
       entry(fishImage('pike'), 'Winding in', 'Hold to wind, let go while the fish pulls, and keep the marker in the green part. If it gets away, just cast again.'),
       entry(itemIcon('bait'), 'Bait', 'From feathers and wheat, at the Bait Bench in the workshop. Fish bite sooner, and rare ones more often. One is gone with every bite. You never need it.'),
       entry(trapImage(), 'Fish traps', `Drag one into the water and pull it up after ${duration(TRAP_MS)}. It catches common fish, and works once.`),
@@ -1368,9 +1490,9 @@ export class Ui {
       entry(this.time, 'Speed up', 'Stop the marker in the green zone and a dish is ready a quarter sooner. One try per dish, a miss costs nothing.'),
       entry(placeIcon(), 'More dishes at a time', 'Every station has its own places. Buy more with the plus next to its queue.'),
       entry(hammerIcon(), 'Builder', 'Works on one building at a time. Hire more at the oak, from farm level 5. Work and plants go on while the game is closed.'),
-      entry(buildingImage('barn', 1), 'Silo and barn', 'The silo keeps crops, the barn everything from the kitchen and the animals. Click or drag stacks. Right click takes half, or puts down one.'),
+      entry(buildingImage('barn', 1), 'Silo and barn', hinted('The silo keeps crops, the barn everything from the kitchen and the animals. Click or drag stacks. Right click takes half, or puts down one.')),
       entry(this.gem, 'Gems', 'Achievements bring them. There is nothing to buy with them yet, so just collect them.'),
-      entry(speakerIcon(true), 'Sound', 'The speaker at the top has a slider for everything, for music, for sounds and for nature.'),
+      entry(speakerIcon(true), 'Sound', 'In the menu: a slider for everything, for music, for sounds and for nature.'),
       entry(bookIcon(), 'Keys', 'O Oak, F Farmhouse, J Jetty, G Greenhouse, R Orders, I Silo, B Barn, M Market, H this book, T achievements, N sound on or off, Esc back. In the field: 1 to 9 crops, 0 shovel, E seed drill, arrows to the next plot.'))];
   }
 
@@ -1478,21 +1600,15 @@ export class Ui {
     const { game } = this;
     return [h('div', { className: 'entries' }, ...TOOLS.map((t) => {
       const own = game.hasTool(t.id);
-      return h('div', { className: own ? 'entry' : 'entry dark' }, icon(cursorImage(t.id), 48), h('div', {}, h('b', {}, own ? t.name : '???'), h('p', {}, own ? t.hint : `Toolshed ${t.shed}`)));
+      return h('div', { className: own ? 'entry' : 'entry dark' }, icon(cursorImage(t.id), 48), h('div', {}, h('b', {}, own ? t.name : '???'), h('p', {}, own ? hinted(t.hint) : `Toolshed ${t.shed}`)));
     }))];
   }
 
   // ---- sound
 
-  private drawSpeaker(): void {
-    const { mute, all } = this.sound.volumes;
-    this.speaker.replaceChildren(icon(speakerIcon(!mute && all > 0), 24));
-  }
-
   private mute(): void {
     const mute = !this.sound.volumes.mute;
     this.sound.set({ mute });
-    this.drawSpeaker();
     this.toast(mute ? 'Sound off' : 'Sound on', 'good');
   }
 
@@ -1507,7 +1623,6 @@ export class Ui {
         sound.set({ [k]: Number(slider.value) });
         value.textContent = slider.value;
         fill();
-        this.drawSpeaker();
       };
       // A little sample, so the new volume can be heard.
       slider.onchange = () => { if (k === 'sounds' || k === 'all') sound.play('collect'); };
@@ -1515,7 +1630,7 @@ export class Ui {
     };
     const check = (k: 'mute' | 'back', text: string): HTMLElement => {
       const box = h('input', { type: 'checkbox', checked: sound.volumes[k], id: `sound-${k}` });
-      box.onchange = () => { sound.set({ [k]: box.checked }); this.drawSpeaker(); };
+      box.onchange = () => { sound.set({ [k]: box.checked }); };
       return h('label', { className: 'check' }, box, text);
     };
     this.show(() => 'Sound', () => [
@@ -1530,6 +1645,23 @@ export class Ui {
   // ---- menu
 
   openMenu(): void {
+    const { game } = this, { mute, all } = this.sound.volumes;
+    const tile = (img: string, name: string, go: () => void, sub = ''): HTMLElement => h('button', { className: 'card', onclick: go }, icon(img, 44), h('b', {}, name), h('small', {}, sub));
+    this.show(() => 'Menu', () => [
+      h('div', { className: 'tiles' },
+        tile(bookIcon(), 'Farm Book', () => this.openBook('howto')),
+        tile(this.gem, 'Achievements', () => this.openBook('goals'), game.claims.length ? `${game.claims.length} to collect` : `${game.state.reached.length}/${GOALS.length}`),
+        hasBoard(game.level) && tile(noteIcon(), 'Orders', () => this.openOrders(), game.ordersReady ? `${game.ordersReady} ready` : ''),
+        game.season !== undefined && tile(seasonIcon(game.season), 'Seasons', () => this.openSeasons(), SEASONS[game.season]),
+        tile(speakerIcon(!mute && all > 0), 'Sound', () => this.openSound(), mute ? 'Off' : ''),
+        tile(buildingImage('barn', 1), 'Saved game', () => this.openSaves())),
+      h('div', { className: 'row between' },
+        h('span', {}, this.saves.account === 'farm' ? 'Try things out on a second farm. Yours stays as it is.' : 'This is the test farm. Your own farm is waiting unchanged.'),
+        h('button', { onclick: () => this.switchAccount() }, this.saves.account === 'farm' ? 'Open test farm' : 'Back to my farm')),
+    ]);
+  }
+
+  private openSaves(): void {
     const { game } = this;
     const code = h('textarea', { rows: 4, spellcheck: false, placeholder: 'Paste a saved game here', id: 'save-text', aria: { label: 'Saved game as text' } });
     const note = h('p', { role: 'status', className: 'note' });
@@ -1557,13 +1689,11 @@ export class Ui {
       this.dialog.close();
     } }, 'Start over');
 
-    this.show(() => 'Menu', () => [
-      h('div', { className: 'row between' },
-        h('span', {}, this.saves.account === 'farm' ? 'Try things out on a second farm. Yours stays as it is.' : 'This is the test farm. Your own farm is waiting unchanged.'),
-        h('button', { onclick: () => this.switchAccount() }, this.saves.account === 'farm' ? 'Open test farm' : 'Back to my farm')),
-      h('div', { className: 'row between' }, h('span', {}, 'Music, sounds and nature have their own sliders.'), h('button', { onclick: () => this.openSound() }, 'Sound')),
-      h('h3', {}, 'Saved game'),
-      h('p', {}, 'The game saves by itself in this browser. Take a copy before you clear your browser data or change computers.'),
+    this.show(() => 'Saved game', () => [
+      h('p', {}, 'The game saves by itself in this browser. Take a copy before you clear your browser data or change devices.'),
+      TOUCH && !window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches && h('p', {}, /iPhone|iPad|iPod/.test(navigator.userAgent)
+        ? 'Safari may delete saves of pages you have not opened for a week. Add the game to your home screen to keep them. It starts with a new farm there, so copy yours first and load it there.'
+        : 'Add the game to your home screen from the browser menu, and it fills the whole screen.'),
       h('div', { className: 'row' },
         h('button', { onclick: () => {
           const url = URL.createObjectURL(new Blob([text()], { type: 'application/json' }));

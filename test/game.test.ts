@@ -234,6 +234,7 @@ describe('buildings', () => {
     game.settle();
     expect(game.capacity('silo')).toBe(90);
     expect(game.capacity('barn')).toBe(60);
+    expect(game.isFull('silo')).toBe(false);
     expect(game.blocker('farmhouse')).toBeUndefined();
   });
 

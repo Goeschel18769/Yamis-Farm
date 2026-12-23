@@ -10,13 +10,26 @@ const MIDX = 320;
 /** The wall behind the animals stands on this line. */
 const WALL = 150;
 
+/** On an upright screen a pen is narrow and deep, so the animals stay big enough for a finger. */
+export const FOCUS_TALL = { x: 236, y: 104, w: 168, h: 214 };
+let deeper = 0;
+export function setTall(tall: boolean): void {
+  deeper = tall ? 56 : 0;
+  TROUGH.y = 244 + deeper;
+}
+
 /** Where the feet of an animal are. Small ones stand in rows of six, big ones in rows of three. */
 export function spotOf(id: PenId, i: number): { x: number; y: number } {
+  if (deeper) {
+    if (id === 'hives') return { x: MIDX - 54 + (i % 3) * 54 + (i > 2 ? 27 : 0), y: i > 2 ? 258 : 206 };
+    if (id === 'coop') return { x: MIDX - 62 + (i % 4) * 40 + (i > 3 && i < 8 ? 8 : 0), y: 190 + Math.floor(i / 4) * 40 };
+    return { x: MIDX - 36 + (i % 2) * 80 - (i > 1 && i < 4 ? 8 : 0), y: 188 + Math.floor(i / 2) * 45 };
+  }
   if (id === 'hives') return { x: MIDX - 108 + i * 54, y: i % 2 ? 214 : 200 };
   if (id === 'coop') return { x: MIDX - 112 + (i % 6) * 45 + (i > 5 ? 10 : 0), y: i > 5 ? 220 : 187 };
   return { x: MIDX - 82 + (i % 3) * 88 + (i > 2 ? 10 : 0), y: i > 2 ? 226 : 184 };
 }
-export const nestPos = (i: number): { x: number; y: number } => ({ x: MIDX - 130 + i * 22, y: 136 });
+export const nestPos = (i: number): { x: number; y: number } => (deeper ? { x: MIDX - 65 + (i % 6) * 22, y: i > 5 ? 112 : 136 } : { x: MIDX - 130 + i * 22, y: 136 });
 export const NEST = { w: 20, h: 16 };
 
 const STYLE: Record<Exclude<PenId, 'hives'>, { wall: string; line: string; roof: string; ground: string; dots: [string, string] }> = {
@@ -61,14 +74,14 @@ export function drawPenGround(id: PenId): HTMLCanvasElement {
   }
   const s = STYLE[id];
   // the trodden ground of the pen
-  rect(c, 120, WALL - 2, 400, 128, s.ground);
-  for (let i = 0; i < 900; i++) rect(c, 120 + r() * 398, WALL + r() * 124, 2, 1, s.dots[i % 2]);
-  if (id === 'pigpen') for (const [x, y, rx, ry] of [[250, 210, 54, 14], [400, 196, 42, 11]]) for (let j = -ry; j <= ry; j++) {
+  rect(c, 120, WALL - 2, 400, 128 + deeper, s.ground);
+  for (let i = 0; i < (deeper ? 1300 : 900); i++) rect(c, 120 + r() * 398, WALL + r() * (124 + deeper), 2, 1, s.dots[i % 2]);
+  if (id === 'pigpen') for (const [x, y, rx, ry] of deeper ? [[276, 214, 38, 11], [362, 260, 40, 13]] : [[250, 210, 54, 14], [400, 196, 42, 11]]) for (let j = -ry; j <= ry; j++) {
     const k = Math.sqrt(1 - (j / (ry + 0.5)) ** 2) * rx;
     rect(c, x - k, y + j, k * 2, 1, j < -ry * 0.5 ? '#5a3a24' : '#6f4a2e');
     if (j % 4 === 0) rect(c, x - k * 0.5, y + j, k * 0.7, 1, '#8a6242');
   }
-  if (id === 'coop' || id === 'fold') for (let i = 0; i < 130; i++) rect(c, 124 + r() * 388, WALL + 8 + r() * 110, 3 + r() * 5, 1, r() < 0.5 ? '#f0cb6a' : '#c9982c');
+  if (id === 'coop' || id === 'fold') for (let i = 0; i < 130; i++) rect(c, 124 + r() * 388, WALL + 8 + r() * (110 + deeper), 3 + r() * 5, 1, r() < 0.5 ? '#f0cb6a' : '#c9982c');
   // the stable
   const x = 150, w = 340, top = 62;
   rect(c, x + 4, WALL - 1, w + 6, 5, 'rgba(20,50,10,.28)');
@@ -86,7 +99,7 @@ export function drawPenGround(id: PenId): HTMLCanvasElement {
     rect(c, a, WALL - 12, b, 12, '#d9a93c');
     for (let i = 0; i < 26; i++) rect(c, a + r() * (b - 4), WALL - 12 + r() * 11, 4, 1, i % 2 ? '#f0cb6a' : '#b98a2a');
   };
-  if (id !== 'coop') { door(x + 40, 48); door(x + w - 88, 48); }
+  if (id !== 'coop') { door(x + 40, 48); door(x + w - 88, 48); if (deeper) door(MIDX - 24, 48); }
   const pane = (a: number): void => { rect(c, a, 84, 26, 24, '#5d3a22'); rect(c, a + 2, 86, 22, 20, '#9fdcec'); rect(c, a + 2, 86, 9, 7, '#d8f5fa'); rect(c, a + 12, 86, 2, 20, '#5d3a22'); };
   if (id !== 'coop') { pane(x + 112); pane(x + w - 138); }
   else {
@@ -94,17 +107,18 @@ export function drawPenGround(id: PenId): HTMLCanvasElement {
     // the shelf the nests stand on
     rect(c, MIDX - 138, WALL + 2, 276, 5, '#8a5a35');
     rect(c, MIDX - 138, WALL + 2, 276, 1, '#c99560');
+    if (deeper) { rect(c, MIDX - 74, WALL - 22, 148, 4, '#8a5a35'); rect(c, MIDX - 74, WALL - 22, 148, 1, '#c99560'); }
   }
   for (const a of [120, x + w]) fenceBack(c, a, a + 30, WALL);
   // sides and front of the fence
-  for (const a of [118, 516]) { rect(c, a, WALL - 24, 6, 134, '#a8713f'); rect(c, a, WALL - 24, 2, 134, '#c99560'); }
-  for (let a = 118; a < 520; a += 57) { rect(c, a, 262, 6, 26, '#a8713f'); rect(c, a, 262, 2, 26, '#c99560'); rect(c, a, 260, 6, 2, '#dba970'); }
-  for (const b of [266, 276]) { rect(c, 118, b, 404, 5, '#c99560'); rect(c, 118, b, 404, 1, '#e0b27a'); rect(c, 118, b + 4, 404, 1, '#8a5a35'); }
+  for (const a of [118, 516]) { rect(c, a, WALL - 24, 6, 134 + deeper, '#a8713f'); rect(c, a, WALL - 24, 2, 134 + deeper, '#c99560'); }
+  for (let a = 118; a < 520; a += 57) { const b = 262 + deeper; rect(c, a, b, 6, 26, '#a8713f'); rect(c, a, b, 2, 26, '#c99560'); rect(c, a, b - 2, 6, 2, '#dba970'); }
+  for (const b of [266 + deeper, 276 + deeper]) { rect(c, 118, b, 404, 5, '#c99560'); rect(c, 118, b, 404, 1, '#e0b27a'); rect(c, 118, b + 4, 404, 1, '#8a5a35'); }
   if (id === 'cowbarn' || id === 'goatshed' || id === 'fold') for (let i = 0; i < 26; i++) {
     const a = 128 + r() * 380, b = WALL + 14 + r() * 84, col = ['#ffffff', '#ffe066'][i % 2];
     rect(c, a - 1, b, 3, 1, col); rect(c, a, b - 1, 1, 3, col);
   }
-  flowers(70, 296, H - 8);
+  flowers(70, 296 + deeper, H - 8);
   return el;
 }
 

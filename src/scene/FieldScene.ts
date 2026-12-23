@@ -12,19 +12,21 @@ import type { Game, Harvest } from '../core/game';
 import { HARVEST, type SweepTool } from '../core/harvest';
 import { SEASONS, type Season } from '../core/seasons';
 import { ownsPlot } from '../core/state';
-import { h } from '../ui/dom';
+import { TOUCH, h } from '../ui/dom';
 import type { Ui } from '../ui/ui';
 import { Drift } from './Drift';
 import { clockText, hourAt, tintAt } from './daylight';
 import { PlotSign } from './PlotSign';
+import { spot, frame, letGo, toScreen, toWorld, zoomOf, type Point } from './screen';
 
 const MAX_PARTS = Math.max(...Object.values(HARVEST).map((r) => r.parts));
+/** How far beside a part still counts, in art pixels. */
+const FAT = TOUCH ? 3 : 1;
 /** How far a root has to be dragged up, in art pixels. */
 const PULL = 11;
 const DIRS = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] } as const;
 type Dir = keyof typeof DIRS;
 
-type Point = { x: number; y: number };
 type Stroke =
   | { kind: 'sow'; last: Point; warned: boolean }
   | { kind: 'sweep'; tool: SweepTool; last: Point; warned: boolean }
@@ -115,16 +117,23 @@ export class FieldScene extends Phaser.Scene {
 
   // ---- camera
 
-  private get target(): Point {
+  private get box(): { x: number; y: number; w: number; h: number } {
     const { x, y } = closePlotPos(this.plot);
-    // The bars at the top and bottom are not equally high, and plants grow upwards.
-    return { x: x + CPLOT.w / 2, y: y + CPLOT.h / 2 - 5 + 24 / this.cameras.main.zoom };
+    // Plants grow upwards. On a narrow screen the neighbours only just show.
+    return { x: x + CPLOT.w / 2 - this.wide / 2, y: y + CPLOT.h / 2 - 5 - 49, w: this.wide, h: 98 };
+  }
+
+  private get wide(): number {
+    return window.innerWidth < 520 ? 118 : 150;
+  }
+
+  private get target(): Point {
+    const { x, y, w, h } = this.box, { top, bottom } = this.ui.space;
+    return { x: x + w / 2, y: y + h / 2 + (bottom - top) / 2 / zoomOf(this.cameras.main) };
   }
 
   private fit(): void {
-    const cam = this.cameras.main;
-    cam.setZoom(Phaser.Math.Clamp(Math.floor(Math.min(this.scale.width / 150, (this.scale.height - 180) / 98)), 2, 14));
-    cam.centerOn(this.target.x, this.target.y);
+    frame(this.cameras.main, this.box, this.ui.space);
   }
 
   private neighbour(dir: Dir): number | undefined {
@@ -145,13 +154,11 @@ export class FieldScene extends Phaser.Scene {
   }
 
   private toWorld(x: number, y: number): Point {
-    const v = this.cameras.main.worldView, z = this.cameras.main.zoom;
-    return { x: v.x + x / z, y: v.y + y / z };
+    return toWorld(this.cameras.main, x, y);
   }
 
   private toScreen(x: number, y: number): Point {
-    const v = this.cameras.main.worldView, z = this.cameras.main.zoom;
-    return { x: (x - v.x) * z, y: (y - v.y) * z };
+    return toScreen(this.cameras.main, x, y);
   }
 
   // ---- finding things under the mouse
@@ -181,9 +188,12 @@ export class FieldScene extends Phaser.Scene {
       if (!ripe) continue;
       const { x, y } = closeTilePos(tile);
       const spots = spotsOf(ripe.crop);
-      const part = ripe.parts.findLast((k) => {
+      // A finger covers more than one part. The one below its middle counts.
+      const mid = (k: number): number => Math.hypot(p.x - x - spots[k].x - spots[k].w / 2, p.y - y - spots[k].y - spots[k].h / 2);
+      const order = TOUCH ? [...ripe.parts].sort((a, b) => mid(b) - mid(a)) : ripe.parts;
+      const part = order.findLast((k) => {
         const s = spots[k];
-        return p.x >= x + s.x - 1 && p.x < x + s.x + s.w + 1 && p.y >= y + s.y - 1 && p.y < y + s.y + s.h + 1;
+        return p.x >= x + s.x - FAT && p.x < x + s.x + s.w + FAT && p.y >= y + s.y - 1 && p.y < y + s.y + s.h + FAT;
       });
       if (part !== undefined) return { tile, part };
     }
@@ -199,9 +209,9 @@ export class FieldScene extends Phaser.Scene {
   // ---- mouse
 
   private onDown(p: Phaser.Input.Pointer): void {
-    this.mouse = { x: p.x, y: p.y };
+    this.mouse = spot(p);
     if (p.rightButtonDown() || p.middleButtonDown()) return;
-    const at = this.toWorld(p.x, p.y);
+    const at = this.toWorld(spot(p).x, spot(p).y);
     const tile = this.tileAt(at);
     const t = tile === undefined ? null : this.farm.state.tiles[tile];
 
@@ -226,15 +236,15 @@ export class FieldScene extends Phaser.Scene {
     } else if (tile !== undefined && (this.ui.tool.type === 'meal' ? t : !t)) {
       this.stroke = { kind: 'sow', last: at, warned: false };
       this.sowAt(at);
-    } else if (tile === undefined) this.stroke = { kind: 'walk', start: { x: p.x, y: p.y } };
+    } else if (tile === undefined) this.stroke = { kind: 'walk', start: spot(p) };
   }
 
   private onMove(p: Phaser.Input.Pointer): void {
-    this.mouse = { x: p.x, y: p.y };
+    this.mouse = spot(p);
     const s = this.stroke;
     if (!s) return;
     if (!p.isDown) { this.stroke = undefined; return; }
-    const at = this.toWorld(p.x, p.y);
+    const at = this.toWorld(spot(p).x, spot(p).y);
     if (s.kind === 'pull') {
       if (s.from - at.y >= PULL) {
         this.stroke = undefined;
@@ -244,10 +254,11 @@ export class FieldScene extends Phaser.Scene {
   }
 
   private onUp(p: Phaser.Input.Pointer): void {
+    letGo(this, p, this.mouse, () => this.mouse, () => { this.mouse = undefined; });
     const s = this.stroke;
     this.stroke = undefined;
     if (s?.kind !== 'walk') return;
-    const dx = p.x - s.start.x, dy = p.y - s.start.y;
+    const dx = spot(p).x - s.start.x, dy = spot(p).y - s.start.y;
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 60) return;
     this.walk(Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'right' : 'left') : dy < 0 ? 'down' : 'up');
   }
@@ -531,7 +542,7 @@ export class FieldScene extends Phaser.Scene {
       if (farm.state.learned.includes(action) || this.toolFor(ripe.crop)) continue;
       const { x, y } = closeTilePos(tile), s = spotsOf(ripe.crop)[ripe.parts[0]];
       const at = this.toScreen(x + s.x + s.w / 2, y + s.y + s.h / 2);
-      return ui.guide(action === 'pull' ? { kind: 'pull', ...at, to: { x: at.x, y: at.y - PULL * this.cameras.main.zoom } } : { kind: 'tap', ...at });
+      return ui.guide(action === 'pull' ? { kind: 'pull', ...at, to: { x: at.x, y: at.y - PULL * zoomOf(this.cameras.main) } } : { kind: 'tap', ...at });
     }
     ui.guide();
   }

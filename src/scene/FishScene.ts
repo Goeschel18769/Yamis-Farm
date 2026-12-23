@@ -9,6 +9,7 @@ import type { Game } from '../core/game';
 import type { Trap } from '../core/state';
 import type { Ui } from '../ui/ui';
 import { Drift } from './Drift';
+import { spot, crisp, screenSize, setZoom, toScreen, toWorld, zoomOf, type Point } from './screen';
 import { clockText, hourAt, tintAt } from './daylight';
 
 /** Swinging the rod: once to full power and back. */
@@ -18,10 +19,10 @@ const FLIGHT = 0.55;
 const DIVE = 1.2;
 /** The hand at the rod, and the reel. */
 const GRIP = { x: 316, y: 234 };
+const SKY = 600;
 const MIN_X = 100, MAX_X = 380;
 const GAUGE = { x: 356, y: 128, w: 10, h: 84 };
 
-type Point = { x: number; y: number };
 type State =
   | { is: 'idle' }
   | { is: 'swing'; t: number }
@@ -47,6 +48,8 @@ export class FishScene extends Phaser.Scene {
   private under!: Phaser.GameObjects.Graphics;
   private rod!: Phaser.GameObjects.Graphics;
   private gauge!: Phaser.GameObjects.Graphics;
+  /** More sky above the picture, for tall windows. */
+  private sky!: Phaser.GameObjects.Rectangle;
   private light!: Phaser.GameObjects.Rectangle;
   private dark!: Phaser.GameObjects.Rectangle;
   private now: State = { is: 'idle' };
@@ -85,9 +88,10 @@ export class FishScene extends Phaser.Scene {
     this.under = this.add.graphics().setDepth(3);
     for (let i = 0; i < 8; i++) this.buoys.push(this.add.image(0, 0, 'buoy0').setOrigin(0.5, 0.85).setVisible(false));
     this.drift = new Drift(this, 499, this.calm);
-    this.light = this.add.rectangle(0, 0, VIEW.w, VIEW.h, 0xffffff).setOrigin(0).setDepth(500).setBlendMode(Phaser.BlendModes.MULTIPLY);
-    this.dark = this.add.rectangle(0, 0, VIEW.w, VIEW.h, 0x0b1638).setOrigin(0).setDepth(501);
-    for (let i = 0; i < 60; i++) this.stars.push(this.add.rectangle(Math.round(rnd.frac() * VIEW.w), Math.round(rnd.frac() * 66), 1, 1, i % 4 ? 0xffffff : 0xffe9a0).setOrigin(0).setDepth(502).setData('t', rnd.frac() * 7));
+    this.sky = this.add.rectangle(0, -SKY, VIEW.w, SKY + 1, 0x8fcfee).setOrigin(0);
+    this.light = this.add.rectangle(0, -SKY, VIEW.w, SKY + VIEW.h, 0xffffff).setOrigin(0).setDepth(500).setBlendMode(Phaser.BlendModes.MULTIPLY);
+    this.dark = this.add.rectangle(0, -SKY, VIEW.w, SKY + VIEW.h, 0x0b1638).setOrigin(0).setDepth(501);
+    for (let i = 0; i < 140; i++) this.stars.push(this.add.rectangle(Math.round(rnd.frac() * VIEW.w), Math.round(i < 60 ? rnd.frac() * 66 : -rnd.frac() * 130), 1, 1, i % 4 ? 0xffffff : 0xffe9a0).setOrigin(0).setDepth(502).setData('t', rnd.frac() * 7));
     this.orb = this.add.image(0, 0, 'sun').setDepth(503);
     this.float = this.add.image(0, 0, 'float').setOrigin(0.5, 0.75).setDepth(600);
     this.rod = this.add.graphics().setDepth(610);
@@ -96,11 +100,11 @@ export class FishScene extends Phaser.Scene {
 
     this.scale.on('resize', () => this.fit());
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      this.mouse = { x: p.x, y: p.y };
+      this.mouse = spot(p);
       if (!p.rightButtonDown() && !p.middleButtonDown()) this.press();
     });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      this.mouse = { x: p.x, y: p.y };
+      this.mouse = spot(p);
       if (this.holding && !p.isDown) this.release();
     });
     this.input.on('pointerup', () => this.release());
@@ -136,27 +140,32 @@ export class FishScene extends Phaser.Scene {
     this.fit();
   }
 
-  /** The picture covers the whole window, with the jetty at the bottom. */
+  /** The picture covers the whole window, with the jetty at the bottom. A tall window sees more sky. */
   private fit(): void {
-    const cam = this.cameras.main;
-    cam.setZoom(Math.max(2, Math.ceil(Math.max(this.scale.width / VIEW.w, this.scale.height / VIEW.h))));
-    cam.centerOn(VIEW.w / 2, VIEW.h - this.scale.height / cam.zoom / 2);
+    const cam = this.cameras.main, { w, h } = screenSize();
+    setZoom(cam, crisp(Math.max(w / VIEW.w, Math.min(h / VIEW.h, w / 215)), Math.ceil));
+    cam.centerOn(VIEW.w / 2 + (w < h ? 14 : 0), VIEW.h - h / zoomOf(cam) / 2);
+  }
+
+  /** How far traps and casts go to both sides. A narrow window shows only the middle, so everything moves in there. */
+  private get reach(): { from: number; to: number } {
+    const cam = this.cameras.main, w = screenSize().w / zoomOf(cam) / 2, mid = VIEW.w / 2 + (screenSize().w < screenSize().h ? 14 : 0);
+    return { from: Math.max(MIN_X, mid - w + 16), to: Math.min(MAX_X, mid + w - 16) };
   }
 
   private toWorld(x: number, y: number): Point {
-    const v = this.cameras.main.worldView, z = this.cameras.main.zoom;
-    return { x: v.x + x / z, y: v.y + y / z };
+    return toWorld(this.cameras.main, x, y);
   }
 
   private toScreen(x: number, y: number): Point {
-    const v = this.cameras.main.worldView, z = this.cameras.main.zoom;
-    return { x: (x - v.x) * z, y: (y - v.y) * z };
+    return toScreen(this.cameras.main, x, y);
   }
 
   // ---- traps
 
   private trapPos(t: { x: number; y: number }): Point {
-    return { x: MIN_X + t.x * (MAX_X - MIN_X), y: FAR_Y + 12 + t.y * (NEAR_Y - FAR_Y - 6) };
+    const { from, to } = this.reach;
+    return { x: from + t.x * (to - from), y: FAR_Y + 12 + t.y * (NEAR_Y - FAR_Y - 6) };
   }
 
   private get traps(): Trap[] {
@@ -176,7 +185,7 @@ export class FishScene extends Phaser.Scene {
     this.dragging = drop || !wet ? undefined : p;
     if (!drop || !wet) return;
     const part = (v: number, a: number, b: number): number => Phaser.Math.Clamp((v - a) / (b - a), 0, 1);
-    const r = this.farm.setTrap(this.id, part(p.x, MIN_X, MAX_X), part(p.y, FAR_Y + 12, NEAR_Y + 6));
+    const r = this.farm.setTrap(this.id, part(p.x, this.reach.from, this.reach.to), part(p.y, FAR_Y + 12, NEAR_Y + 6));
     if (!r.ok) return this.ui.toast(r.reason);
     const at = this.trapPos(r.trap);
     this.splash(at.x, at.y, 12);
@@ -235,12 +244,12 @@ export class FishScene extends Phaser.Scene {
   /** Where the float lands with this much power. */
   private target(far: number): Point {
     const aim = this.mouse ? this.toWorld(this.mouse.x, this.mouse.y).x : 240;
-    return { x: Phaser.Math.Clamp(aim, MIN_X, MAX_X), y: NEAR_Y - far * (NEAR_Y - FAR_Y) };
+    return { x: Phaser.Math.Clamp(aim, this.reach.from, this.reach.to), y: NEAR_Y - far * (NEAR_Y - FAR_Y) };
   }
 
   /** The end of the rod. It leans to where the mouse is, back for a cast, and down to a fighting fish. */
   private tip(): Point {
-    const s = this.now, aim = this.mouse ? Phaser.Math.Clamp(this.toWorld(this.mouse.x, this.mouse.y).x, MIN_X, MAX_X) : 240;
+    const s = this.now, aim = this.mouse ? Phaser.Math.Clamp(this.toWorld(this.mouse.x, this.mouse.y).x, this.reach.from, this.reach.to) : 240;
     if (s.is === 'swing') { const k = Math.min(1, s.t / 0.25) * (0.5 + this.power(s.t) / 2); return { x: 276 + k * 64, y: 132 - k * 26 }; }
     if (s.is === 'fly') { const k = Math.min(1, s.t / 0.18); return { x: 340 - k * 88, y: 106 + k * 30 }; }
     if (s.is === 'fight') { const k = s.fight.tension; return { x: 268 + (this.at.x - 268) * (0.1 + k * 0.16), y: 126 + k * 26 }; }
@@ -329,7 +338,11 @@ export class FishScene extends Phaser.Scene {
     this.time0 = time;
     const key = `water-${this.id}-${this.farm.season ?? 'x'}`;
     if (!this.textures.exists(key)) this.textures.addCanvas(key, dress(drawView(this.id), this.farm.season));
-    this.view.setTexture(key);
+    if (this.view.texture.key !== key) {
+      this.view.setTexture(key);
+      const top = this.textures.getPixel(1, 0, key);
+      if (top) this.sky.setFillStyle(top.color);
+    }
     this.drift.update(time, this.farm.season);
     this.step(Math.min(delta, 250) / 1000);
     this.drawSky(time);

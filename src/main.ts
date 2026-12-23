@@ -9,6 +9,7 @@ import { isWaterId } from './core/fish';
 import { FieldScene } from './scene/FieldScene';
 import { FishScene } from './scene/FishScene';
 import { PenScene } from './scene/PenScene';
+import { follow, measure } from './scene/screen';
 import { TankScene } from './scene/TankScene';
 import { duration } from './ui/dom';
 import { Ui } from './ui/ui';
@@ -42,18 +43,22 @@ const phaser = new Phaser.Game({
   parent: 'game',
   backgroundColor: '#74b544',
   pixelArt: true,
-  scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
+  scale: { mode: Phaser.Scale.NONE, ...measure() },
   audio: { noAudio: true },
   disableContextMenu: true,
   banner: false,
   scene: [new FarmScene(game, ui, overlay), new FieldScene(game, ui, overlay), new PenScene(game, ui, overlay), fishing, new TankScene(game, ui)],
 });
+follow(phaser);
 ui.onView = (view) => {
   const to = view === null ? 'farm' : typeof view === 'number' ? 'field' : view === 'tanks' ? 'tanks' : isWaterId(view) ? 'fish' : 'pen';
   const from = ['farm', 'field', 'pen', 'fish', 'tanks'].find((k) => phaser.scene.isActive(k));
   if (from && from !== to) phaser.scene.getScene(from).scene.switch(to, { plot: view, id: view });
   else if (to === 'fish' && isWaterId(view)) fishing.arrive(view);
 };
+
+// Started from the home screen, the browser is asked to keep the save for good.
+if (window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) void navigator.storage?.persist?.();
 
 if (loaded.problem) ui.toast(`Your old save could not be read. ${loaded.problem}`);
 else if (loaded.returning && away > 60_000) {

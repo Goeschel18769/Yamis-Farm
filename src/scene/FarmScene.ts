@@ -18,6 +18,7 @@ import type { Ui } from '../ui/ui';
 import { Drift } from './Drift';
 import { clockText, hourAt, isDark, tintAt } from './daylight';
 import { PlotSign } from './PlotSign';
+import { spot, crisp, screenSize, setZoom, toScreen, toWorld, zoomOf, type Point } from './screen';
 
 /** Tiles under the open sky. Those in the greenhouse only show inside. */
 const OUTSIDE = PLOT_COUNT * TILES_PER_PLOT;
@@ -67,8 +68,13 @@ export class FarmScene extends Phaser.Scene {
   private smoke: Phaser.GameObjects.Rectangle[] = [];
   private keys!: Record<'up' | 'down' | 'left' | 'right' | 'w' | 'a' | 's' | 'd', Phaser.Input.Keyboard.Key>;
   private pan: { x: number; y: number; moved: boolean } | undefined;
-  private mouse: { x: number; y: number } | undefined;
-  private zoomBy = 0;
+  /** Two fingers: how far apart they are, and their middle. */
+  private pinch: { far: number; mid: Point } | undefined;
+  /** The farm glides on for a moment after a swipe, in CSS pixels per second. */
+  private glide: Point = { x: 0, y: 0 };
+  private mouse: Point | undefined;
+  /** The zoom the player chose. Until then the farm picks one that fits. */
+  private zoom: number | undefined;
   private calm = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(private farm: Game, private ui: Ui, private overlay: HTMLElement) {
@@ -103,9 +109,13 @@ export class FarmScene extends Phaser.Scene {
     this.cameras.main.centerOn(this.farm.level < 2 ? SITES.oak.x : 344, GROUND + (this.farm.level < 2 ? 12 : 40));
 
     this.keys = this.input.keyboard!.addKeys({ up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT', w: 'W', a: 'A', s: 'S', d: 'D' }, false) as typeof this.keys;
+    this.input.addPointer(1);
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      this.mouse = { x: p.x, y: p.y };
-      this.pan = { x: p.x, y: p.y, moved: false };
+      this.mouse = spot(p);
+      this.glide = { x: 0, y: 0 };
+      // A second finger zooms. Nothing opens after that.
+      if (this.fingers.length > 1) this.pinch = this.spread();
+      else this.pan = { ...spot(p), moved: false };
     });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.onMove(p));
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => this.onUp(p));
@@ -117,7 +127,8 @@ export class FarmScene extends Phaser.Scene {
       for (const id of IDS) this.sites[id].badge.remove();
       this.boardBadge.remove();
       this.badges = [];
-      this.pan = this.mouse = undefined;
+      this.pan = this.pinch = this.mouse = undefined;
+      this.glide = { x: 0, y: 0 };
       this.ui.hideTip();
       this.ui.guide();
     });
@@ -183,40 +194,58 @@ export class FarmScene extends Phaser.Scene {
 
   // ---- camera
 
+  /** The land always fills the window. */
   private get minZoom(): number {
-    const view = viewAt(this.farm.level);
-    return Math.max(1, Math.ceil(Math.max(this.scale.width / view.w, this.scale.height / view.h)));
+    const view = viewAt(this.farm.level), { w, h } = screenSize();
+    return crisp(Math.max(w / view.w, h / view.h), Math.ceil);
   }
 
-  /** Whole-number zoom keeps the pixels crisp. */
-  private fit(): void {
+  private get homeZoom(): number {
     // With the first pasture and the order board the farm gets wider, so the camera steps back once.
-    const wide = this.farm.level >= 2;
-    const roomy = Math.max(this.minZoom, 2, Math.round(Math.min(this.scale.width / (wide ? 560 : 420), this.scale.height / (wide ? 320 : 250))));
-    this.zoomBy = Phaser.Math.Clamp(this.zoomBy, this.minZoom - roomy, 3);
-    this.cameras.main.setZoom(roomy + this.zoomBy);
+    const wide = this.farm.level >= 2, { w, h } = screenSize();
+    if (Math.min(w, h) < 520) return Math.max(this.minZoom, crisp(Math.min(1.5, h / 230)));
+    return Math.max(this.minZoom, 2, Math.round(Math.min(w / (wide ? 560 : 420), h / (wide ? 320 : 250))));
+  }
+
+  /** Whole dots for every pixel keep the picture sharp. */
+  private fit(): void {
+    if (this.zoom !== undefined) this.zoom = Phaser.Math.Clamp(this.zoom, this.minZoom, this.homeZoom + 3);
+    setZoom(this.cameras.main, this.zoom ?? this.homeZoom);
+  }
+
+  /** Changes the zoom and keeps one point of the farm where it is on the screen. */
+  private zoomTo(zoom: number, x: number, y: number, to = { x, y }): void {
+    const cam = this.cameras.main;
+    cam.preRender();
+    const before = this.toWorld(x, y);
+    this.zoom = zoom;
+    this.fit();
+    cam.preRender();
+    const after = this.toWorld(to.x, to.y);
+    cam.setScroll(cam.scrollX + before.x - after.x, cam.scrollY + before.y - after.y);
   }
 
   private onWheel(p: Phaser.Input.Pointer, dy: number): void {
     if (!dy) return;
-    const cam = this.cameras.main;
-    cam.preRender();
-    const before = cam.getWorldPoint(p.x, p.y).clone();
-    this.zoomBy += dy < 0 ? 1 : -1;
-    this.fit();
-    cam.preRender();
-    const after = cam.getWorldPoint(p.x, p.y);
-    cam.setScroll(cam.scrollX + before.x - after.x, cam.scrollY + before.y - after.y);
+    const now = zoomOf(this.cameras.main);
+    this.zoomTo(dy < 0 ? Math.floor(now + 1) : Math.ceil(now - 1), spot(p).x, spot(p).y);
   }
 
-  private toWorld(x: number, y: number): { x: number; y: number } {
-    const v = this.cameras.main.worldView, z = this.cameras.main.zoom;
-    return { x: v.x + x / z, y: v.y + y / z };
+  private get fingers(): Phaser.Input.Pointer[] {
+    return [this.input.pointer1, this.input.pointer2].filter((p) => p?.isDown);
   }
 
-  private toScreen(x: number, y: number): { x: number; y: number } {
-    const v = this.cameras.main.worldView, z = this.cameras.main.zoom;
-    return { x: (x - v.x) * z, y: (y - v.y) * z };
+  private spread(): { far: number; mid: Point } {
+    const [a, b] = this.fingers.map(spot);
+    return { far: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+  }
+
+  private toWorld(x: number, y: number): Point {
+    return toWorld(this.cameras.main, x, y);
+  }
+
+  private toScreen(x: number, y: number): Point {
+    return toScreen(this.cameras.main, x, y);
   }
 
   // ---- mouse
@@ -249,24 +278,50 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private onMove(p: Phaser.Input.Pointer): void {
-    this.mouse = { x: p.x, y: p.y };
+    this.mouse = spot(p);
+    if (this.pinch) {
+      if (this.fingers.length < 2) return;
+      const now = this.spread(), { far, mid } = this.pinch;
+      this.zoomTo(zoomOf(this.cameras.main) * (now.far / far), mid.x, mid.y, now.mid);
+      this.pinch = now;
+      return;
+    }
     if (!this.pan) return;
     if (!p.isDown) { this.pan = undefined; return; }
-    const dx = p.x - this.pan.x, dy = p.y - this.pan.y;
-    if (!this.pan.moved && Math.hypot(dx, dy) < 5) return;
-    const cam = this.cameras.main;
-    cam.setScroll(cam.scrollX - dx / cam.zoom, cam.scrollY - dy / cam.zoom);
-    this.pan = { x: p.x, y: p.y, moved: true };
+    const { x, y } = spot(p), dx = x - this.pan.x, dy = y - this.pan.y;
+    if (!this.pan.moved && Math.hypot(dx, dy) < (p.wasTouch ? 10 : 5)) return;
+    const cam = this.cameras.main, z = zoomOf(cam), ms = Math.max(8, p.event.timeStamp - this.panned);
+    this.panned = p.event.timeStamp;
+    if (this.pan.moved && p.wasTouch) this.glide = { x: Phaser.Math.Linear(this.glide.x, (dx / ms) * 1000, 0.5), y: Phaser.Math.Linear(this.glide.y, (dy / ms) * 1000, 0.5) };
+    cam.setScroll(cam.scrollX - dx / z, cam.scrollY - dy / z);
+    this.pan = { x, y, moved: true };
   }
 
+  private panned = 0;
+
   private onUp(p: Phaser.Input.Pointer): void {
-    const clicked = this.pan && !this.pan.moved;
+    const clicked = this.pan && !this.pan.moved && !this.pinch;
+    // A finger that is gone points at nothing.
+    if (p.wasTouch) this.mouse = undefined;
+    // Holding still at the end stops the farm.
+    if (p.event.timeStamp - this.panned > 80) this.glide = { x: 0, y: 0 };
+    if (this.pinch) {
+      // Back to a sharp zoom once the last finger is up.
+      if (!this.fingers.length) {
+        const { mid } = this.pinch;
+        this.pinch = undefined;
+        this.zoomTo(crisp(zoomOf(this.cameras.main), Math.round), mid.x, mid.y);
+      }
+      this.pan = undefined;
+      this.glide = { x: 0, y: 0 };
+      return;
+    }
     this.pan = undefined;
     if (!clicked) return;
-    const at = this.toWorld(p.x, p.y);
-    const site = this.siteAt(at.x, at.y);
-    const plot = plotAt(at.x, at.y);
-    if (this.onBoard(at.x, at.y)) this.ui.openOrders();
+    const { x, y } = this.toWorld(spot(p).x, spot(p).y);
+    const site = this.siteAt(x, y);
+    const plot = plotAt(x, y);
+    if (this.onBoard(x, y)) this.ui.openOrders();
     else if (site) this.ui.openBuilding(site);
     else if (plot !== undefined && this.farm.state.plots[plot]) this.ui.enterField(plot);
     else if (plot !== undefined && plot === this.farm.nextPlot) this.ui.buyLand();
@@ -306,6 +361,11 @@ export class FarmScene extends Phaser.Scene {
       const dx = +(k.right.isDown || k.d.isDown) - +(k.left.isDown || k.a.isDown);
       const dy = +(k.down.isDown || k.s.isDown) - +(k.up.isDown || k.w.isDown);
       if (dx || dy) cam.setScroll(cam.scrollX + dx * delta * 0.2, cam.scrollY + dy * delta * 0.2);
+    }
+    const { glide } = this, slow = Math.exp(-delta / 260);
+    if (!this.pan && !this.calm.matches && Math.hypot(glide.x, glide.y) > 12) {
+      cam.setScroll(cam.scrollX - (glide.x * delta) / 1000 / zoomOf(cam), cam.scrollY - (glide.y * delta) / 1000 / zoomOf(cam));
+      this.glide = { x: glide.x * slow, y: glide.y * slow };
     }
     // Phaser only clamps while drawing. Store the clamped value, so panning back reacts at once.
     cam.scrollX = cam.clampX(cam.scrollX);
@@ -403,12 +463,13 @@ export class FarmScene extends Phaser.Scene {
       const dishes = build ? 0 : water + beds + herd.filter((a) => this.farm.status(a) === 'ready').length
         + STATIONS.filter((s) => s.at === id).reduce((n, s) => n + this.farm.state.kitchen[s.id].jobs.filter((j) => j.done <= this.farm.now()).length, 0);
       const hungry = !build && !dishes && ((herd.length > 0 && herd.every((a) => this.farm.status(a) === 'hungry')) || (tanks.length > 0 && tanks.every((s) => s === 'hungry')));
-      const ready = !build && !dishes && !hungry && this.isOpen(id) && this.farm.blocker(id) === undefined;
-      if (!build && !ready && !dishes && !hungry) {
+      const full = !build && (id === 'silo' || id === 'barn') && this.farm.isFull(id);
+      const ready = !build && !dishes && !hungry && !full && this.isOpen(id) && this.farm.blocker(id) === undefined;
+      if (!build && !ready && !dishes && !hungry && !full) {
         badge.remove();
         continue;
       }
-      const text = build ? duration(Math.max(0, build.done - this.farm.now())) : dishes ? `${dishes} ${beds ? 'ripe' : 'ready'}` : hungry ? 'Hungry' : '';
+      const text = build ? duration(Math.max(0, build.done - this.farm.now())) : dishes ? `${dishes} ${beds ? 'ripe' : 'ready'}` : full ? 'Full' : hungry ? 'Hungry' : '';
       if (badge.textContent !== text) badge.textContent = text;
       badge.classList.toggle('ready', ready);
       this.place(badge, SITES[id].x, SITES[id].y + art.box.y - (ready ? 3 : 1), 100);
@@ -433,7 +494,7 @@ export class FarmScene extends Phaser.Scene {
 
   private drawHover(time: number): void {
     const { mouse, farm, ui } = this;
-    const idle = !mouse || ui.busy || this.pan?.moved;
+    const idle = !mouse || ui.busy || this.pinch !== undefined || this.pan?.moved;
     const at = mouse && this.toWorld(mouse.x, mouse.y);
     const board = !idle && at !== undefined && this.onBoard(at.x, at.y);
     this.drawBoard(board);

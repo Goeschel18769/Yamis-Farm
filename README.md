@@ -21,12 +21,12 @@ In Netlify: Add new project, import this repository, choose the branch `main` an
 |---|---|
 | `src/core` | Game rules without graphics: crops, prices, saves. Balance values are in `balance.ts`, `crops.ts`, `recipes.ts`, `goods.ts`, `animals.ts`, `fish.ts`, `seasons.ts`, `orders.ts`, `harvest.ts` and `goals.ts`. |
 | `src/art` | All pictures, drawn by code. No image files. |
-| `src/scene` | `FarmScene` is the overview, `FieldScene` the close-up of one plot or a greenhouse bed, `PenScene` the close-up of one pen, `FishScene` the view from the jetty, `TankScene` the fish ponds (Phaser). |
+| `src/scene` | `FarmScene` is the overview, `FieldScene` the close-up of one plot or a greenhouse bed, `PenScene` the close-up of one pen, `FishScene` the view from the jetty, `TankScene` the fish ponds (Phaser). `screen.ts` keeps the canvas as fine as the display, scenes count in CSS pixels. |
 | `src/audio` | All sound, made by code. No audio files. `songs.ts` holds the music as text, `music.ts` plays it, `effects.ts` has one sound per action, `nature.ts` birds, wind and water, `sound.ts` the sliders. |
 | `src/ui` | Buttons, dialogs and messages (plain DOM). |
 | `docs/concept.html` | Game concept (German). |
 
-Saves live in the browser's local storage. The menu can export and import them.
+Saves live in the browser's local storage. The menu can export and import them. Every browser has its own save, so a phone and a computer do not share one.
 
 ## Stages
 
@@ -38,6 +38,7 @@ Saves live in the browser's local storage. The menu can export and import them.
 6. **Fishing in first person at pond, river and sea, traps, bait, fish ponds, smoker, 20 more dishes (done)**
 7. **Seasons for crops, trees and fish, seasonal looks and prices, orders with presents, greenhouse (done)**
 8. **45 achievements, gems as a second currency (no use yet), music, sounds and nature with their own sliders (done)**
+9. **Phones: touch controls, own layouts upright and sideways, home screen install, a tidier header (done)**
 
 ## Test farm
 

@@ -263,6 +263,11 @@ export class Game {
     return STORE_AT[this.state.buildings[chest]];
   }
 
+  /** Whether the next harvest or product would not fit any more. */
+  isFull(chest: ChestId): boolean {
+    return this.room(chest) < (chest === 'silo' ? YIELD : 1);
+  }
+
   /** Free places. */
   room(chest: ChestId): number {
     return Math.max(0, this.capacity(chest) - this.stored(chest));

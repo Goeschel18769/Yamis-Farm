@@ -47,7 +47,8 @@ export class Sound {
   /** `scene` tells where the player is and what time it is there. */
   constructor(private scene: () => Scene) {
     const wake = (): void => this.wake();
-    for (const e of ['pointerdown', 'keydown', 'click'] as const) window.addEventListener(e, wake, { capture: true });
+    // iPhones only allow sound once a finger is lifted.
+    for (const e of ['pointerdown', 'keydown', 'click', 'touchend'] as const) window.addEventListener(e, wake, { capture: true });
     document.addEventListener('visibilitychange', () => this.check());
     window.setInterval(() => this.tick(), 250);
   }

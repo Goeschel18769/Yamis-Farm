@@ -26,3 +26,10 @@ export function duration(ms: number): string {
   if (days) return `${days} ${days > 1 ? 'days' : 'day'}${hours ? ` ${hours} h` : ''}`;
   return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 60)} h`;
 }
+
+/** Whether the player uses fingers. */
+export const TOUCH = window.matchMedia('(pointer: coarse)').matches;
+/** Turns hints written for a mouse into hints for fingers. */
+export const hinted = (text: string): string => (TOUCH ? text
+  .replace('Click or drag stacks. Right click takes half, or puts down one.', 'Tap a stack, then tap its new place. Hold a stack to take half of it.')
+  .replace(/([Hh])old the mouse/g, '$1old').replace('One click', 'One tap').replace(/\bClick\b/g, 'Tap') : text);

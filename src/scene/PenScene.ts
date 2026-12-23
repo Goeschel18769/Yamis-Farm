@@ -5,16 +5,17 @@ import {
 import { cursor, type CursorId } from '../art/cursors';
 import { bubble, itemIcon } from '../art/icons';
 import {
-  FOCUS, PWORLD, TROUGH, drawEgg, drawMound, drawNest, drawPail, drawPenGround, drawTrough, nestPos, spotOf,
+  FOCUS, FOCUS_TALL, PWORLD, TROUGH, drawEgg, drawMound, drawNest, drawPail, drawPenGround, drawTrough, nestPos, setTall, spotOf,
 } from '../art/pens';
 import { dress } from '../art/seasons';
 import { pen, sizeOf, type PenId } from '../core/animals';
 import { crop } from '../core/crops';
 import type { Game } from '../core/game';
 import type { Animal } from '../core/state';
-import { h } from '../ui/dom';
+import { TOUCH, h } from '../ui/dom';
 import type { Ui } from '../ui/ui';
 import { Drift } from './Drift';
+import { spot, frame, screenSize, letGo, toScreen, toWorld, zoomOf, type Point } from './screen';
 import { clockText, hourAt, tintAt } from './daylight';
 
 const MAX = 12;
@@ -26,7 +27,6 @@ const DRAW_UP = 13;
 /** Going to the trough, eating, and back again. */
 const MEAL_MS = 3_200;
 
-type Point = { x: number; y: number };
 type Stroke =
   | { kind: 'gather' | 'shear'; last: Point; warned: boolean }
   | { kind: 'milk'; i: number; from: number }
@@ -57,6 +57,7 @@ export class PenScene extends Phaser.Scene {
   id: PenId = 'coop';
   private ground!: Phaser.GameObjects.Image;
   private drift!: Drift;
+  private tall = false;
   private trough!: Phaser.GameObjects.Image;
   private light!: Phaser.GameObjects.Rectangle;
   private gauge!: Phaser.GameObjects.Graphics;
@@ -96,7 +97,10 @@ export class PenScene extends Phaser.Scene {
     this.scale.on('resize', () => this.fit());
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onDown(p));
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.onMove(p));
-    this.input.on('pointerup', () => this.onUp());
+    this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
+      this.onUp();
+      letGo(this, p, this.mouse, () => this.mouse, () => { this.mouse = undefined; });
+    });
     this.input.on('gameout', () => { this.mouse = undefined; });
     this.input.keyboard!.on('keydown', (e: KeyboardEvent) => {
       if (!this.ui.busy && e.key === 'Escape') this.ui.leave();
@@ -119,20 +123,19 @@ export class PenScene extends Phaser.Scene {
   }
 
   private fit(): void {
-    const cam = this.cameras.main;
-    cam.setZoom(Phaser.Math.Clamp(Math.floor(Math.min(this.scale.width / FOCUS.w, (this.scale.height - 170) / FOCUS.h)), 2, 10));
-    // The bar at the bottom is higher than the one at the top.
-    cam.centerOn(FOCUS.x + FOCUS.w / 2, FOCUS.y + FOCUS.h / 2 + 22 / cam.zoom);
+    const { w, h } = screenSize(), { top, bottom } = this.ui.space, size = (f: typeof FOCUS): number => Math.min(w / f.w, (h - top - bottom) / f.h);
+    this.tall = size(FOCUS_TALL) > size(FOCUS);
+    setTall(this.tall);
+    this.trough.setY(TROUGH.y + TROUGH.h / 2 + 5).setDepth(TROUGH.y);
+    frame(this.cameras.main, this.tall ? FOCUS_TALL : FOCUS, this.ui.space, 10);
   }
 
   private toWorld(x: number, y: number): Point {
-    const v = this.cameras.main.worldView, z = this.cameras.main.zoom;
-    return { x: v.x + x / z, y: v.y + y / z };
+    return toWorld(this.cameras.main, x, y);
   }
 
   private toScreen(x: number, y: number): Point {
-    const v = this.cameras.main.worldView, z = this.cameras.main.zoom;
-    return { x: (x - v.x) * z, y: (y - v.y) * z };
+    return toScreen(this.cameras.main, x, y);
   }
 
   // ---- finding things under the mouse
@@ -179,28 +182,28 @@ export class PenScene extends Phaser.Scene {
     for (let i = herd.length - 1; i >= 0; i--) {
       const left = this.left(i), { x, y } = this.place(i), s = scaleOf(this.size(herd[i]));
       if (id === 'coop') {
-        const part = left.find((k) => { const e = this.eggPos(i, k); return within(p, e.x, e.y, { x: 0, y: 0, w: 7, h: 8 }, 1, 1); });
+        const part = left.find((k) => { const e = this.eggPos(i, k); return within(p, e.x, e.y, { x: 0, y: 0, w: 7, h: 8 }, 1, TOUCH ? 4 : 1); });
         if (part !== undefined) return { kind: 'part', i, part };
       } else if (id === 'pigpen') {
         const m = this.moundPos(i);
-        if (left.length && within(p, m.x, m.y, { x: 0, y: 0, w: 22, h: 14 }, 1, 2)) return { kind: 'mound', i };
+        if (left.length && within(p, m.x, m.y, { x: 0, y: 0, w: 22, h: 14 }, 1, TOUCH ? 5 : 2)) return { kind: 'mound', i };
       } else if (left.length && pen(id).action === 'milk') {
-        if (within(p, x, y, UDDER, s)) return { kind: 'udder', i };
+        if (within(p, x, y, UDDER, s, TOUCH ? 6 : 0)) return { kind: 'udder', i };
       } else if (left.length) {
-        const part = left.findLast((k) => within(p, x, y, partsOf(id)[k], s));
+        const part = left.findLast((k) => within(p, x, y, partsOf(id)[k], s, TOUCH ? 1.5 : 0));
         if (part !== undefined) return { kind: 'part', i, part };
       }
       if (within(p, x, y, left.length && id !== 'coop' && id !== 'pigpen' ? HEAD[id] : BODY[id], s)) return { kind: 'animal', i };
     }
-    return id !== 'hives' && p.y < 134 && p.y > 34 && p.x > 150 && p.x < 490 ? { kind: 'stable' } : undefined;
+    return id !== 'hives' && p.y < (this.tall ? 106 : 134) && p.y > 34 && p.x > 150 && p.x < 490 ? { kind: 'stable' } : undefined;
   }
 
   // ---- mouse
 
   private onDown(p: Phaser.Input.Pointer): void {
-    this.mouse = { x: p.x, y: p.y };
+    this.mouse = spot(p);
     if (p.rightButtonDown() || p.middleButtonDown()) return;
-    const at = this.toWorld(p.x, p.y), t = this.targetAt(at);
+    const at = this.toWorld(spot(p).x, spot(p).y), t = this.targetAt(at);
     const { action } = pen(this.id);
     if (t?.kind === 'stable') this.ui.openPen(this.id);
     else if (t?.kind === 'animal') this.ui.openAnimal(this.id, this.herd[t.i]);
@@ -214,11 +217,11 @@ export class PenScene extends Phaser.Scene {
   }
 
   private onMove(p: Phaser.Input.Pointer): void {
-    this.mouse = { x: p.x, y: p.y };
+    this.mouse = spot(p);
     const s = this.stroke;
     if (!s) return;
     if (!p.isDown) return this.onUp();
-    const at = this.toWorld(p.x, p.y);
+    const at = this.toWorld(spot(p).x, spot(p).y);
     if (s.kind === 'draw') {
       if (s.from - at.y < DRAW_UP) return;
       this.stroke = undefined;
@@ -316,7 +319,7 @@ export class PenScene extends Phaser.Scene {
       return;
     }
     if (this.meal && performance.now() - this.meal.from > MEAL_MS) this.meal = undefined;
-    const key = `pen-${this.id}-${this.farm.season ?? 'x'}`;
+    const key = `pen-${this.tall ? 'tall-' : ''}${this.id}-${this.farm.season ?? 'x'}`;
     if (!this.textures.exists(key)) this.textures.addCanvas(key, dress(drawPenGround(this.id), this.farm.season));
     this.ground.setTexture(key);
     this.drift.update(time, this.farm.season);
@@ -453,7 +456,7 @@ export class PenScene extends Phaser.Scene {
     const { learned } = farm.state, { action } = pen(id);
     const i = herd.findIndex((_, k) => this.left(k).length > 0);
     if (i >= 0 && !learned.includes(action)) {
-      const c = this.partCenter(i, this.left(i)[0]), at = this.toScreen(c.x, c.y), z = this.cameras.main.zoom;
+      const c = this.partCenter(i, this.left(i)[0]), at = this.toScreen(c.x, c.y), z = zoomOf(this.cameras.main);
       if (action === 'draw') return ui.guide({ kind: 'pull', ...at, to: { x: at.x, y: at.y - DRAW_UP * z } });
       if (action === 'shear') return ui.guide({ kind: 'sow', ...at, via: { x: at.x + 14 * z, y: at.y }, to: { x: at.x + 26 * z, y: at.y + 8 * z } });
       return ui.guide({ kind: action === 'milk' ? 'hold' : 'tap', ...at });

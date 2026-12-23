@@ -9,9 +9,9 @@ import type { Game } from '../core/game';
 import type { Tank } from '../core/state';
 import type { Ui } from '../ui/ui';
 import { Drift } from './Drift';
+import { spot, frame, letGo, toScreen, toWorld, type Point } from './screen';
 import { clockText, hourAt, tintAt } from './daylight';
 
-type Point = { x: number; y: number };
 const PER_TANK = TANK.stock + TANK.gives;
 
 /** The fish ponds: stock them, feed them, and sweep the net through them. */
@@ -47,22 +47,25 @@ export class TankScene extends Phaser.Scene {
     this.light = this.add.rectangle(0, 0, TWORLD.w, TWORLD.h, 0xffffff).setOrigin(0).setDepth(100).setBlendMode(Phaser.BlendModes.MULTIPLY);
     this.scale.on('resize', () => this.fit());
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      this.mouse = { x: p.x, y: p.y };
+      this.mouse = spot(p);
       if (p.rightButtonDown() || p.middleButtonDown() || this.ui.busy) return;
-      const at = this.toWorld(p.x, p.y), i = this.tankAt(at);
+      const at = this.toWorld(spot(p).x, spot(p).y), i = this.tankAt(at);
       if (i !== undefined && this.farm.tankStatus(i) === 'empty') this.ui.toast(`Drag ${TANK.stock} of one kind of fish in here`);
       this.sweep = { last: at, warned: false };
       this.catchAt(at);
     });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      this.mouse = { x: p.x, y: p.y };
+      this.mouse = spot(p);
       if (!this.sweep) return;
       if (!p.isDown) { this.sweep = undefined; return; }
-      const at = this.toWorld(p.x, p.y), from = this.sweep.last, steps = Math.max(1, Math.ceil(Math.hypot(at.x - from.x, at.y - from.y) / 4));
+      const at = this.toWorld(spot(p).x, spot(p).y), from = this.sweep.last, steps = Math.max(1, Math.ceil(Math.hypot(at.x - from.x, at.y - from.y) / 4));
       for (let k = 1; k <= steps; k++) this.catchAt({ x: from.x + ((at.x - from.x) * k) / steps, y: from.y + ((at.y - from.y) * k) / steps });
       if (this.sweep) this.sweep.last = at;
     });
-    this.input.on('pointerup', () => { this.sweep = undefined; });
+    this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
+      this.sweep = undefined;
+      letGo(this, p, this.mouse, () => this.mouse, () => { this.mouse = undefined; });
+    });
     this.input.on('gameout', () => { this.mouse = undefined; });
     this.input.keyboard!.on('keydown', (e: KeyboardEvent) => { if (!this.ui.busy && e.key === 'Escape') this.ui.leave(); });
     this.events.on('sleep', () => {
@@ -80,19 +83,15 @@ export class TankScene extends Phaser.Scene {
   }
 
   private fit(): void {
-    const cam = this.cameras.main;
-    cam.setZoom(Phaser.Math.Clamp(Math.floor(Math.min(this.scale.width / TFOCUS.w, (this.scale.height - 170) / TFOCUS.h)), 2, 10));
-    cam.centerOn(TFOCUS.x + TFOCUS.w / 2, TFOCUS.y + TFOCUS.h / 2 + 22 / cam.zoom);
+    frame(this.cameras.main, TFOCUS, this.ui.space, 10);
   }
 
   private toWorld(x: number, y: number): Point {
-    const v = this.cameras.main.worldView, z = this.cameras.main.zoom;
-    return { x: v.x + x / z, y: v.y + y / z };
+    return toWorld(this.cameras.main, x, y);
   }
 
   private toScreen(x: number, y: number): Point {
-    const v = this.cameras.main.worldView, z = this.cameras.main.zoom;
-    return { x: (x - v.x) * z, y: (y - v.y) * z };
+    return toScreen(this.cameras.main, x, y);
   }
 
   private tankAt(p: Point): number | undefined {
