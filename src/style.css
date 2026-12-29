@@ -74,6 +74,9 @@ header { position: relative; z-index: 3; display: flex; flex-wrap: wrap; gap: 8p
 .slot { flex: none; display: grid; justify-items: center; align-content: center; gap: 1px; width: 84px; height: 84px; padding: 4px 2px 6px; border: 0; font-size: 18px; line-height: 1; }
 .slot small { font: 600 13px/1.2 'Nunito Sans Variable', sans-serif; }
 .slot.info { background: var(--paper-2); }
+.job-step.now { background: #ffd84a; }
+.job-step.done { background: #cfe6a8; }
+.job-step:not(.now, .done) img { opacity: 0.6; }
 .slot.locked { background: #6b4a34; color: var(--paper); }
 .slot.locked img { filter: brightness(0) invert(0.75); }
 .slot.poor small { color: #a11d14; }
@@ -97,6 +100,8 @@ dialog::backdrop { background: rgba(30, 20, 10, 0.55); }
 .foot button:only-child { margin-left: auto; }
 .foot button { background: var(--accent); box-shadow: inset 0 -4px 0 var(--accent-2); }
 @media (hover: hover) { .foot button:hover:not(:disabled) { background: #ff9140; } }
+.foot .second { background: var(--paper); box-shadow: inset 0 -4px 0 var(--edge); }
+@media (hover: hover) { .foot .second:hover:not(:disabled) { background: #fffbea; } }
 .foot button:disabled { background: var(--paper-2); box-shadow: none; opacity: 0.75; }
 .foot .danger { background: #b3261e; color: #fff; box-shadow: inset 0 -4px 0 #7d1610; }
 @media (hover: hover) { .foot .danger:hover:not(:disabled) { background: #c93a30; } }
@@ -155,6 +160,9 @@ textarea { width: 100%; padding: 8px; border: 3px solid var(--wood); background:
 .tabs { display: flex; gap: 6px; }
 .upgrade { display: grid; gap: 12px; padding: 14px; background: var(--paper-2); border: 3px solid var(--edge); }
 .upgrade h3 { margin: 0; }
+.ways { margin-left: auto; justify-content: flex-end; }
+.jobs { align-items: center; }
+.left-over { align-items: center; padding-top: 4px; font: 400 21px/1 'Jersey 20', sans-serif; }
 .upgrade .price { font: 400 21px/1 'Jersey 20', sans-serif; }
 .cost { display: inline-flex; gap: 6px; align-items: center; font: 400 21px/1 'Jersey 20', sans-serif; font-variant-numeric: tabular-nums; margin-right: 8px; }
 .cost b { font-weight: 400; }
@@ -387,6 +395,8 @@ header { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-in
   .seeds { bottom: max(6px, env(safe-area-inset-bottom)); max-width: calc(100% - 12px); padding: 4px; }
   .seeds .slot { width: 74px; height: 70px; font-size: 17px; }
   .seeds .slot.info { width: 54px; }
+  .seeds .slot.job-step { width: clamp(41px, 12.2vw, 56px); font-size: 16px; }
+  .seeds .job-step + .slot:not(.job-step) { width: clamp(62px, 18vw, 76px); }
   .toasts { bottom: 90px; }
   .toast { font-size: 19px; padding: 6px 14px; }
   .built { top: max(58px, calc(env(safe-area-inset-top) + 50px)); max-width: calc(100% - 16px); width: max-content; padding: 10px 14px 12px; }

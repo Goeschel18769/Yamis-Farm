@@ -1,8 +1,8 @@
 import { BREEDING, MAX_NAME, PENS, SWING_MS, ageOf, isPenId, pen, penSpeed, sizeOf, type PenId } from '../core/animals';
-import { BUILDERS, BUILDING_NAMES, CHEST_COLS, DISH_BONUS, DISH_BONUS_AT, FASTER, FORECAST_AT, HELPER_AT, ORDERS_AT, ORDERS_FARM, PLACES, PLOTS_AT, PLOT_COUNT, PRESENT_EVERY, SWAP_MS, TILES_PER_PLOT, STORE_AT, SUPPLY_AT, UPGRADES, isGlassPlot, type BuildingId } from '../core/balance';
+import { BUILDERS, BUILDING_NAMES, CHEST_COLS, DISH_BONUS, DISH_BONUS_AT, FASTER, FORECAST_AT, HELPER_AT, ORDERS_AT, ORDERS_FARM, PLACES, PLOTS_AT, PLOT_COUNT, PRESENT_EVERY, SWAP_MS, TILES_PER_PLOT, STORE_AT, SUPPLY_AT, UPGRADES, handJobs, isGlassPlot, type BuildingId, type SiteJob } from '../core/balance';
 import { CROPS, crop, growMs, type Crop } from '../core/crops';
 import { FISH, HOURS_TEXT, LEGENDS_AT, isFishId, STRONG_TRAPS_AT, TANK, TANKS_AT, TRAPS_AT, TRAP_MS, TRAP_PRICE, WATERS, canBreed, fish, isWaterId, water, weightText, type WaterId } from '../core/fish';
-import type { ChestId, Game } from '../core/game';
+import type { Built, ChestId, Game } from '../core/game';
 import { hourAt } from '../core/clock';
 import { GOALS, GOAL_GROUPS, goal, type Goal, type GoalGroup } from '../core/goals';
 import { HARVEST, TOOLS } from '../core/harvest';
@@ -13,14 +13,14 @@ import { CUSTOMERS, hasBoard } from '../core/orders';
 import { ALL_YEAR, SEASONS, SEASONS_AT, SEASON_MS, type Season } from '../core/seasons';
 import { DISHES, STATIONS, basePrice, isDishId, isFree, levelOf, nameOf, recipe } from '../core/recipes';
 import { freshState, type AutoSave, fromText, toText } from '../core/save';
-import { WATER, isMaterialId, material } from '../core/materials';
+import { WATER, WOODS_AT, billPrice, isMaterialId, material } from '../core/materials';
 import { isOrder, type Animal, type Tile, type Trap } from '../core/state';
 import { animalImage } from '../art/animals';
 import { buildingImage } from '../art/buildings';
 import { cursorImage } from '../art/cursors';
 import { FISH_PIC, fishImage } from '../art/fish';
 import { trapImage } from '../art/water';
-import { bookIcon, checkIcon, clockIcon, coinIcon, cropIcon, dropIcon, gemIcon, hammerIcon, hatIcon, itemIcon, landIcon, lanternIcon, menuIcon, noteIcon, placeIcon, presentIcon, seasonIcon, shovelIcon, speakerIcon, starIcon, toolPicture, type ToolPicture } from '../art/icons';
+import { bookIcon, checkIcon, clockIcon, coinIcon, cropIcon, dropIcon, gemIcon, hammerIcon, hatIcon, itemIcon, jobIcon, landIcon, lanternIcon, menuIcon, noteIcon, placeIcon, presentIcon, seasonIcon, shovelIcon, speakerIcon, starIcon, toolPicture, type ToolPicture } from '../art/icons';
 import { dishIcon, stationImage } from '../art/kitchen';
 import { personImage } from '../art/people';
 import { roomImage, type RoomId } from '../art/rooms';
@@ -56,6 +56,7 @@ const shelfOf = (id: string): Shelf => (isDishId(id) ? (recipe(id).part ? 'parts
 const STRIPS = '.tabs, .stations, .recipes, .pantry, .goods';
 /** A phone on its side: there is no height to give away. */
 const LOW = window.matchMedia('(max-height: 520px)');
+const JOBS: Record<SiteJob, string> = { stones: 'Stones', beams: 'Beams', boards: 'Boards', roof: 'Roof', paint: 'Paint', lantern: 'Lantern' };
 type BookPage = 'howto' | 'goals' | 'crops' | 'animals' | 'fish' | 'dishes' | 'tools';
 
 /** Heads-up display, seed bar, messages and dialogs. All plain DOM on top of the canvas. */
@@ -167,7 +168,7 @@ export class Ui {
     game.on((e) => {
       if (e.type === 'did') return this.sound.did(e.act, e.id);
       this.update();
-      if (e.type === 'built') this.showBuilt(e.id, e.level);
+      if (e.type === 'built') this.showBuilt(e);
       else if (e.type === 'season') this.showSeason(e.season, e.first);
       else if (e.type === 'goals') this.showGoals(e.ids);
     });
@@ -176,6 +177,7 @@ export class Ui {
       this.live.forEach((fn) => fn());
       this.updateSeason();
       if (isCraftId(this.view)) this.updatePenBar();
+      this.ticking?.();
     }, 500);
     this.update();
   }
@@ -219,6 +221,11 @@ export class Ui {
     if (this.game.hasWoods) this.go('workshop');
   }
 
+  /** To lend a hand where something is being built. */
+  enterSite(id: BuildingId): void {
+    if (this.game.buildOf(id)) this.go(`site-${id}`);
+  }
+
   /** Whether there is bait on the hook. */
   get hasBait(): boolean {
     return this.baitOn && this.game.amount('bait') > 0;
@@ -233,6 +240,7 @@ export class Ui {
   }
 
   private go(view: View): void {
+    if (this.dialog.open) this.dialog.close();
     if (view !== this.view) this.sound.play('step');
     this.view = view;
     this.back.hidden = view === null;
@@ -244,6 +252,8 @@ export class Ui {
     // The bars come first, the picture fits between them.
     this.update();
     this.onView(view);
+    this.later?.();
+    this.later = undefined;
   }
 
   /** On a phone the back button closes what is open, instead of leaving the game. */
@@ -457,7 +467,7 @@ export class Ui {
       return b;
     };
     this.seeds.replaceChildren(
-      ...(this.inside ? [h('button', { className: 'slot', onclick: () => this.openGreenhouse() }, icon(buildingImage('greenhouse', game.state.buildings.greenhouse), 34), h('span', {}, 'Upgrade'), h('small', {}, `Level ${game.state.buildings.greenhouse}`))] : []),
+      ...(this.inside ? [h('button', { className: 'slot', onclick: () => this.openGreenhouse() }, icon(this.house('greenhouse'), 34), h('span', {}, 'Upgrade'), h('small', {}, `Level ${game.state.buildings.greenhouse}`))] : []),
       slot('shovel', 'Shovel', shovelIcon(), '', this.tool.type === 'shovel'),
       ...(game.hasTool('drill') ? [slot('drill', 'Seed Drill', cursorImage('drill'), this.drillOn ? 'On' : 'Off', this.drillOn)] : []),
       ...(meal.n || this.tool.type === 'meal' ? [slot('meal', itemName(meal.id), itemIcon(meal.id), num(meal.n), this.tool.type === 'meal', !meal.n)] : []),
@@ -518,7 +528,7 @@ export class Ui {
       }),
       ...(feed ? [slot('buy', buildingImage('market', 1), 'Buy feed', '', () => this.shop(have[0] ?? all[0]))] : []),
       slot('animal', animalImage(id, 'young'), p.animal, free ? this.price(price, 12) : 'Full', () => { this.marketTab = 'animals'; this.marketPen = id; this.openMarket(); }, free > 0 && game.state.coins < price),
-      slot('stable', buildingImage(id, game.state.buildings[id]), 'Upgrade', `${herd}/${game.places(id)}`, () => this.openPen(id)));
+      slot('stable', this.house(id), 'Upgrade', `${herd}/${game.places(id)}`, () => this.openPen(id)));
   }
 
   private slot = (k: string, img: string, name: string, sub: Node | string, go: () => void, poor = false): HTMLButtonElement => {
@@ -536,8 +546,39 @@ export class Ui {
     return b;
   }
 
+  /** A building of this farm, in the colour somebody has painted it. */
+  private house = (id: BuildingId, level = this.game.state.buildings[id]): string => buildingImage(id, level, this.game.state.paint[id]);
+
+  /** A text in the bar that goes on by itself. */
+  private ticking: (() => void) | undefined;
+  private barText(text: () => string): Text {
+    const node = document.createTextNode(text());
+    this.ticking = () => { if (node.isConnected) node.data = text(); };
+    return node;
+  }
+
+  /** The steps of a building site, and how long the builders would still need. */
+  private updateSiteBar(id: BuildingId): void {
+    const { game } = this, step = game.nextStep(id), work = game.handWork(id);
+    if (!step || !work) {
+      // Done, whoever finished it.
+      this.penBar.lastElementChild?.classList.contains('job-step') || this.penBar.lastElementChild?.remove();
+      this.penBar.querySelectorAll('.job-step:not(.done)').forEach((b) => { b.className = 'slot info job-step done'; b.removeAttribute('aria-current'); (b.firstChild as HTMLImageElement).src = checkIcon(); });
+      return;
+    }
+    const key = [id, step.level, work.next].join();
+    if (key === this.penKey) return;
+    this.penKey = key;
+    this.penBar.replaceChildren(...handJobs(id, step).map((job, i) => {
+      const done = i < work.next, b = h('span', { className: `slot info job-step${done ? ' done' : i === work.next ? ' now' : ''}` }, icon(done ? checkIcon() : jobIcon(job), 34), h('span', {}, JOBS[job]));
+      if (i === work.next) b.setAttribute('aria-current', 'step');
+      return b;
+    }), h('span', { className: 'slot info', title: 'What the builders still need for the rest' }, icon(this.time, 34), h('span', {}, 'Builders'), h('small', {}, this.barText(() => duration(Math.max(0, (game.buildOf(id)?.done ?? 0) - game.now()))))));
+  }
+
   /** What the yard holds, and the way from the woods to the saw and back. */
   private updateCraftBar(view: CraftId): void {
+    if (view !== 'woods' && view !== 'workshop') return this.updateSiteBar(view.slice(5) as BuildingId);
     const { game } = this, { yard, saw, buildings } = game.state, shop = view === 'workshop', ids = shop ? (['log', 'plank'] as const) : (['log', 'plank', 'stone'] as const);
     const time = saw.logs ? duration(Math.ceil(game.sawLeft / 1000) * 1000) : '', ready = game.blocker('toolshed') === undefined;
     const key = [view, ...ids.map((id) => yard[id]), shop && time, buildings.toolshed, ready].join();
@@ -547,7 +588,7 @@ export class Ui {
       ...ids.map((id) => h('span', { className: 'slot info' }, icon(itemIcon(id), 34), h('span', {}, itemName(id)), h('small', {}, num(yard[id])))),
       ...(shop ? [
         this.slot('load', toolPicture('saw'), 'Saw all', time || '1 min each', () => { const r = game.loadSaw(yard.log); if (!r.ok) this.toast(r.reason); }),
-        this.slot('shed', buildingImage('toolshed', Math.max(1, buildings.toolshed)), 'Toolshed', ready ? 'Upgrade' : buildings.toolshed ? `Level ${buildings.toolshed}` : '', () => this.openToolshed()),
+        this.slot('shed', this.house('toolshed', Math.max(1, buildings.toolshed)), 'Toolshed', ready ? 'Upgrade' : buildings.toolshed ? `Level ${buildings.toolshed}` : '', () => this.openToolshed()),
         this.slot('woods', woodsImage(), 'Woods', '', () => this.enterWoods()),
       ] : [this.slot('saw', toolPicture('saw'), 'Workshop', '', () => this.enterWorkshop())]));
   }
@@ -561,7 +602,7 @@ export class Ui {
     const key = [view, jetty, bait, +this.baitOn, corn, out, +poor, game.level, ...pairs.map((id) => id + game.amount(id))].join();
     if (key === this.penKey) return;
     this.penKey = key;
-    const upgrade = slot('jetty', buildingImage('jetty', jetty), 'Upgrade', `Level ${jetty}`, () => this.openJetty());
+    const upgrade = slot('jetty', this.house('jetty'), 'Upgrade', `Level ${jetty}`, () => this.openJetty());
     if (view === 'tanks') {
       const meal = this.dragSlot('feed', TANK.feed.id, itemIcon(TANK.feed.id), nameOf(TANK.feed.id), num(corn), 'Drag it into a pond', corn < TANK.feed.n);
       meal.title = `One meal is ${TANK.feed.n} ${nameOf(TANK.feed.id)}`;
@@ -679,12 +720,14 @@ export class Ui {
   }
 
   /** Presents what an upgrade brought. */
-  private showBuilt(id: BuildingId, level: number): void {
-    const gains = this.gains(id, level);
-    const box = h('div', { className: 'built', role: 'status' }, icon(buildingImage(id, level), 0), h('h2', {}, `${BUILDING_NAMES[id]} ${level}`), h('div', { className: 'gains' }, ...gains));
+  private showBuilt({ id, level, back }: Built): void {
+    const box = h('div', { className: 'built', role: 'status' }, icon(this.house(id, level), 0), h('h2', {}, `${BUILDING_NAMES[id]} ${level}`), h('div', { className: 'gains' }, ...this.gains(id, level)),
+      back.length > 0 && h('div', { className: 'row left-over' }, 'Left over', ...back.map((m) => h('span', { className: 'cost' }, icon(itemIcon(m.id), 26), `+${num(m.n)}`))));
     box.querySelector('img')!.removeAttribute('width');
     box.querySelector('img')!.removeAttribute('height');
-    this.present(box, 5000, 'built');
+    // Whoever built it sees it from close by first. The card comes on the way out.
+    if (this.view === `site-${id}`) this.later = () => this.present(box, 5000);
+    else this.present(box, 5000, 'built');
   }
 
   /** What the new season brings. The first one ever also says what seasons are. */
@@ -719,16 +762,18 @@ export class Ui {
   }
 
   /** Shows a big card. When one is up already, the next waits for its turn. */
-  private present(box: HTMLElement, ms: number, heard: 'built' | 'season' | 'goal'): void {
+  private later: (() => void) | undefined;
+
+  private present(box: HTMLElement, ms: number, heard?: 'built' | 'season' | 'goal'): void {
     const next = (): void => {
       const card = this.news[0];
       if (!card) return;
       (this.dialog.open ? this.dialog : this.dialog.parentElement!).append(card);
-      this.sound.play(card.dataset.heard as typeof heard);
+      if (card.dataset.heard) this.sound.play(card.dataset.heard as NonNullable<typeof heard>);
       setTimeout(() => { card.remove(); this.news.shift(); next(); }, Number(card.dataset.ms));
     };
     box.dataset.ms = String(ms);
-    box.dataset.heard = heard;
+    if (heard) box.dataset.heard = heard;
     this.news.push(box);
     if (this.news.length === 1) next();
   }
@@ -952,9 +997,9 @@ export class Ui {
   /** Pictures of everything a level brings. */
   private gains(id: BuildingId, level: number): HTMLElement[] {
     const gain = (img: string, text: string): HTMLElement => h('span', { className: 'gain' }, icon(img, 34), h('small', {}, text));
-    if (id === 'silo' || id === 'barn') return [gain(buildingImage(id, level), `${num(STORE_AT[level])} places`)];
+    if (id === 'silo' || id === 'barn') return [gain(this.house(id, level), `${num(STORE_AT[level])} places`)];
     if (id === 'market') return [
-      gain(buildingImage('market', level), `${SUPPLY_AT[level]} of each`),
+      gain(this.house('market', level), `${SUPPLY_AT[level]} of each`),
       ...(level > 1 && ORDERS_AT[level] > ORDERS_AT[level - 1] ? [gain(noteIcon(), `${ORDERS_AT[level]} orders at once`)] : []),
       ...(level === FORECAST_AT ? [gain(seasonIcon(1), 'Prices of the next season')] : []),
       ...(level === DISH_BONUS_AT ? [gain(this.coin, `Dishes +${Math.round((DISH_BONUS - 1) * 100)}%`)] : []),
@@ -991,6 +1036,7 @@ export class Ui {
       ...CROPS.filter((c) => c.level === level).map((c) => gain(cropIcon(c), c.name)),
       ...DISHES.filter((r) => r.level === level).map((r) => gain(dishIcon(r), r.name)),
       gain(landIcon(), `+${land} land`),
+      ...(level === WOODS_AT ? [gain(woodsImage(), 'Woods'), gain(toolPicture('saw'), 'Workshop')] : []),
       ...(level === ORDERS_FARM ? [gain(noteIcon(), 'Orders')] : []),
       ...(level === SEASONS_AT ? [gain(seasonIcon(0), 'Seasons')] : []),
       ...(Object.keys(BUILDING_NAMES) as BuildingId[]).filter((b) => UPGRADES[b][0].level === 1 && UPGRADES[b][0].farm === level).map((b) => gain(buildingImage(b, 1), BUILDING_NAMES[b])),
@@ -1007,23 +1053,35 @@ export class Ui {
     const gains = h('div', { className: 'gains' }, ...this.gains(id, step.level));
     if (build) {
       const bar = h('i');
-      const fill = (): void => { bar.style.width = `${Math.min(100, ((game.now() - build.start) / (build.done - build.start)) * 100)}%`; };
+      // Steps done by hand count as well.
+      const fill = (): void => { bar.style.width = `${Math.min(100, (1 - (build.done - game.now()) / (step.minutes * 60_000)) * 100)}%`; };
       fill();
       this.live.push(fill);
-      return h('div', { className: 'upgrade' }, head, gains, h('div', { className: 'xp big' }, bar));
+      const { next, steps } = game.handWork(id)!;
+      return h('div', { className: 'upgrade' }, head, gains, h('div', { className: 'xp big' }, bar),
+        h('div', { className: 'row between foot' },
+          h('div', { className: 'row jobs', title: `${next} of ${steps} steps done by hand` }, ...handJobs(id, step).map((job, i) => icon(i < next ? checkIcon() : jobIcon(job), 26))),
+          this.button('hand', id === 'oak' ? 'Hang the lanterns' : 'Lend a hand', () => this.enterSite(id))));
     }
     const cost = (img: string, have: number, need: number, name: string): HTMLElement =>
       h('span', { className: have >= need ? 'cost' : 'cost short', title: name, aria: { label: `${name}: ${num(have)} of ${num(need)}` } }, icon(img, 26), h('span', {}, name ? `${num(Math.min(have, need))}/${num(need)}` : num(need)));
-    const reason = game.blocker(id);
-    // Costs already say what is missing. Only other reasons need words.
-    const words = reason && !reason.startsWith('Not enough') ? reason : step.level === 1 ? 'Build' : 'Upgrade';
+    const reason = game.blocker(id), lack = game.missing(id), price = billPrice(lack);
+    const start = (hand: boolean): void => {
+      const r = game.startUpgrade(id);
+      if (!r.ok) this.toast(r.reason);
+      else if (hand) this.enterSite(id);
+    };
+    const buttons = !reason
+      ? [this.button('up', 'Send the builders', () => start(false), false, 'second'), this.button('hand', id === 'oak' ? 'Hang the lanterns' : 'Build it yourself', () => start(true))]
+      // Only the yard is short: go and get it, or pay for it.
+      : lack.length && reason === `Not enough ${material(lack[0].id).name}`
+        ? [this.button('lack', h('span', {}, 'Buy the rest ', this.price(price)), () => { const r = game.buyMaterial(lack); if (!r.ok) this.toast(r.reason); }, game.state.coins < price, 'second'), this.button('woods', lack[0].id === 'plank' && game.state.yard.log > 0 ? 'To the saw' : 'To the woods', () => { if (lack[0].id === 'plank' && game.state.yard.log > 0) this.enterWorkshop(); else this.enterWoods(); })]
+        // Costs already say what is missing. Only other reasons need words.
+        : [this.button('up', !reason.startsWith('Not enough') ? reason : step.level === 1 ? 'Build' : 'Upgrade', () => {}, true)];
     return h('div', { className: 'upgrade' }, head, gains,
       h('div', { className: 'row between foot' },
-        h('div', { className: 'row' }, cost(this.coin, game.state.coins, step.coins, ''), ...step.goods.map((g) => cost(itemIcon(g.id), game.amountAny(g.id), g.n, nameOf(g.id)))),
-        this.button('up', words, () => {
-          const r = game.startUpgrade(id);
-          if (!r.ok) this.toast(r.reason);
-        }, reason !== undefined)));
+        h('div', { className: 'row' }, cost(this.coin, game.state.coins, step.coins, ''), ...step.goods.map((g) => cost(itemIcon(g.id), game.amountAny(g.id), g.n, nameOf(g.id))), ...step.material.map((m) => cost(itemIcon(m.id), game.state.yard[m.id], m.n, material(m.id).name))),
+        h('div', { className: 'row ways' }, ...buttons)));
   }
 
   private openOak(): void {

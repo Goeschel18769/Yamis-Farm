@@ -138,8 +138,8 @@ export class FarmScene extends Phaser.Scene {
 
   /** Draws land and buildings again when a level has changed. */
   private rebuild(): void {
-    const { season, level: farmLevel } = this.farm, { buildings } = this.farm.state;
-    const key = `world-${season ?? 'x'}-${IDS.map((id) => buildings[id]).join('-')}`;
+    const { season, level: farmLevel } = this.farm, { buildings, paint } = this.farm.state;
+    const key = `world-${season ?? 'x'}-${IDS.map((id) => `${buildings[id]}.${paint[id] ?? 0}`).join('-')}`;
     if (key === this.groundKey) return;
     const old = this.groundKey;
     this.season = season;
@@ -151,8 +151,8 @@ export class FarmScene extends Phaser.Scene {
     this.glow = [];
     for (const id of IDS) {
       const s = this.sites[id], level = buildings[id];
-      s.art = drawBuilding(id, level);
-      s.open = drawBuilding(id, level, true);
+      s.art = drawBuilding(id, level, false, paint[id]);
+      s.open = drawBuilding(id, level, true, paint[id]);
       for (const w of s.art.windows) this.glow.push(this.add.rectangle(SITES[id].x + w.x, SITES[id].y + w.y, w.w, w.h, 0xffd873, 0.85).setOrigin(0).setDepth(951));
       const { box } = s.art;
       const frame = `scaffold-${box.w}-${box.h}`;
@@ -183,7 +183,7 @@ export class FarmScene extends Phaser.Scene {
     const winter = this.season === 3, s = this.sites[id];
     // Only the oak has leaves to turn.
     const look = id === 'oak' && this.season === 2 ? 'autumn' : winter && kind !== 'line' ? 'winter' : '';
-    const key = `${id}-${this.farm.state.buildings[id]}-${kind}${look}`;
+    const key = `${id}-${this.farm.state.buildings[id]}.${this.farm.state.paint[id] ?? 0}-${kind}${look}`;
     if (this.textures.exists(key)) return key;
     let el = kind === 'line' ? s.open.outline : s[kind].el;
     if (look && kind !== 'line' && id === 'oak') el = dress(el, this.season);

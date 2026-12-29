@@ -1,5 +1,5 @@
 import type { Season } from '../core/seasons';
-import { canvas } from './pixel';
+import { canvas, recolor } from './pixel';
 
 /**
  * Everything is drawn in its summer green. This turns a finished picture into another season:
@@ -22,8 +22,6 @@ const SWAPS: Record<Season, Swap> = {
   3: { ...swap(BIRCH, ['#ffffff', '#e2edf4', '#a3bac3', '#66828a']), ...swap(LEAF, ['#ffffff', '#dde9f1', '#93acb2', '#566f74']), ...swap(DEEP, ['#f4f9fc', '#6a9a78', '#417052', '#2b4c3c']), ...swap(PINE, ['#f4f9fc', '#c9dbe2', '#3f6b52', '#28493a']), ...swap([FRUIT[0], FRUIT[2], FRUIT[3]], ['#ffffff', '#93acb2', '#566f74']), ...swap(FLOWERS, ['#ffffff', '#f4f9fc', '#ffffff', '#f4f9fc']), ...swap(POND, ['#ffffff', '#9fd3e4']) },
 };
 
-const hex = (n: number): string => n.toString(16).padStart(2, '0');
-
 function grass(r: number, g: number, b: number, season: Season): [number, number, number] {
   if (season === 2) return [Math.min(255, g * 0.98), g * 0.89, b * 1.05];
   // Snow, with a little of the ground in the dark spots.
@@ -35,22 +33,7 @@ function grass(r: number, g: number, b: number, season: Season): [number, number
 /** The picture in another season. In spring and summer it stays as it is. */
 export function dress(el: HTMLCanvasElement, season: Season | undefined): HTMLCanvasElement {
   if (season === undefined || season < 2) return el;
-  const { el: out, ctx } = canvas(el.width, el.height);
-  ctx.drawImage(el, 0, 0);
-  const img = ctx.getImageData(0, 0, el.width, el.height), d = img.data, done = new Map<number, [number, number, number]>();
-  for (let i = 0; i < d.length; i += 4) {
-    if (!d[i + 3]) continue;
-    const [r, g, b] = [d[i], d[i + 1], d[i + 2]], key = (r << 16) | (g << 8) | b;
-    let to = done.get(key);
-    if (!to) {
-      const s = SWAPS[season][`#${hex(r)}${hex(g)}${hex(b)}`];
-      to = s ? [1, 3, 5].map((k) => parseInt(s.slice(k, k + 2), 16)) as [number, number, number] : g >= r * 1.02 && g > b * 1.2 ? grass(r, g, b, season) : [r, g, b];
-      done.set(key, to);
-    }
-    d.set(to, i);
-  }
-  ctx.putImageData(img, 0, 0);
-  return out;
+  return recolor(el, SWAPS[season], (r, g, b) => (g >= r * 1.02 && g > b * 1.2 ? grass(r, g, b, season) : [r, g, b]));
 }
 
 /** Snow on everything that faces the sky. `ground` is the line where it stops. */

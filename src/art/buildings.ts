@@ -1,6 +1,7 @@
 import { pen, type PenId } from '../core/animals';
 import type { BuildingId } from '../core/balance';
-import { blob, canvas, rect, shade, type Ctx } from './pixel';
+import { coatSwap } from './coats';
+import { blob, canvas, recolor, rect, shade, type Ctx } from './pixel';
 
 /** Buildings are drawn on a canvas of this size, standing on the middle of the line y = BASE. */
 export const SPRITE = { w: 132, h: 116 };
@@ -274,8 +275,9 @@ function oak(c: Ctx, level: number, open: boolean): Paint {
   if (level > 3) for (const [d, seed] of [[-1, 3], [1, 5]]) blob(c, MID + d * Math.round(q * 0.6), y + 5, Math.round(q * 0.62), Math.round(q * 0.5), LEAF, level + seed);
   blob(c, MID, y, q, Math.round(q * 0.76), LEAF, level + 1);
   const windows: Paint['windows'] = [];
-  if (level > 4) for (let i = 0; i < level - 2; i++) {
-    const a = MID - q + 6 + i * Math.round((q * 2 - 10) / (level - 2)), b = y + Math.round(q * 0.45) + (i % 2) * 4;
+  // the lanterns, one more with every level
+  if (level > 1) for (let i = 0; i < level; i++) {
+    const a = MID - q + 6 + i * Math.round((q * 2 - 10) / level), b = y + Math.round(q * 0.45) + (i % 2) * 4;
     rect(c, a, b, 1, 4, '#3a2314');
     rect(c, a - 1, b + 4, 3, 4, '#ffd873');
     rect(c, a - 1, b + 4, 3, 1, '#fff0b8');
@@ -521,14 +523,14 @@ function jetty(c: Ctx, level: number, open: boolean): Paint {
 const PAINT: Record<BuildingId, (c: Ctx, level: number, open: boolean) => Paint> = { oak, farmhouse, silo, barn, market, toolshed, butcher, jetty, greenhouse, hives, coop: stable('coop'), cowbarn: stable('cowbarn'), goatshed: stable('goatshed'), fold: stable('fold'), pigpen: stable('pigpen') };
 const cache = new Map<string, Building>();
 
-/** A building at a level. `open` is how it looks with the mouse over it. */
-export function drawBuilding(id: BuildingId, level: number, open = false): Building {
-  const key = `${id}-${level}-${open}`;
+/** A building at a level. `open` is how it looks with the mouse over it, `color` what somebody has painted it with. */
+export function drawBuilding(id: BuildingId, level: number, open = false, color = 0): Building {
+  const key = `${id}-${level}-${open}-${color}`;
   let b = cache.get(key);
   if (!b) {
     const { el, ctx } = canvas(SPRITE.w, SPRITE.h);
-    const paint = PAINT[id](ctx, level, open);
-    cache.set(key, b = { el, outline: outline(el), ...paint });
+    const paint = PAINT[id](ctx, level, open), swap = level ? coatSwap(id, color) : undefined;
+    cache.set(key, b = { el: swap ? recolor(el, swap) : el, outline: outline(el), ...paint });
   }
   return b;
 }
@@ -558,8 +560,8 @@ export function drawScaffold(w: number, h: number): HTMLCanvasElement {
 }
 
 /** One frame of the building as a picture for dialogs, cut to its size. */
-export function buildingImage(id: BuildingId, level: number): string {
-  const { el, box } = drawBuilding(id, level);
+export function buildingImage(id: BuildingId, level: number, color = 0): string {
+  const { el, box } = drawBuilding(id, level, false, color);
   const { el: out, ctx } = canvas(box.w, box.h);
   ctx.drawImage(el, -(MID + box.x), -(BASE + box.y));
   return out.toDataURL();

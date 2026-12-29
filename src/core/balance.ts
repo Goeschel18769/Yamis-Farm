@@ -155,6 +155,12 @@ export const UPGRADES = Object.fromEntries(Object.entries(WORTH).map(([id, list]
 
 /** Whoever builds by hand does it in a few steps: small jobs have three, new buildings four, big ones five. */
 export const handSteps = (s: Step): number => (s.minutes > 120 ? 5 : s.minutes > 15 || s.level === 1 ? 4 : 3);
+export type SiteJob = 'stones' | 'beams' | 'boards' | 'roof' | 'paint' | 'lantern';
+/** What these steps are. Small jobs keep their foundation, only big ones need new beams, and the oak gets lanterns. */
+export function handJobs(id: BuildingId, s: Step): readonly SiteJob[] {
+  const n = handSteps(s);
+  return id === 'oak' ? Array.from({ length: n }, () => 'lantern') : (['stones', 'beams', 'boards', 'roof', 'paint'] as const).filter((k) => (k !== 'stones' || n > 3) && (k !== 'beams' || n > 4));
+}
 /** Up to this part of the material is left over when every step was done cleanly. */
 export const LEFTOVER = 0.2;
 /** Colours to choose from after building by hand. The first one leaves everything as it is. */

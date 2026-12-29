@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { LEFTOVER, MAX_LEVEL, PLOT_COUNT, START_PLOT, TILES_PER_PLOT, UPGRADES, YIELD, crateFor, handSteps, type BuildingId } from '../src/core/balance';
+import { LEFTOVER, MAX_LEVEL, PLOT_COUNT, START_PLOT, TILES_PER_PLOT, UPGRADES, YIELD, PAINTS, crateFor, handJobs, handSteps, type BuildingId } from '../src/core/balance';
+import { COATS, coatSwap } from '../src/art/coats';
 import { crop } from '../src/core/crops';
 import { CHEATS } from '../src/core/dev';
 import { Game, type Built } from '../src/core/game';
@@ -144,6 +145,25 @@ describe('building by hand', () => {
     game.paint('silo', 0);
     game.paint('coop', 99);
     expect(fromText(toText(game.state), clock).paint).toEqual({ barn: 3 });
+  });
+});
+
+describe('the building site', () => {
+  it('has a kind of work for every step, and the paint always comes last', () => {
+    for (const id of Object.keys(UPGRADES) as BuildingId[]) for (const s of UPGRADES[id]) {
+      const jobs = handJobs(id, s);
+      expect(jobs, `${id} ${s.level}`).toHaveLength(handSteps(s));
+      expect(jobs.at(-1)).toBe(id === 'oak' ? 'lantern' : 'paint');
+      if (id !== 'oak' && s.level === 1) expect(jobs[0], id).toBe('stones');
+    }
+  });
+
+  it('has a colour for every number the rules allow, and all but the oak can be painted', () => {
+    expect(COATS).toHaveLength(PAINTS);
+    for (const id of Object.keys(UPGRADES) as BuildingId[]) {
+      expect(coatSwap(id, 0), id).toBeUndefined();
+      expect(coatSwap(id, 5) !== undefined, id).toBe(id !== 'oak');
+    }
   });
 });
 

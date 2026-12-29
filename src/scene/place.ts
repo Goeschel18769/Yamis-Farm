@@ -20,6 +20,8 @@ export interface View {
 export interface Place {
   /** What has to fit between the bars: in a wide window, and in a tall one. The bigger picture wins. */
   readonly sizes: readonly (readonly [w: number, h: number])[];
+  /** It has its own time of the day, so the light of the farm stays away. */
+  readonly ownLight?: boolean;
   /** The view has a new size. */
   fit(): void;
   draw(dt: number): void;

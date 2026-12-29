@@ -1,3 +1,4 @@
+import type { SiteJob } from '../core/balance';
 import { crop, isCropId, type Crop, type IconShape } from '../core/crops';
 import { isFishId } from '../core/fish';
 import { good, isRawId, type Good, type GoodShape } from '../core/goods';
@@ -152,5 +153,12 @@ export const checkIcon = (): string => draw(CHECK, { 1: '#4c9137' });
 export const toolPicture = (id: ToolPicture): string => draw(TOOL[id], id === 'can' ? { 1: '#4f8f7a', 2: '#2b5548', 3: '#8fd0b8' } : { 1: '#a3a9a6', 2: '#565c59', 3: '#eef3f1', b: '#b98049', 4: '#7a4b2c' });
 /** Blue when a plant had its water, pale when it did not. */
 export const dropIcon = (on = true): string => draw(DROP, on ? { 1: '#4fa8d8', 2: '#1f3f5a', 3: '#e2f6ff' } : { 1: '#d8c8a0', 2: '#a8946c', 3: '#efe2c0' });
+const JOB: Partial<Record<SiteJob, [shape: string, colors: Record<string, string>]>> = {
+  beams: ['....11....|....11....|...1..1...|..1....1..|.1......1.|2222222222|3333333333|3433334333|4444444444|..........', { 1: '#6d766f', 2: '#dba970', 3: '#b98049', 4: '#7a5232' }],
+  roof: ['....11....|...1221...|..112211..|.11221122.|1122112211|3333333333|.44444444.|.44455444.|.44455444.|.44455444.', { 1: '#d4553a', 2: '#b3402a', 3: '#7a2a1a', 4: '#f0dcb4', 5: '#8a5a35' }],
+  paint: ['.......55.|......555.|.....555..|....335...|...3333...|..11333...|.11113....|.1112.....|1112......|22........', { 1: '#5a93c4', 2: '#3f6f9c', 3: '#a9b2b8', 5: '#a8713f' }],
+};
+/** What the steps on a building site are, for the bar below it. */
+export const jobIcon = (job: SiteJob): string => (job === 'stones' ? materialIcon('stone') : job === 'boards' ? toolPicture('hammer') : job === 'lantern' ? lanternIcon() : draw(...JOB[job]!));
 export const lanternIcon = (): string => draw(LANTERN, { 1: '#fff0a8', 2: '#6b4226', y: '#ffb52e', Y: '#fffbe0' });
 export const hammerIcon = (): string => draw(BUILDER, { 1: '#c99560', 2: '#8a5a35', 3: '#6d766f' });

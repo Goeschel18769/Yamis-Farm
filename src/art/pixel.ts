@@ -22,6 +22,23 @@ export function shade(hex: string, f: number): string {
   return `#${part(1)}${part(3)}${part(5)}`;
 }
 
+/** A copy with some of its colours swapped. `other` may change those that are not in the list. */
+export function recolor(el: HTMLCanvasElement, swap: Record<string, string>, other?: (r: number, g: number, b: number) => readonly [number, number, number]): HTMLCanvasElement {
+  const { el: out, ctx } = canvas(el.width, el.height), done = new Map<number, readonly [number, number, number]>();
+  for (const [from, to] of Object.entries(swap)) done.set(parseInt(from.slice(1), 16), [1, 3, 5].map((k) => parseInt(to.slice(k, k + 2), 16)) as [number, number, number]);
+  ctx.drawImage(el, 0, 0);
+  const img = ctx.getImageData(0, 0, el.width, el.height), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (!d[i + 3]) continue;
+    const key = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+    let to = done.get(key);
+    if (!to && other) done.set(key, to = other(d[i], d[i + 1], d[i + 2]));
+    if (to) d.set(to, i);
+  }
+  ctx.putImageData(img, 0, 0);
+  return out;
+}
+
 /** Repeatable random numbers, so the world looks the same on every visit. */
 export function random(seed: number): () => number {
   let s = seed % 2147483647 || 1;

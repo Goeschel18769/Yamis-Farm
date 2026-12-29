@@ -1,8 +1,11 @@
 import * as Phaser from 'phaser';
+import type { BuildingId } from '../core/balance';
 import type { Game } from '../core/game';
 import { TOUCH } from '../ui/dom';
 import type { CraftId, Ui } from '../ui/ui';
 import { Drift } from './Drift';
+import { Oak } from './Oak';
+import { Site } from './Site';
 import { Woods } from './Woods';
 import { Workshop } from './Workshop';
 import { clockText, hourAt, tintAt } from './daylight';
@@ -13,6 +16,7 @@ import { crisp, letGo, screenSize, setZoom, spot, type Point } from './screen';
 export class CraftScene extends Phaser.Scene {
   private view!: View;
   private place: Place | undefined;
+  private id: CraftId = 'woods';
   private paper!: Phaser.Textures.CanvasTexture;
   private picture!: Phaser.GameObjects.Image;
   private drift!: Drift;
@@ -59,8 +63,10 @@ export class CraftScene extends Phaser.Scene {
   }
 
   arrive(id: CraftId): void {
+    const { view, farm, ui } = this;
     this.place?.leave?.();
-    this.place = new (id === 'woods' ? Woods : Workshop)(this.view, this.farm, this.ui);
+    this.id = id;
+    this.place = id === 'woods' ? new Woods(view, farm, ui) : id === 'workshop' ? new Workshop(view, farm, ui) : id === 'site-oak' ? new Oak(view, farm, ui) : new Site(view, farm, ui, id.slice(5) as Exclude<BuildingId, 'oak'>);
     this.fit();
   }
 
@@ -80,16 +86,18 @@ export class CraftScene extends Phaser.Scene {
 
   update(time: number, delta: number): void {
     const { farm, ui, place, view } = this, { c, w, h } = view;
-    if (!farm.hasWoods) return ui.leave(); // another save was loaded
     if (!place) return;
+    if (!farm.hasWoods && (this.id === 'woods' || this.id === 'workshop')) return ui.leave(); // another save was loaded
     const dt = Math.min(0.05, delta / 1000), hour = hourAt(farm.now());
     ui.setClock(clockText(hour));
     c.imageSmoothingEnabled = false;
     place.draw(dt);
-    c.globalCompositeOperation = 'multiply';
-    c.fillStyle = `#${tintAt(hour).toString(16).padStart(6, '0')}`;
-    c.fillRect(0, 0, w, h);
-    c.globalCompositeOperation = 'source-over';
+    if (!place.ownLight) {
+      c.globalCompositeOperation = 'multiply';
+      c.fillStyle = `#${tintAt(hour).toString(16).padStart(6, '0')}`;
+      c.fillRect(0, 0, w, h);
+      c.globalCompositeOperation = 'source-over';
+    }
     place.marks?.(dt);
     this.paper.refresh();
     this.drift.update(time, farm.season);
