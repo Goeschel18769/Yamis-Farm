@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="de-CH"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Yami's Farm, zweites Konzept</title>
+<meta name="claude:search" content="Plan für die grosse Erweiterung von Yami's Farm: weniger warten, mehr selber machen. Mit einer Karte des Tals, sieben spielbaren Mustern (bauen, Bäume fällen, graben, schmieden, giessen, Schafe treiben, feilschen), einer Messung der Wartezeit, Kosten und Werkzeugen, sieben Etappen und sechs offenen Fragen.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jersey+20&family=Nunito+Sans:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef7d8,#16210f);--ink:light-dark(#22301a,#e8f2d8);--soft:light-dark(#4d5f40,#b3c4a0);--card:light-dark(#fff,#223118);--line:light-dark(#b9d08f,#3d5429);--acc:#f07a1c;--accink:#231003;--soil:#4a2e1f;--lake:#175a80;--wood:#3a2314;--cream:#fff4d6;
+--c1:light-dark(#257de0,#338ced);--c2:light-dark(#f47230,#e76624);--c3:light-dark(#00b894,#00a888);--c4:light-dark(#f2a600,#d28e05);--c5:light-dark(#ee7fac,#e24d8b);--c6:light-dark(#008a17,#0aac23);--c7:light-dark(#d5dccb,#46563a);--dot:light-dark(#b34e06,#ff9a4d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:60px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Nunito Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.px{font-family:"Jersey 20","Nunito Sans",sans-serif;font-weight:400;line-height:1.04;margin:0}
+h1{font-size:clamp(46px,6vw,64px);text-wrap:balance}h2{font-size:clamp(34px,4.2vw,48px);max-width:30ch;text-wrap:balance}h3{font-size:26px}
+p{margin:0;max-width:68ch}ul,ol{margin:0;padding:0;list-style:none}figure{margin:0}
+img,canvas{image-rendering:pixelated}
+.band{padding-block:clamp(36px,4.5vw,64px);padding-inline:max(16px,calc((100vw - 1240px)/2),4vw)}
+.in{display:grid;gap:26px}.head{display:grid;gap:10px}.sub{display:grid;gap:14px}
+.tint{background:light-dark(#dcefb4,#1d2c13)}.sand{background:light-dark(#efc98a,#33230f);--card:light-dark(#fff,#47331a);--line:light-dark(#c99a52,#6b4a22);--soft:light-dark(#5c4526,#d9c3a0)}.rose{background:light-dark(#f6cfc4,#3a1a17);--line:light-dark(#d99a8a,#7a3d36);--soft:light-dark(#6b4038,#e3bdb4)}
+.soil,.rock,.lake{color:#fbeee0;--soft:#e6cdb8;--card:#5f3d2a;--line:#7a5238;--ink:#fbeee0}.soil{background:var(--soil)}
+.rock{background:#30333c;--soft:#c3c8d2;--card:#3f434f;--line:#565b69;color:#eef0f4;--ink:#eef0f4}
+.lake{background:var(--lake);--soft:#c4e2f2;--card:#1f6a94;--line:#3f88b0;color:#eef8ff;--ink:#eef8ff}
+.top{background:light-dark(#6aa83a,#2c4a1a);color:light-dark(#11220a,#eef7dc);padding-block:22px}
+.top .in{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));align-items:end;gap:14px 40px}
+nav{position:sticky;top:0;z-index:5;background:light-dark(#22301a,#0b1207);display:flex;gap:4px;overflow-x:auto;padding:0 max(8px,calc((100vw - 1240px)/2),3vw)}
+nav a{flex:none;color:#eef7d8;text-decoration:none;font-weight:600;padding:11px 12px;min-height:44px}
+nav a:hover{background:var(--acc);color:var(--accink)}
+a{color:inherit}
+button,.go{font:400 21px/1.15 "Jersey 20",sans-serif;min-height:44px;padding:6px 14px;border:3px solid var(--wood);background:var(--cream);color:var(--wood);cursor:pointer;box-shadow:inset 0 -4px 0 #dcbf8b;text-align:start}
+.go{display:inline-flex;align-items:center;text-decoration:none}
+button:hover,.go:hover{background:#fff}button[aria-pressed=true]{background:var(--acc);color:var(--accink);box-shadow:inset 0 -4px 0 #b9540b}
+:focus-visible{outline:3px solid light-dark(#0b57c4,#ffd84a);outline-offset:2px}.soil :focus-visible,.rock :focus-visible,.lake :focus-visible,nav :focus-visible,.map :focus-visible{outline-color:#ffd84a}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.note{font-size:14px;color:var(--soft)}
+[hidden]{display:none!important}
+/* the valley */
+.map{position:relative;background:var(--wood)}.pane{position:relative}.pane .stage{border:0;max-width:none}.pane .stage .top,.pane .stage .low{display:none}
+.level{background:var(--cream);color:var(--wood);padding:12px 16px;display:grid;grid-template-columns:auto 1fr;gap:4px 16px;align-items:center}
+.level label{font:400 26px/1 "Jersey 20",sans-serif;white-space:nowrap}.level b{display:inline-block;min-width:1.1em;font-weight:400}.level p{grid-column:1/-1;font-weight:600;line-height:1.35;min-height:2.7em}
+input[type=range]{width:100%;height:44px;margin:0;cursor:pointer;appearance:none;-webkit-appearance:none;background:none}
+input::-webkit-slider-runnable-track{height:14px;background:#dcbf8b;border:3px solid var(--wood)}input::-moz-range-track{height:8px;background:#dcbf8b;border:3px solid var(--wood)}
+input::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:34px;margin-top:-13px;background:var(--acc);border:3px solid var(--wood);box-shadow:inset 0 -4px 0 #b9540b}input::-moz-range-thumb{width:20px;height:28px;border-radius:0;background:var(--acc);border:3px solid var(--wood);box-shadow:inset 0 -4px 0 #b9540b}
+.place{position:absolute;inset:8px 8px auto;background:var(--cream);color:var(--wood);border:4px solid var(--wood);padding:12px;display:grid;gap:8px;z-index:2}.place.under{inset:auto 8px 8px}
+.place header{display:grid;grid-template-columns:40px 1fr 44px;gap:12px;align-items:center}.place header img{width:40px;height:40px}.place h3 small{display:block;font:600 14px/1.3 "Nunito Sans",sans-serif}.place p{font-size:15px;line-height:1.45}
+.place .x{padding:0;text-align:center}.place .go{justify-self:start}.gives{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:14px;font-weight:600}.gives span{display:flex;gap:6px;align-items:center}.gives img{width:20px;height:20px}
+.spots{background:var(--wood);display:flex;flex-wrap:wrap;gap:6px;padding:8px max(8px,calc((100vw - 1240px)/2),3vw) 10px}
+.spots button{display:flex;gap:8px;align-items:center;font-size:19px;padding:4px 10px}.spots img{width:20px;height:20px}.spots .shut:not([aria-pressed=true]){background:#cfe0e8;box-shadow:inset 0 -4px 0 #9fb8c6}
+@media(min-width:720px){.place,.place.under{inset:16px auto auto max(16px,calc((100vw - 1240px)/2));width:330px}}
+@media(min-width:720px) and (max-width:1099px){.place.right,.place.right.under{inset:16px 16px auto auto}}
+@media(min-width:1100px){.level{position:absolute;left:max(16px,calc((100vw - 1240px)/2));bottom:12px;width:430px;border:4px solid var(--wood)}.top .in{grid-template-columns:auto minmax(300px,1fr)}}
+/* playable samples */
+.stage{max-width:820px;background:var(--wood);color:var(--cream);border:4px solid var(--wood);user-select:none;-webkit-user-select:none}
+.stage .top,.stage .low{background:none;color:inherit;display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 8px;min-height:56px}
+.items{display:flex;flex-wrap:wrap;gap:6px}.items span{display:flex;gap:6px;align-items:center;background:#5a3a24;padding:3px 10px;font-weight:600;font-size:15px}.items img{width:20px;height:20px}
+.loud img{width:20px;height:20px;display:block}.loud{padding:6px 10px}
+.pic{position:relative;overflow:hidden;background:#6aa83a}.pic canvas{display:block;cursor:crosshair}
+.card{position:absolute;inset:0;margin:auto;width:min(340px,94%);height:fit-content;max-height:100%;overflow:auto;background:var(--cream);color:var(--wood);border:4px solid var(--wood);padding:12px 14px;display:grid;gap:8px;justify-items:center;text-align:center}
+@media(min-width:640px){.card.aside{margin:auto 10px auto auto;width:236px}}.card b{font:400 30px/1 "Jersey 20",sans-serif}.card i{display:flex;gap:4px}.card svg{width:30px;display:block;fill:#dcbf8b}.card .on svg{fill:#f0a81f}.card p{font-size:15px;line-height:1.4}
+.stage .low{min-height:66px;flex-wrap:wrap}.low p{flex:1 1 215px;font-size:15px;line-height:1.35}.low button{flex:none;font-size:18px;padding:4px 10px}
+.play{display:grid;gap:24px 32px;align-items:start}@media(min-width:960px){.play{grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr)}}
+.duo{display:grid;gap:32px;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr))}
+.points{display:grid;gap:16px}.points li{display:grid;grid-template-columns:36px 1fr;gap:2px 14px}.points img{width:30px;height:30px;grid-row:span 2;margin-top:2px}.points b{line-height:1.3}.points span{color:var(--soft);line-height:1.45}
+.points.wide{grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:20px 28px}
+/* charts */
+.chart{background:var(--card);padding:16px;display:grid;gap:12px;align-content:start}.chart figcaption{display:grid;gap:4px}.chart figcaption b{font:400 26px/1.1 "Jersey 20",sans-serif}
+.key{display:flex;flex-wrap:wrap;gap:2px 16px;font-size:14px;color:var(--soft)}.key span{display:flex;gap:7px;align-items:center}
+.dot{width:14px;height:14px;border-radius:50%;border:3px solid var(--dot);background:var(--card);flex:none}.dot.now{background:var(--dot)}
+#rows{display:grid;position:relative}#rows button{all:unset;box-sizing:border-box;display:grid;grid-template-columns:64px 1fr;align-items:center;min-height:44px;cursor:pointer;font-weight:600;position:relative;padding-inline:6px 14px}
+#rows button:hover{background:light-dark(#f3f8e8,#2b3d1f)}#rows button[aria-pressed=true]{background:light-dark(#fde9d3,#40301c)}#rows button:focus-visible{outline:3px solid light-dark(#0b57c4,#ffd84a);outline-offset:-3px}
+.track{position:relative;height:44px}.track i{position:absolute;top:0;bottom:0;width:1px;background:var(--line)}.track u{position:absolute;top:21px;height:2px;background:var(--dot)}
+.track .dot{position:absolute;top:15px;margin-left:-7px}.track em{position:absolute;top:11px;font:600 14px/22px "Nunito Sans",sans-serif;display:none}[aria-pressed=true] .track em{display:block}
+.track .a{transform:translateX(12px)}.track .b{transform:translateX(calc(-100% - 12px))}.track .b.c{transform:translateX(12px)}
+.axis{display:grid;grid-template-columns:64px 1fr;padding-inline:6px 14px;font-size:14px;color:var(--soft);height:20px}.axis div{position:relative}.axis span{position:absolute;transform:translateX(-50%)}
+.hour{display:grid;gap:6px}.hour>b{display:flex;justify-content:space-between;gap:10px}.split{display:flex;gap:2px;height:40px}.split i{display:grid;align-items:center;padding-left:7px;font:600 15px/1 "Nunito Sans",sans-serif;overflow:hidden}.split i:first-child{border-radius:4px 0 0 4px}.split i:last-child{border-radius:0 4px 4px 0}
+.tab td:not(:first-child),.tab th:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}.tab td{padding-block:6px}.sw{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:9px;vertical-align:-2px}
+#tip{position:fixed;z-index:9;pointer-events:none;background:var(--wood);color:var(--cream);padding:7px 11px;font-size:14px;line-height:1.35;max-width:260px}
+.bars{display:grid;gap:10px}.bars div{display:grid;grid-template-columns:minmax(130px,300px) 1fr;gap:4px 14px;align-items:center}.bars i{display:block;height:34px;padding-left:10px;font:400 22px/34px "Jersey 20",sans-serif;white-space:nowrap;background:light-dark(#b9d08f,#3d5429);color:var(--ink)}.bars .best i{background:var(--acc);color:var(--accink)}
+@media(max-width:600px){.bars div{grid-template-columns:1fr}}
+/* tables */
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:10px 14px 10px 0;border-bottom:2px solid var(--line);vertical-align:top}th{font-size:14px;color:var(--soft)}td:first-child{font-weight:700}
+.law td:last-child{font-weight:600}.ti{display:inline-flex;gap:10px;align-items:center}.ti img{width:30px;height:30px;flex:none}
+.bill{display:flex;flex-wrap:wrap;gap:4px 14px}.bill span{display:inline-flex;gap:6px;align-items:center;white-space:nowrap}.bill img{width:20px;height:20px}
+summary{cursor:pointer;font-weight:700;padding:10px 0;min-height:44px}
+@media(max-width:640px){.stack thead{display:none}.stack tr{display:grid;padding-block:12px;border-bottom:2px solid var(--line)}.stack td{display:grid;grid-template-columns:6.6em 1fr;gap:10px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);font-size:14px;font-weight:400;color:var(--soft);line-height:1.7}.stack td:first-child{display:block;font:400 24px/1.2 "Jersey 20",sans-serif;padding-bottom:4px}.stack td:first-child::before{content:none}}
+/* cards */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:10px}.cards>li{background:var(--card);border:2px solid var(--line);padding:14px;display:grid;gap:8px;align-content:start}
+.cards h3{font-size:24px}.cards h3 small,.when{font:600 14px/1.3 "Nunito Sans",sans-serif;color:var(--soft)}.cards p{font-size:15px;line-height:1.45}
+.flow{display:flex;gap:8px;align-items:center}.flow img{width:40px;height:40px}.flow s{text-decoration:none;font:400 30px/1 "Jersey 20",sans-serif;color:var(--soft)}
+.shots>li{padding:0 0 14px}.shots>li>:not(canvas){margin-inline:14px}.shots canvas{width:100%;height:auto;display:block}.cards.shots{grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr))}#weather{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}@media(min-width:900px){#weather{grid-template-columns:repeat(5,1fr)}}#fair canvas{width:100%;height:auto;display:block;border:4px solid var(--wood)}
+.new{background:var(--card);border:2px solid var(--line);padding:16px;display:grid;gap:14px;max-width:820px}.sum{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;font-size:15px}.sum b{font:400 34px/1 "Jersey 20",sans-serif}.sum s{color:var(--soft)}
+.big{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}.big span{display:grid;grid-template-columns:40px 1fr;column-gap:10px;align-items:center;font-size:15px;line-height:1.2}.big img{width:40px;height:40px;grid-row:span 2}.big b{font:400 26px/1 "Jersey 20",sans-serif}
+.trees{display:grid;gap:14px}.trees li{display:grid;grid-template-columns:76px 1fr;gap:14px;align-items:end}.trees canvas{height:104px;width:auto;justify-self:center}.trees p{color:var(--soft);line-height:1.45}
+.seasons{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:18px 24px}.seasons h3{font-size:24px;margin-bottom:8px}.seasons li{display:grid;gap:6px;align-content:start}.seasons span{display:flex;gap:10px;align-items:center}.seasons span img{width:30px;height:30px}
+.shaft{border:4px solid #17120e}.shaft li{padding:12px 14px;display:grid;grid-template-columns:92px 1fr;gap:4px 14px;align-items:center;color:#fff}.shaft li>b{font:400 24px/1 "Jersey 20",sans-serif}.shaft small{grid-column:2;font-size:14px;color:#f0e6dc}
+.hands{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr));gap:18px 20px}.hands li{display:grid;grid-template-columns:64px 1fr;gap:12px;align-items:center;line-height:1.35}.hands img{width:64px;height:64px;object-fit:contain}.hands b{display:block}.hands span{font-size:15px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,178px),1fr));gap:10px 18px}.tiles li{display:grid;grid-template-columns:30px 1fr;gap:12px;align-items:center;line-height:1.25}.tiles img{width:30px;height:30px}.tiles small{display:block;font-size:14px;color:var(--soft)}
+.folks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:18px 24px}.folks li{display:grid;grid-template-columns:66px 1fr;gap:14px;align-items:center;line-height:1.4}.folks canvas{width:66px;height:78px;background:#a4dcee;border:3px solid var(--wood)}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:0 18px}.steps li{border-top:8px solid var(--line);padding:12px 0 18px}.steps li:first-child{border-color:var(--acc)}.steps b{display:block;font:400 25px/1.15 "Jersey 20",sans-serif;margin-bottom:4px}
+.dots li{padding-left:22px;position:relative;max-width:68ch}.dots li::before{content:"";position:absolute;left:2px;top:.55em;width:8px;height:8px;background:var(--acc)}.dots{display:grid;gap:8px}
+/* questions */
+.ask{background:var(--acc);color:var(--accink)}#questions{grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:30px 36px;align-items:start}.ask .sub{max-width:820px}fieldset{border:0;margin:0;padding:0;display:grid;gap:8px}legend{padding:0;font:400 27px/1.1 "Jersey 20",sans-serif;margin-bottom:2px}
+.ask label.pickme{display:grid;grid-template-columns:24px 1fr;gap:12px;align-items:center;background:var(--cream);border:3px solid var(--wood);padding:9px 12px;min-height:44px;cursor:pointer;line-height:1.35;color:var(--wood)}.pickme:has(:checked){background:#fff;box-shadow:inset 6px 0 0 #b9540b}.pickme input{width:20px;height:20px;margin:0;accent-color:#b9540b}
+.ask :focus-visible{outline-color:#231003}textarea{width:100%;font:16px/1.45 "Nunito Sans",sans-serif;padding:10px 12px;border:3px solid var(--wood);background:var(--cream);color:var(--wood);min-height:84px;border-radius:0}
+@media(max-width:600px){.card{padding:10px 12px;gap:6px}.card b{font-size:27px}.card svg{width:26px}.card p{font-size:14px;line-height:1.36}.card button{display:none}.items span{font-size:14px;padding:3px 6px}.tiles,.seasons{grid-template-columns:1fr 1fr}#weather li:last-child:nth-child(odd){grid-column:1/-1}.tiles{gap:12px 14px}.tiles li{gap:10px}}
+</style></head><body>
+<header class="band top"><div class="in"><h1>Selber anpacken statt warten</h1><p>Zweites Konzept für Yami's Farm: Rund um die Farm öffnet sich ein ganzes Tal, und fast alles, worauf du heute wartest, kannst du auch selber machen.</p></div></header>
+<div class="map"><div class="pane"><div id="valley"></div><section class="place" id="place" aria-live="polite" hidden></section></div>
+<div class="level"><label for="lv">Farmstufe <b id="lvn">10</b></label><input type="range" id="lv" min="1" max="10" value="10"><p id="lvt"></p></div></div>
+<div class="spots" id="spots" role="group" aria-label="Orte im Tal"></div>
+<nav aria-label="Abschnitte"><a href="#why">Warum</a><a href="#law">Regel</a><a href="#build">Bauen</a><a href="#woods">Wald</a><a href="#mine">Mine</a><a href="#shop">Werkstatt</a><a href="#field">Feld und Tiere</a><a href="#kitchen">Küche</a><a href="#market">Markttag</a><a href="#projects">Dorf</a><a href="#extras">Wetter und Feste</a><a href="#keeps">Was bleibt</a><a href="#plan">Etappen</a><a href="#ask">Fragen</a></nav>
+
+<section class="band" id="why"><div class="in"><div class="head"><h2>Heute ist fast die Hälfte der Spielzeit Warten</h2><p>Ein Programm hat dein Spiel sechsmal bis Farmstufe 10 durchgespielt, zwei Stunden am Tag. In 48% der Zeit gab es nichts zu tun, und 87% aller Handgriffe waren säen oder ernten. Mit den neuen Arbeiten eingerechnet sinkt das Warten auf 19%.</p></div>
+<div class="duo"><figure class="chart"><figcaption><b>So viel der Zeit ist Warten</b><span class="key"><span><i class="dot"></i>heute</span><span><i class="dot now"></i>neu, alles selber gemacht</span></span></figcaption><div id="rows"></div><div class="axis" aria-hidden="true"><b></b><div id="axis"></div></div></figure>
+<figure class="chart"><figcaption><b id="hourname"></b><span class="key">Wähle im anderen Diagramm eine Farmstufe.</span></figcaption><div id="hours"></div></figure></div>
+<p class="note">Heute: gemessen. Neu: geschätzt, mit den Zeiten aus den Mustern unten. Was am Schluss noch als Warten übrig bleibt, ist Zeit für Dinge, die ich nicht mitgerechnet habe: angeln, dekorieren, einfach herumlaufen.</p></div></section>
+
+<section class="band tint" id="law"><div class="in"><div class="head"><h2>Was heute eine Uhr hat, bekommt eine Handarbeit</h2><p>Das ist die eine Regel hinter allem. Wer anpackt, spart Zeit oder bekommt mehr. Wer gerade keine Lust hat, wartet wie heute.</p></div>
+<table class="stack law"><thead><tr><th>Was<th>Wartet heute<th>Neu von Hand<th>Das bringt es</tr></thead><tbody id="lawrows"></tbody></table>
+<ul class="points wide" id="rules"></ul></div></section>
+
+<section class="band soil" id="build"><div class="in"><div class="head"><h2>Mit dem Hammer steht der Stall in einer Minute</h2><p>Du wählst einen Ausbau, bringst das Material mit und legst los. Kleine Ausbauten haben drei Schritte, grosse fünf, jeder dauert etwa 15 Sekunden. Bau hier den Hühnerstall:</p></div>
+<div class="play"><div id="s-site"></div><ul class="points"><li><img data-i="tool:hammer:copper" alt=""><b>Aufhören geht immer</b><span>Den Rest machen die Handwerker, in der Bauzeit von heute.</span></li><li><img data-i="Plank" alt=""><b>Sauber lohnt sich</b><span>Bis zu 20% vom Material bekommst du zurück.</span></li><li><img data-i="Cloth" alt=""><b>Am Schluss wählst du die Farbe</b><span>So sieht deine Farm nicht aus wie jede andere.</span></li><li><img data-i="tool:axe:old" alt=""><b>Neues Land rodest du selber</b><span>Baumstrünke, Steine und Gestrüpp geben schon auf Stufe 1 das erste Holz und den ersten Stein.</span></li><li><img data-i="lamp" alt=""><b>Die Eiche will Laternen</b><span>Ab Stufe 3 braucht sie neben Coins und Waren etwas Material. Die Laternen hängst du selber in die Äste, dann ist die neue Farmstufe sofort da.</span></li></ul></div>
+<div class="sub"><div class="head"><h3>Ein Drittel des Preises wird Material</h3><p>Zwei Drittel bleiben Coins, sonst würde die Küche unwichtig. Fehlendes verkauft ein Händler, dann kostet alles gleich viel wie heute. Selber verkaufen kannst du Material nicht.</p></div>
+<div class="row" id="billlv" role="group" aria-label="Farmstufe"></div><div class="new" id="bill" aria-live="polite"></div>
+<details><summary>Alle Stufen als Tabelle</summary><table class="stack"><thead><tr><th>Farmstufe<th>Heute<th>Neu<th>Dazu Material</tr></thead><tbody id="billrows"></tbody></table></details></div></div></section>
+
+<section class="band tint" id="woods"><div class="in"><div class="head"><h2>Im Wald reisst ein Baum den nächsten mit</h2><p>Du wählst die Seite, triffst das Grüne und lässt die Birke in ihre Nachbarn stürzen. Danach wischst du die Äste weg. Bis Stufe 6 kommen zwei weitere Baumarten dazu.</p></div>
+<div class="play"><div id="s-woods"></div><ul class="trees" id="trees"></ul></div>
+<div class="sub"><h3>Am Boden wächst, was gerade Saison hat</h3><ul class="seasons" id="forage"></ul><p class="note">Zwölf neue Zutaten, die es nur draussen gibt. Vor Farmstufe 4 gibt es noch keine Jahreszeiten, bis dahin findest du von allem etwas.</p></div></div></section>
+
+<section class="band rock" id="mine"><div class="in"><div class="head"><h2>In der Mine ist nur das Licht knapp</h2><p>40 Schläge reicht die Lampe, dann geht es mit allem wieder nach oben. Es gibt keine Gegner und keinen Absturz, und nichts geht verloren. Jeden Farmtag ist der Fels wieder voll.</p></div>
+<div class="play"><div id="s-mine"></div><ul class="shaft" id="shaft"></ul></div>
+<ul class="points wide"><li><img data-i="Fossil" alt=""><b>Fossilien und alte Kisten</b><span>Eine Sammlung fürs Farm Book, mit Gems als Belohnung.</span></li><li><img data-i="crayfish" alt=""><b>Ein See in der Höhle</b><span>Dort beissen Fische, die es sonst nirgends gibt.</span></li><li><img data-i="Rope" alt=""><b>Lifte zum Selberbauen</b><span>Alle 10 Meter einer, aus Brettern, Nägeln und Seil. Das nächste Mal startest du dort.</span></li></ul></div></section>
+
+<section class="band sand" id="shop"><div class="in"><div class="head"><h2>Aus dem Schuppen wird eine Werkstatt</h2><p>Fast jede Farmstufe bringt eine neue Werkbank. Sie arbeitet allein wie ein Küchengerät, oder du machst es von Hand und bist sofort fertig. Schmiede hier dein erstes Werkzeug:</p></div>
+<div class="play"><div id="s-forge"></div><div class="sub"><h3>Gutes Werkzeug macht alte Arbeit kürzer</h3><p>Werkzeug nutzt sich nicht ab. Mit drei Sternen ist das grüne Feld breiter und die Ausbeute 10% grösser. Nachschmieden darfst du, so oft du willst.</p><ul class="points" id="metals"></ul></div></div>
+<table class="stack" id="tools"></table>
+<div class="sub"><h3>Sechs Werkbänke, eine nach der andern</h3><ul class="cards" id="benches"></ul></div>
+<div class="sub"><div class="head"><h3>Wolle, Leder, Federn und Wachs werden zu 16 Waren</h3><p>Elf kannst du verkaufen, am besten am Markttag. Fünf sind Geschenke und Möbel, die es nirgends zu kaufen gibt.</p></div><ul class="tiles" id="goods"></ul></div></div></section>
+
+<section class="band" id="field"><div class="in"><div class="head"><h2>Zwischen Saat und Ernte gibt es jetzt etwas zu tun</h2><p>Beides ist freiwillig und dauert Sekunden. Gegossen wird höchstens einmal pro Wachstumsstufe, auf die Weide geht es einmal am Farmtag.</p></div>
+<div class="duo"><div class="sub"><h3>Giessen und jäten</h3><div id="s-water"></div><ul class="points" id="fieldmore"></ul></div>
+<div class="sub"><h3>Mit dem Hofhund auf die Weide</h3><div id="s-herd"></div><ul class="points" id="caremore"></ul></div></div></div></section>
+
+<section class="band rose" id="kitchen"><div class="in"><div class="head"><h2>Von Hand gekocht: halbe Zeit, ein Stern mehr</h2><p>Jedes Gerät hat seinen eigenen Handgriff von wenigen Sekunden, statt überall denselben Balken wie heute bei «Speed up». Ein Gericht wird auch ohne dich fertig, und anbrennen kann weiterhin nichts.</p></div>
+<ul class="hands" id="hands"></ul>
+<div class="duo"><div class="sub"><h3>15 neue Gerichte aus Wald und Meer</h3><ul class="tiles" id="dishes"></ul></div>
+<div class="sub"><h3>Proviant für unterwegs</h3><p>Ein Gericht passt in den Rucksack und hilft dir auf dem nächsten Ausflug. So haben auch günstige Gerichte im späten Spiel noch einen Zweck.</p><ul class="points" id="provisions"></ul></div></div></div></section>
+
+<section class="band lake" id="market"><div class="in"><div class="head"><h2>Am Markttag verkaufst du deine Ware selber</h2><p>Einmal pro Farmtag, also alle 24 Minuten, stehen etwa sechs Leute am Stand, im Muster hier vier. Du siehst ihnen an, was sie möchten und wie weit du mit dem Preis gehen kannst.</p></div>
+<div class="play"><div id="s-market"></div><ul class="points"><li><img data-i="coin" alt=""><b>Rund ein Viertel mehr als am Stand</b><span>Übertreibst du, zahlen sie den normalen Preis. Verärgert geht niemand.</span></li><li><img data-i="Bag" alt=""><b>Selbstgemachtes ist gefragt</b><span>Pullover, Kerzen und Stiefel verkaufst du hier am besten.</span></li><li><img data-i="sign" alt=""><b>Aufträge bleiben</b><span>Die Tafel mit den Aufträgen funktioniert wie heute.</span></li></ul></div>
+<div class="sub"><div class="head"><h3>Aus Stammgästen werden Freunde</h3><p>Es sind die acht, die heute schon Aufträge schreiben. Freundschaft hat drei Stufen: zuerst ein Rezept, dann ein Bauplan, am Schluss eine Hilfe für immer.</p></div><ul class="folks" id="folks"></ul></div></div></section>
+
+<section class="band" id="projects"><div class="in"><div class="head"><h2>Vier Projekte verändern das ganze Tal</h2><p>Sie kosten keine Coins, nur Material. Du bringst es nach und nach und baust zusammen mit dem Dorf. Danach sieht man das Bauwerk auf der Karte, und es hilft dir für immer.</p></div><ul class="cards shots" id="projectcards"></ul></div></section>
+
+<section class="band tint" id="extras"><div class="in"><div class="head"><h2>Jedes Wetter bringt etwas Gutes</h2><p>Es wechselt mit dem Farmtag. Das Farm Book sagt voraus, was morgen kommt.</p></div><ul class="cards shots" id="weather"></ul>
+<div class="duo"><div class="sub"><h3>Am letzten Tag der Jahreszeit ist Dorffest</h3><div id="fair"></div><p>Eine Jahreszeit dauert zwei echte Tage, und am zweiten ist der Festplatz rund um die Uhr offen. So verpasst du nichts, wenn du erst am Abend spielst. Zu gewinnen gibt es Gems und einen Pokal fürs Regal.</p><ul class="dots" id="contests"></ul></div>
+<div class="sub"><h3>Deko und Helfer für später</h3><ul class="points" id="more"></ul></div></div></div></section>
+
+<section class="band" id="keeps"><div class="in"><div class="head"><h2>Wer nur kurz hereinschaut, ist etwa gleich schnell wie heute</h2><p>So lange dauert es bis Farmstufe 10, bei zwei Stunden am Tag:</p></div>
+<div class="bars" id="pace"></div>
+<div class="duo"><div class="sub"><h3>Das bleibt gleich</h3><ul class="dots"><li>Grafik, Bedienung und die englische Oberfläche</li><li>Alle Pflanzen, Tiere, Fische, Gerichte und ihre Preise</li><li>Keine Energie, keine Strafen, keine Datenbank</li><li>Farmstufe 10 als Ziel, gesteigert an der alten Eiche</li><li>PC, Tablet und Handy: Jede neue Handarbeit geht mit Maus und Finger</li></ul></div>
+<div class="sub"><h3>Dein Spielstand läuft weiter</h3><ul class="dots"><li>Alles Gebaute bleibt stehen, angefangene Ausbauten auch.</li><li>Neue Orte sind sofort offen, soweit deine Farmstufe reicht.</li><li>Zum Start bekommst du eine Kiste Material, passend zu deiner Stufe.</li></ul></div></div></div></section>
+
+<section class="band tint" id="plan"><div class="in"><div class="head"><h2>Gebaut wird in sieben Etappen, jede ist einzeln spielbar</h2><p>Neun sind schon fertig, darum geht es mit Etappe 10 weiter. Das Material wächst mit: Zuerst kosten Ausbauten nur Bretter und Steine, der Rest kommt erst dazu, wenn es ihn auch zu holen gibt.</p></div><ul class="steps" id="stages"></ul></div></section>
+
+<section class="band ask" id="ask"><div class="in"><div class="head"><h2>Sechs Fragen, bevor ich loslege</h2><p>Mein Vorschlag ist jeweils schon gewählt. Passt alles, reicht im Chat ein «Etappe 10 starten».</p></div><div class="in" id="questions" role="group" aria-label="Fragen"></div>
+<div class="sub"><label for="own"><b>Fehlt dir etwas, oder ist dir etwas zu viel?</b></label><textarea id="own" rows="3"></textarea></div>
+<div class="row"><button id="copy">Antworten kopieren</button><span id="copied" role="status"></span></div><textarea id="plain" readonly hidden aria-label="Antworten als Text" rows="10"></textarea>
+<p>Das <a href="concept.html">erste Konzept</a> bleibt gültig, dieses hier baut darauf auf.</p></div></section>
+<div id="tip" role="tooltip" hidden></div>
+<script>/*main*/</script></body></html>

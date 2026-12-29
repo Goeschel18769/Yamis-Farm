@@ -25,6 +25,7 @@ In Netlify: Add new project, import this repository, choose the branch `main` an
 | `src/audio` | All sound, made by code. No audio files. `songs.ts` holds the music as text, `music.ts` plays it, `effects.ts` has one sound per action, `nature.ts` birds, wind and water, `sound.ts` the sliders. |
 | `src/ui` | Buttons, dialogs and messages (plain DOM). |
 | `docs/concept.html` | Game concept (German). |
+| `docs/concept-2.html` | Plan for the big expansion (German). Built from `docs/concept-2/` with `node docs/concept-2/build.mjs`. |
 
 Saves live in the browser's local storage. The menu can export and import them. Every browser has its own save, so a phone and a computer do not share one.
 
