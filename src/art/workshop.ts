@@ -1,7 +1,9 @@
 import { TOOLS, type ToolId } from '../core/harvest';
+import type { Season } from '../core/seasons';
 import { drawSmall, SMALL } from './animals';
 import { paintCursor } from './cursors';
 import { blob, canvas, random, rect, shade, type Ctx } from './pixel';
+import { dress } from './seasons';
 import { BARK, drawForest } from './woods';
 
 /** The workshop next to the toolshed: a saw horse, a saw that runs by itself, and the piles on both sides. */
@@ -137,7 +139,7 @@ export function drawMill(c: Ctx, x: number, y: number, logs: number, part: numbe
 }
 
 /** What stands around it. In the open there is only an awning, later the shed has walls and a board for the tools. */
-export function drawWorkshop(w: number, h: number, ground: number, front: number, level: number, tools: readonly ToolId[]): HTMLCanvasElement {
+export function drawWorkshop(w: number, h: number, ground: number, front: number, level: number, tools: readonly ToolId[], season?: Season): HTMLCanvasElement {
   const wide = front === ground, top = ground - 13, mid = Math.round(w / 2);
   if (!level) {
     const el = drawForest(w, h, [top]), c = el.getContext('2d')!, r = random(9);
@@ -154,7 +156,7 @@ export function drawWorkshop(w: number, h: number, ground: number, front: number
       rect(c, mid + i, y - 7 + sag, 1, 2, shade(stripe, 1.12));
       rect(c, mid + i, y + 6 + sag, 1, 3 - (Math.abs(((i + 600) % 12) - 5.5) > 4 ? 2 : 0), shade(stripe, 0.8));
     }
-    return el;
+    return dress(el, season);
   }
   const { el, ctx: c } = canvas(w, h), r = random(31), wood = ['#a87a50', '#9e7049', '#b28258'];
   for (let x = 0, n = 0; x < w; x += 13, n++) {
@@ -170,13 +172,12 @@ export function drawWorkshop(w: number, h: number, ground: number, front: number
   for (let i = 0; i < 260; i++) { const a = mid + (r() + r() - 1) * Math.min(w * 0.5, 160); rect(c, a, ground - 4 + r() * 34, 2, 1, ['#e6c48e', '#c9a468', '#f0d2a0'][i % 3]); }
   // a window with the trees outside
   const window = (x: number, y: number): void => {
+    const { el: out, ctx } = canvas(36, 28);
+    rect(ctx, 0, 0, 36, 28, '#a9dcec');
+    rect(ctx, 0, 0, 36, 8, '#c6ebf2');
+    for (let i = 0; i < 4; i++) blob(ctx, 4 + i * 10, 24, 7, 7, ['#8fce4e', '#5fa63a', '#3f822f', '#2a5c28'], i + 5);
     rect(c, x - 2, y - 2, 40, 32, '#5d3d26');
-    rect(c, x, y, 36, 28, '#a9dcec');
-    rect(c, x, y, 36, 8, '#c6ebf2');
-    for (let i = 0; i < 4; i++) blob(c, x + 4 + i * 10, y + 24, 7, 7, ['#8fce4e', '#5fa63a', '#4b9034', '#3f822f'], i + 5);
-    c.clearRect(x - 12, y + 28, 60, 8);
-    for (let n = Math.floor((x - 12) / 13); n * 13 < x + 48; n++) { const a = Math.max(x - 12, n * 13), b = Math.min(x + 48, n * 13 + 13); if (b > a) { rect(c, a, y + 28, b - a, 8, wood[(n * 7) % 3]); if (n * 13 + 12 >= a && n * 13 + 12 < b) rect(c, n * 13 + 12, y + 28, 1, 8, '#6b4a30'); } }
-    rect(c, x - 2, y + 28, 40, 2, '#5d3d26');
+    c.drawImage(dress(out, season), x, y);
     rect(c, x + 17, y, 2, 28, '#7a5236');
     rect(c, x, y + 13, 36, 2, '#7a5236');
     rect(c, x - 4, y + 30, 44, 3, '#b98049');

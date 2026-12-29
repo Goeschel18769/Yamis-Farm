@@ -1,7 +1,6 @@
 import { cursor } from '../art/cursors';
 import { itemIcon } from '../art/icons';
 import { rect } from '../art/pixel';
-import { dress } from '../art/seasons';
 import { BLADE, HORSE, LOG, drawHorse, drawLog, drawMill, drawPile, drawSaw, drawStack, drawWorkshop } from '../art/workshop';
 import type { Game } from '../core/game';
 import { TOOLS } from '../core/harvest';
@@ -47,6 +46,11 @@ export class Workshop implements Place {
   constructor(private view: View, private farm: Game, private ui: Ui) {
     this.bits = new Bits(view);
     this.seen = farm.state.saw.logs;
+  }
+
+  /** Before there is a shed, the saw stands in the open under its awning. */
+  get indoors(): boolean {
+    return this.farm.state.buildings.toolshed > 0;
   }
 
   /** Everything in one row, or the running saw behind the horse where there is no room. */
@@ -146,8 +150,7 @@ export class Workshop implements Place {
     const key = `${farm.season ?? ''}${buildings.toolshed}`;
     if (key !== this.backKey) {
       this.backKey = key;
-      this.back = drawWorkshop(w, h, mill.y, horse.y, buildings.toolshed, TOOLS.filter((t) => farm.hasTool(t.id)).map((t) => t.id));
-      if (!buildings.toolshed) this.back = dress(this.back, farm.season);
+      this.back = drawWorkshop(w, h, mill.y, horse.y, buildings.toolshed, TOOLS.filter((t) => farm.hasTool(t.id)).map((t) => t.id), farm.season);
     }
     c.drawImage(this.back, 0, 0);
     this.wait = Math.max(0, this.wait - dt);

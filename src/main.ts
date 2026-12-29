@@ -51,12 +51,14 @@ const phaser = new Phaser.Game({
   scene: [new FarmScene(game, ui, overlay), new FieldScene(game, ui, overlay), new PenScene(game, ui, overlay), fishing, new TankScene(game, ui), crafting],
 });
 follow(phaser);
+// Phaser switches with the next frame, so it cannot be asked which scene is on.
+let on = 'farm';
 ui.onView = (view) => {
-  const to = view === null ? 'farm' : typeof view === 'number' ? 'field' : view === 'tanks' ? 'tanks' : isCraftId(view) ? 'craft' : isWaterId(view) ? 'fish' : 'pen';
-  const from = ['farm', 'field', 'pen', 'fish', 'tanks', 'craft'].find((k) => phaser.scene.isActive(k));
-  if (from && from !== to) phaser.scene.getScene(from).scene.switch(to, { plot: view, id: view });
-  else if (to === 'fish' && isWaterId(view)) fishing.arrive(view);
-  else if (to === 'craft' && isCraftId(view)) crafting.arrive(view);
+  const from = on;
+  on = view === null ? 'farm' : typeof view === 'number' ? 'field' : view === 'tanks' ? 'tanks' : isCraftId(view) ? 'craft' : isWaterId(view) ? 'fish' : 'pen';
+  if (from !== on) phaser.scene.getScene(from).scene.switch(on, { plot: view, id: view });
+  else if (on === 'fish' && isWaterId(view)) fishing.arrive(view);
+  else if (on === 'craft' && isCraftId(view)) crafting.arrive(view);
 };
 
 // Started from the home screen, the browser is asked to keep the save for good.

@@ -22,6 +22,8 @@ export interface Place {
   readonly sizes: readonly (readonly [w: number, h: number])[];
   /** It has its own time of the day, so the light of the farm stays away. */
   readonly ownLight?: boolean;
+  /** Under a roof there is no snow, and there are no leaves in the air. */
+  readonly indoors?: boolean;
   /** The view has a new size. */
   fit(): void;
   draw(dt: number): void;

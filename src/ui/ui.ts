@@ -579,7 +579,7 @@ export class Ui {
     if (key === this.penKey) return;
     this.penKey = key;
     this.penBar.replaceChildren(...handJobs(id, step).map((job, i) => {
-      const done = i < work.next, b = h('span', { className: `slot info job-step${done ? ' done' : i === work.next ? ' now' : ''}` }, icon(done ? checkIcon() : jobIcon(job), 34), h('span', {}, JOBS[job]));
+      const done = i < work.next, b = h('span', { className: `slot info job-step${done ? ' done' : i === work.next ? ' now' : ''}` }, icon(done ? checkIcon() : jobIcon(job), 34), h('span', {}, job === 'lantern' ? `${i + 1}` : JOBS[job]));
       if (i === work.next) b.setAttribute('aria-current', 'step');
       return b;
     }), h('span', { className: 'slot info', title: 'What the builders still need for the rest' }, icon(this.time, 34), h('span', {}, 'Builders'), h('small', {}, this.barText(() => duration(Math.max(0, (game.buildOf(id)?.done ?? 0) - game.now()))))));
@@ -792,14 +792,17 @@ export class Ui {
       h('span', { className: 'cost' }, icon(this.gem, 24), num(gems))), 3500, 'goal');
   }
 
-  /** Shows a big card. When one is up already, the next waits for its turn. */
+  /** What to tell once the building site is left. */
   private later: (() => void) | undefined;
 
+  /** Shows a big card. When one is up already, the next waits for its turn. */
   private present(box: HTMLElement, ms: number, heard?: 'built' | 'season' | 'goal'): void {
     const next = (): void => {
       const card = this.news[0];
       if (!card) return;
       (this.dialog.open ? this.dialog : this.dialog.parentElement!).append(card);
+      // A lot of news on a small screen: everything a bit closer together.
+      void Promise.all([...card.querySelectorAll('img')].map((img) => img.decode().catch(() => {}))).then(() => card.classList.toggle('tight', card.offsetTop + card.offsetHeight > window.innerHeight - 8));
       if (card.dataset.heard) this.sound.play(card.dataset.heard as NonNullable<typeof heard>);
       setTimeout(() => { card.remove(); this.news.shift(); next(); }, Number(card.dataset.ms));
     };

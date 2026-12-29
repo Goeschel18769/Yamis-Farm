@@ -72,8 +72,10 @@ export class CraftScene extends Phaser.Scene {
 
   /** As big as it fits between the bars. The picture itself goes on below them. */
   private fit(): void {
-    const { view, place } = this, { w, h } = screenSize(), { top, bottom } = this.ui.space;
+    const { view, place } = this, { w, h } = screenSize(), { top: bar, bottom } = this.ui.space;
     if (!place) return;
+    // A phone held sideways has no height to give away, and nothing in the middle of the bar at the top.
+    const top = h < 480 && w > h * 1.6 ? 8 : bar;
     const zoom = view.zoom = Math.max(...place.sizes.map(([a, b]) => crisp(Math.min(w / a, (h - top - bottom) / b))));
     Object.assign(view, { w: Math.ceil(w / zoom), h: Math.ceil(h / zoom), top: Math.ceil(top / zoom), bottom: Math.ceil(bottom / zoom), calm: this.calm.matches });
     this.paper.setSize(view.w, view.h);
@@ -100,7 +102,7 @@ export class CraftScene extends Phaser.Scene {
     }
     place.marks?.(dt);
     this.paper.refresh();
-    this.drift.update(time, farm.season);
+    this.drift.update(time, place.indoors ? undefined : farm.season);
     this.game.canvas.style.cursor = ui.busy ? 'default' : place.cursor;
   }
 }
