@@ -211,8 +211,26 @@ function lot(c: Ctx, open: boolean): Paint {
   return { windows: [], box: { x: -20, y: -23, w: 44, h: 25 } };
 }
 
+/** Before there is a shed, people saw in the open. */
+function sawPlace(c: Ctx, open: boolean): Paint {
+  rect(c, MID - 18, BASE - 1, 40, 2, 'rgba(20,50,10,.28)');
+  for (const x of [MID - 19, MID + 17]) { rect(c, x, BASE - 26, 2, 26, '#8a5a35'); rect(c, x + 1, BASE - 26, 1, 26, '#6b4226'); }
+  // the log on its horse, with the saw in it
+  for (const x of [MID - 12, MID + 1]) { rect(c, x, BASE - 8, 1, 8, '#8a5a35'); rect(c, x + 3, BASE - 8, 1, 8, '#b98049'); rect(c, x, BASE - 4, 4, 1, '#c99560'); }
+  rect(c, MID - 14 + (open ? 3 : 0), BASE - 17, 16, 5, '#c4ccd2');
+  rect(c, MID - 14 + (open ? 3 : 0), BASE - 17, 16, 1, '#f2f6f4');
+  rect(c, MID + 2 + (open ? 3 : 0), BASE - 18, 4, 6, '#8a5a35');
+  rect(c, MID - 15, BASE - 13, 20, 5, '#e8e3d4');
+  rect(c, MID - 15, BASE - 13, 20, 2, '#fffdf4');
+  for (const x of [-10, -5, 1]) rect(c, MID + x, BASE - 12, 1, 3, '#3a3a36');
+  rect(c, MID - 15, BASE - 13, 2, 5, '#f2d8a8');
+  for (const [x, y] of [[8, 5], [13, 5], [10, 9]]) { rect(c, MID + x - 1, BASE - y, 5, 5, '#e8e3d4'); rect(c, MID + x, BASE - y, 3, 4, '#f2d8a8'); rect(c, MID + x + 1, BASE - y + 1, 1, 2, '#c89a60'); }
+  for (let i = 0; i < 42; i++) { const col = Math.floor(i / 6) % 2 ? '#f3e6c8' : '#5a93b0', sag = Math.round(Math.sin((i / 41) * Math.PI) * 2); rect(c, MID - 21 + i, BASE - 30 + sag, 1, 6, col); rect(c, MID - 21 + i, BASE - 30 + sag, 1, 1, shade(col, 1.12)); rect(c, MID - 21 + i, BASE - 24 + sag, 1, 1, shade(col, 0.8)); }
+  return { windows: [], box: { x: -21, y: -31, w: 42, h: 33 } };
+}
+
 function toolshed(c: Ctx, level: number, open: boolean): Paint {
-  if (level === 0) return lot(c, open);
+  if (level === 0) return sawPlace(c, open);
   const w = 30 + level * 5, h = 20 + level * 2, x = MID - (w >> 1), y = BASE - h;
   wall(c, x, y, w, h, level > 2 ? '#8f6a4a' : '#8a5a35', '#6b4226');
   roof(c, x - 2, y - 11 - level, w + 4, 13 + level, '#7d8a80', '#6d766f', '#4f5751');

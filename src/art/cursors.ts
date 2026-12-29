@@ -1,4 +1,4 @@
-import { canvas, rect } from './pixel';
+import { canvas, rect, type Ctx } from './pixel';
 
 // 12 by 12 pixels. The hot spot is given in the same grid.
 const SHAPES = {
@@ -27,13 +27,18 @@ export function cursorImage(id: CursorId): string {
   return /url\((.*?)\)/.exec(cursor(id))![1];
 }
 
+/** Paints the picture with its corner at (x, y). With `flat` it is only a silhouette. */
+export function paintCursor(c: Ctx, id: CursorId, x: number, y: number, size = 1, flat?: string): void {
+  SHAPES[id][0].split('|').forEach((row, j) => [...row].forEach((k, i) => k in COLORS && rect(c, x + i * size, y + j * size, size, size, flat ?? COLORS[k])));
+}
+
 /** A CSS cursor drawn from pixels, three screen pixels per art pixel. */
 export function cursor(id: CursorId): string {
   let css = cache.get(id);
   if (!css) {
-    const [shape, hx, hy] = SHAPES[id];
+    const [, hx, hy] = SHAPES[id];
     const { el, ctx } = canvas(36, 36);
-    shape.split('|').forEach((row, y) => [...row].forEach((k, x) => k in COLORS && rect(ctx, x * 3, y * 3, 3, 3, COLORS[k])));
+    paintCursor(ctx, id, 0, 0, 3);
     css = `url(${el.toDataURL()}) ${hx * 3} ${hy * 3}, pointer`;
     cache.set(id, css);
   }

@@ -4,7 +4,7 @@ import { SMALL, drawSmall } from '../art/animals';
 import { BOARD, GROUND, MEADOW, PEN_IDS, PLOT, SITES, TILE, WORLD, plotAt, plotPos, tilePos } from '../art/layout';
 import { PLANT_H, PLANT_W, STAGES, drawPlant } from '../art/plants';
 import { dress, snowed } from '../art/seasons';
-import { POND, basins, drawSoil, drawWild, drawWildTile, drawWorld, pondSize, viewAt } from '../art/world';
+import { POND, WOODS, basins, drawSignpost, drawSoil, drawWild, drawWildTile, drawWorld, pondSize, viewAt } from '../art/world';
 import { ORDERS_AT, PLOT_COUNT, START_PLOT, TILES_PER_PLOT, UPGRADES, type BuildingId } from '../core/balance';
 import { isPenId, pen, sizeOf, type PenId } from '../core/animals';
 import { STATIONS } from '../core/recipes';
@@ -54,6 +54,7 @@ export class FarmScene extends Phaser.Scene {
   private groundKey = '';
   private sites = {} as Record<BuildingId, Site>;
   private board!: Phaser.GameObjects.Image;
+  private signpost!: Phaser.GameObjects.Image;
   private boardBadge = h('div', { className: 'badge site' });
   private drift!: Drift;
   private season: Season | undefined;
@@ -95,6 +96,7 @@ export class FarmScene extends Phaser.Scene {
       this.sites[id] = { art: undefined!, open: undefined!, image: at(6), outline: at(5), scaffold: at(7), badge: h('div', { className: 'badge site' }) };
     }
     this.board = this.add.image(BOARD.x - 17, BOARD.y - 35, '__DEFAULT').setOrigin(0).setDepth(6).setVisible(false);
+    this.signpost = this.add.image(WOODS.x - 14, WOODS.y - 28, '__DEFAULT').setOrigin(0).setDepth(6).setVisible(false);
     this.drift = new Drift(this, 940, this.calm);
     for (const id of PEN_IDS) this.walkers[id] = [];
     for (let i = 0; i < 14; i++) this.bees.push(this.add.rectangle(0, 0, 1, 1, i % 3 ? 0xffd84a : 0x2b190f).setDepth(8).setVisible(false));
@@ -247,9 +249,14 @@ export class FarmScene extends Phaser.Scene {
 
   // ---- mouse
 
-  /** The toolshed shows up once the farm level allows it. */
+  /** Most places show up once the farm level allows to build there. The saw is there before the shed. */
   private isOpen(id: BuildingId): boolean {
-    return this.farm.state.buildings[id] > 0 || this.farm.level >= UPGRADES[id][0].farm;
+    return this.farm.state.buildings[id] > 0 || this.farm.level >= UPGRADES[id][0].farm || (id === 'toolshed' && this.farm.hasWoods);
+  }
+
+  /** The street into the woods, with its sign. */
+  private onWoods(x: number, y: number): boolean {
+    return this.farm.hasWoods && x < WOODS.x + 20 && y > WOODS.y - 38 && y < WOODS.y + 24;
   }
 
   private onBoard(x: number, y: number): boolean {
@@ -319,6 +326,7 @@ export class FarmScene extends Phaser.Scene {
     const site = this.siteAt(x, y);
     const plot = plotAt(x, y);
     if (this.onBoard(x, y)) this.ui.openOrders();
+    else if (this.onWoods(x, y)) this.ui.enterWoods();
     else if (site) this.ui.openBuilding(site);
     else if (plot !== undefined && this.farm.state.plots[plot]) this.ui.enterField(plot);
     else if (plot !== undefined && plot === this.farm.nextPlot) this.ui.buyLand();
@@ -490,13 +498,22 @@ export class FarmScene extends Phaser.Scene {
     this.place(this.boardBadge, BOARD.x - 1, BOARD.y - 35, 100);
   }
 
+  private signTexture(hot: boolean): string {
+    const key = `signpost-${hot}-${this.season === 3}`;
+    if (!this.textures.exists(key)) this.textures.addCanvas(key, this.season === 3 ? snowed(drawSignpost(hot), 26) : drawSignpost(hot));
+    return key;
+  }
+
   private drawHover(time: number): void {
     const { mouse, farm, ui } = this;
     const idle = !mouse || ui.busy || this.pinch !== undefined || this.pan?.moved;
     const at = mouse && this.toWorld(mouse.x, mouse.y);
     const board = !idle && at !== undefined && this.onBoard(at.x, at.y);
     this.drawBoard(board);
-    const site = idle || !at || board ? undefined : this.siteAt(at.x, at.y);
+    const woods = !idle && !board && at !== undefined && this.onWoods(at.x, at.y);
+    this.signpost.setVisible(farm.hasWoods).setY(WOODS.y - 28 - (woods && !this.calm.matches ? 2 : 0));
+    if (farm.hasWoods) this.signpost.setTexture(this.signTexture(woods));
+    const site = idle || !at || board || woods ? undefined : this.siteAt(at.x, at.y);
     for (const id of IDS) {
       const s = this.sites[id], open = this.isOpen(id), hot = id === site;
       const up = hot && !this.calm.matches ? 2 : 0;
@@ -519,6 +536,7 @@ export class FarmScene extends Phaser.Scene {
     const plot = plotAt(at.x, at.y);
     let cursor = 'pointer';
     if (board) ui.showNameTip(mouse.x, mouse.y, 'Orders');
+    else if (woods) ui.showNameTip(mouse.x, mouse.y, 'Woods');
     else if (site) ui.showBuildingTip(mouse.x, mouse.y, site);
     else if (plot !== undefined && (farm.state.plots[plot] || plot === farm.nextPlot)) {
       const pos = plotPos(plot);
@@ -544,6 +562,7 @@ export class FarmScene extends Phaser.Scene {
     else if (!stats.earned) ui.guide(farm.stored('silo') > 12 ? { kind: 'tap', ...roof('market') } : undefined);
     else if (!stats.cooked) ui.guide(farm.amount('wheat') > 1 ? { kind: 'tap', ...roof('farmhouse') } : undefined);
     else if (farm.level === 1 && farm.blocker('oak') === undefined) ui.guide({ kind: 'tap', ...roof('oak') });
+    else if (farm.hasWoods && !farm.state.counts.felled) ui.guide({ kind: 'tap', ...this.toScreen(WOODS.x, WOODS.y - 14) });
     else ui.guide();
   }
 

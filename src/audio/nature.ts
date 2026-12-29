@@ -5,7 +5,7 @@ import { VOICES } from './effects';
 import { hiss, noiseOf, tone, type Desk } from './synth';
 
 /** Where the player listens. */
-export type Spot = 'farm' | 'field' | 'glass' | 'kitchen' | 'tanks' | WaterId | PenId;
+export type Spot = 'farm' | 'field' | 'glass' | 'kitchen' | 'tanks' | 'woods' | WaterId | PenId;
 export interface Scene {
   spot: Spot;
   hour: number;
@@ -32,6 +32,10 @@ function cricket(d: Desk, t: number): void {
 }
 function owl(d: Desk, t: number): void {
   for (const [at, len] of [[0, 0.35], [0.7, 0.18], [0.95, 0.6]]) tone(d, t + at, { from: 370, to: 340, len, vol: 0.06, attack: 0.08, shake: [6, 0.01] });
+}
+function woodpecker(d: Desk, t: number): void {
+  const n = 9 + Math.floor(Math.random() * 7), f = between(620, 760), vol = between(0.03, 0.07);
+  for (let k = 0; k < n; k++) tone(d, t + k * 0.052, { from: f, to: f * 0.8, len: 0.03, vol: vol * (1 - (k / n) * 0.6), type: 'triangle', attack: 0.002 });
 }
 function frog(d: Desk, t: number): void {
   const f = between(180, 260), n = 2 + Math.floor(Math.random() * 3);
@@ -98,11 +102,13 @@ export class Nature {
   tick({ spot, hour, season, herd }: Scene): void {
     const { ctx } = this.desk, inside = spot === 'kitchen' || spot === 'glass';
     const day = hour > 5.5 && hour < 19.5, dawn = hour > 5 && hour < 9, night = hour < 5 || hour > 20.5, cold = season === 3;
-    this.wind.set([0.05, 0.035, 0.09, 0.13][season] * (inside ? 0.3 : 1), ctx);
+    this.wind.set([0.05, 0.035, 0.09, 0.13][season] * (inside ? 0.3 : spot === 'woods' ? 1.6 : 1), ctx);
     this.stream.set(spot === 'river' ? 0.11 : spot === 'pond' || spot === 'tanks' ? 0.018 : spot === 'sea' ? 0.03 : 0, ctx);
     const air = spot !== 'kitchen';
     this.now('bird', dawn ? 1.2 : 3, dawn ? 4 : cold ? 30 : 11, air && day && spot !== 'sea', bird);
     this.now('bird2', 4, 16, air && day && !cold && spot !== 'sea', bird);
+    this.now('bird3', 1.5, 7, spot === 'woods' && day && !cold, bird);
+    this.now('pecker', 9, 28, spot === 'woods' && day, woodpecker);
     this.now('cricket', 1.6, 4, air && night && !cold, cricket);
     this.now('cricket2', 2.4, 6, air && night && season === 1, cricket);
     this.now('owl', 25, 70, air && night && season >= 2, owl);

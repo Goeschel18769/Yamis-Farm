@@ -1,11 +1,12 @@
 import { TANKS_AT } from '../core/fish';
 import { ORDERS_FARM, PLOTS_AT, PLOT_ORDER, UPGRADES, type BuildingId } from '../core/balance';
 import type { PenId } from '../core/animals';
-import type { WildKind } from '../core/materials';
+import { WOODS_AT, type WildKind } from '../core/materials';
 import type { Season } from '../core/seasons';
 import { BLOSSOM, dress } from './seasons';
 import { GROUND, MEADOW, PEN_IDS, PLOT, SITES, TILE, WORLD, plotPos } from './layout';
-import { blob, canvas, random, rect, type Ctx } from './pixel';
+import { blob, canvas, random, rect, shade, type Ctx } from './pixel';
+import { BARK, LEAVES } from './woods';
 
 const LEAF = ['#8fce4e', '#5fa63a', '#3f822f', '#2a5c28'];
 const DEEP = ['#7fbf45', '#549838', '#376f2c', '#244f24'];
@@ -25,6 +26,34 @@ function tree(c: Ctx, x: number, y: number, size = 1, colors = LEAF, fruit?: str
     rect(c, x + i, y + j, 2, 2, fruit);
     rect(c, x + i, y + j, 1, 1, '#fff0c0');
   }
+}
+
+/** A slim white one, as they grow in the woods. */
+function birch(c: Ctx, x: number, y: number): void {
+  for (let j = -2; j <= 2; j++) rect(c, x - 6 + Math.abs(j), y + j, 16 - Math.abs(j) * 2, 1, SHADOW);
+  rect(c, x - 1, y - 19, 3, 20, BARK.light);
+  rect(c, x + 1, y - 19, 1, 20, BARK.dark);
+  for (const [a, b] of [[-1, 4], [0, 8], [-1, 13]]) rect(c, x + a, y - b, 2, 1, BARK.mark);
+  blob(c, x, y - 26, 8, 8, LEAVES, x * 5 + y);
+  blob(c, x - 1, y - 18, 9, 5, LEAVES, x * 3 + y);
+}
+
+/** Where the way into the woods begins, and the sign that shows it. */
+export const WOODS = { x: 40, y: GROUND + 3 };
+/** The sign, 26 by 30 pixels, with its post in the middle. */
+export function drawSignpost(hot: boolean): HTMLCanvasElement {
+  const { el, ctx: c } = canvas(28, 30), wood = hot ? '#e8bd84' : '#c99560';
+  rect(c, 11, 27, 11, 2, SHADOW);
+  rect(c, 13, 3, 3, 25, '#8a5a35');
+  rect(c, 15, 3, 1, 25, '#6b4226');
+  // an arrow to the left
+  for (let i = 0; i < 27; i++) { const k = i < 6 ? 5 - i : 0; rect(c, i, 5 + k, 1, 12 - k * 2, i === 26 ? shade(wood, 0.6) : wood); rect(c, i, 5 + k, 1, 1, shade(wood, 1.15)); rect(c, i, 16 - k, 1, 1, shade(wood, 0.6)); }
+  // with a birch on it
+  rect(c, 14, 10, 1, 6, BARK.light);
+  rect(c, 14, 12, 1, 1, BARK.mark);
+  rect(c, 12, 7, 5, 4, '#4c9137');
+  rect(c, 13, 6, 3, 3, '#7cc444');
+  return el;
 }
 
 export const POND = { x: 128, y: 236 };
@@ -89,13 +118,13 @@ export function drawWorld(level: number, sheds: Record<BuildingId, number>, seas
   }
 
   // paths
-  const shedOpen = level >= 3 || sheds.toolshed > 0;
-  const from = SITES.market.x - (level >= ORDERS_FARM ? 72 : 30), to = level >= 4 ? SITES.butcher.x + 30 : shedOpen ? SITES.toolshed.x + 30 : SITES.silo.x + 22;
+  const shedOpen = level >= WOODS_AT || sheds.toolshed > 0;
+  // The street leads on into the woods.
+  const west = SITES.market.x - (level >= ORDERS_FARM ? 72 : 30), from = level >= WOODS_AT ? 0 : west, to = level >= 4 ? SITES.butcher.x + 30 : shedOpen ? SITES.toolshed.x + 30 : SITES.silo.x + 22;
   const pens = PEN_IDS.filter((id) => level >= UPGRADES[id][0].farm);
   const paths: [number, number, number, number][] = [[from, GROUND + 6, to - from, 11], [SITES.farmhouse.x - 5, GROUND - 2, 11, 10], [SITES.barn.x - 5, GROUND - 2, 11, 10]];
   if (level >= 2) paths.push([POND.x + 6, GROUND + 6, 11, POND.y - GROUND - 8 - (pondSize(level)?.ry ?? 0)]);
   if (pens.length) paths.push([546, GROUND + 6, 10, Math.max(...pens.map((id) => SITES[id].y)) - GROUND + 12]);
-  if (level === 2) paths.push([SITES.silo.x, GROUND + 6, 90, 11]);
   for (const [x, y, w, h] of paths) rect(c, x - 1, y - 1, w + 2, h + 2, '#a9844f');
   for (const [x, y, w, h] of paths) {
     rect(c, x, y, w, h, '#d9b877');
@@ -149,7 +178,7 @@ export function drawWorld(level: number, sheds: Record<BuildingId, number>, seas
     rect(c, x - 2, GROUND - 19, 5, 6, '#3a2314');
     rect(c, x - 1, GROUND - 18, 3, 4, '#ffd873');
   }
-  if (level >= 10) for (let x = from; x < to - 15; x += 20) bed(x, GROUND + 20, 4);
+  if (level >= 10) for (let x = west; x < to - 15; x += 20) bed(x, GROUND + 20, 4);
 
   // shadows of the buildings
   const widths: Record<BuildingId, number> = { oak: 0, jetty: 0, greenhouse: sheds.greenhouse ? 42 + sheds.greenhouse * 13 : 0, barn: 34 + Math.round(sheds.barn * 2.4), market: 38 + sheds.market * 5, farmhouse: sheds.farmhouse < 3 ? 40 : sheds.farmhouse < 5 ? 52 : sheds.farmhouse < 8 ? 64 : 86, silo: sheds.silo < 5 ? 26 : sheds.silo < 8 ? 42 : 58, toolshed: shedOpen ? 34 + sheds.toolshed * 4 : 0, butcher: level >= 4 ? 40 + sheds.butcher * 5 : 0, ...Object.fromEntries(PEN_IDS.map((id) => [id, sheds[id] && id !== 'hives' ? 30 + sheds[id] * 2 : 0])) as Record<PenId, number> };
@@ -164,7 +193,8 @@ export function drawWorld(level: number, sheds: Record<BuildingId, number>, seas
     tree(t.ctx, 17, 38, size, colors);
     return t.el;
   });
-  const keep: [number, number, number, number][] = [[from - 6, GROUND - 52, to - from + 12, 76]];
+  const keep: [number, number, number, number][] = [[west - 6, GROUND - 52, to - west + 12, 76]];
+  if (level >= WOODS_AT) keep.push([0, GROUND + 6, west, 12]);
   for (const p of PLOT_ORDER.slice(0, PLOTS_AT[level])) {
     const { x, y } = plotPos(p);
     keep.push([x - 8, y - 6, PLOT.w + 16, PLOT.h + 14]);
@@ -183,6 +213,7 @@ export function drawWorld(level: number, sheds: Record<BuildingId, number>, seas
     // In spring a few trees are in bloom.
     if (!cleared(i, j)) c.drawImage(kinds[season === 0 && (i * 7 + j * 3) % 8 === 0 ? 4 : kind], i - 17, j - 38);
   }
+  if (level >= WOODS_AT) for (const [x, y] of [[9, GROUND + 1], [25, GROUND - 3], [55, GROUND - 1], [14, GROUND + 53], [33, GROUND + 57], [50, GROUND + 52]]) birch(c, x, y);
   // orchard
   if (level >= 7) for (let k = 0; k < (level >= 8 ? 6 : 3); k++) tree(c, 222 + k * 38, 394, 0.95, season === 0 ? BLOSSOM : FRUIT_LEAF, season === 0 || season === 3 ? undefined : ['#e23b2a', '#f4d92f', '#c81f3a', '#f0801f', '#e23b2a', '#f4d92f'][k]);
   return dress(el, season);

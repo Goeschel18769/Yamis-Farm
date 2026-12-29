@@ -4,6 +4,7 @@ import './style.css';
 import * as Phaser from 'phaser';
 import { Game } from './core/game';
 import { AutoSave, load } from './core/save';
+import { CraftScene } from './scene/CraftScene';
 import { FarmScene } from './scene/FarmScene';
 import { isWaterId } from './core/fish';
 import { FieldScene } from './scene/FieldScene';
@@ -12,7 +13,7 @@ import { PenScene } from './scene/PenScene';
 import { follow, measure } from './scene/screen';
 import { TankScene } from './scene/TankScene';
 import { duration } from './ui/dom';
-import { Ui } from './ui/ui';
+import { Ui, isCraftId } from './ui/ui';
 
 const overlay = document.getElementById('ui')!;
 const loaded = load(Date.now());
@@ -37,7 +38,7 @@ const autosave = new AutoSave(
 ui.saves = autosave;
 game.settle();
 
-const fishing = new FishScene(game, ui);
+const fishing = new FishScene(game, ui), crafting = new CraftScene(game, ui);
 const phaser = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
@@ -47,14 +48,15 @@ const phaser = new Phaser.Game({
   audio: { noAudio: true },
   disableContextMenu: true,
   banner: false,
-  scene: [new FarmScene(game, ui, overlay), new FieldScene(game, ui, overlay), new PenScene(game, ui, overlay), fishing, new TankScene(game, ui)],
+  scene: [new FarmScene(game, ui, overlay), new FieldScene(game, ui, overlay), new PenScene(game, ui, overlay), fishing, new TankScene(game, ui), crafting],
 });
 follow(phaser);
 ui.onView = (view) => {
-  const to = view === null ? 'farm' : typeof view === 'number' ? 'field' : view === 'tanks' ? 'tanks' : isWaterId(view) ? 'fish' : 'pen';
-  const from = ['farm', 'field', 'pen', 'fish', 'tanks'].find((k) => phaser.scene.isActive(k));
+  const to = view === null ? 'farm' : typeof view === 'number' ? 'field' : view === 'tanks' ? 'tanks' : isCraftId(view) ? 'craft' : isWaterId(view) ? 'fish' : 'pen';
+  const from = ['farm', 'field', 'pen', 'fish', 'tanks', 'craft'].find((k) => phaser.scene.isActive(k));
   if (from && from !== to) phaser.scene.getScene(from).scene.switch(to, { plot: view, id: view });
   else if (to === 'fish' && isWaterId(view)) fishing.arrive(view);
+  else if (to === 'craft' && isCraftId(view)) crafting.arrive(view);
 };
 
 // Started from the home screen, the browser is asked to keep the save for good.

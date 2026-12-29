@@ -20,10 +20,11 @@ import { buildingImage } from '../art/buildings';
 import { cursorImage } from '../art/cursors';
 import { FISH_PIC, fishImage } from '../art/fish';
 import { trapImage } from '../art/water';
-import { bookIcon, checkIcon, clockIcon, coinIcon, cropIcon, dropIcon, gemIcon, hammerIcon, hatIcon, itemIcon, landIcon, menuIcon, noteIcon, placeIcon, presentIcon, seasonIcon, shovelIcon, speakerIcon, starIcon } from '../art/icons';
+import { bookIcon, checkIcon, clockIcon, coinIcon, cropIcon, dropIcon, gemIcon, hammerIcon, hatIcon, itemIcon, landIcon, lanternIcon, menuIcon, noteIcon, placeIcon, presentIcon, seasonIcon, shovelIcon, speakerIcon, starIcon, toolPicture, type ToolPicture } from '../art/icons';
 import { dishIcon, stationImage } from '../art/kitchen';
 import { personImage } from '../art/people';
 import { roomImage, type RoomId } from '../art/rooms';
+import { woodsImage } from '../art/woods';
 import { TOUCH, hinted, duration, h, icon, num } from './dom';
 import { Kitchen, starRow } from './kitchen';
 
@@ -34,8 +35,13 @@ const units = (n: number, id: string): string => `${n} ${nameOf(id)}${n > 1 && (
 
 /** The drill sows a whole plot with one click. */
 export type Tool = { type: 'seed'; id: string } | { type: 'shovel' } | { type: 'meal' };
-/** Where the player stands: over the farm, in one plot of the field, in a pen, at the water or at the fish ponds. */
-export type View = number | PenId | WaterId | 'tanks' | null;
+/** A building site where somebody lends a hand. */
+export type SiteId = `site-${BuildingId}`;
+/** Places for work that is done by hand. */
+export type CraftId = 'woods' | 'workshop' | SiteId;
+export const isCraftId = (v: unknown): v is CraftId => typeof v === 'string' && (v === 'woods' || v === 'workshop' || v.startsWith('site-'));
+/** Where the player stands: over the farm, in one plot of the field, in a pen, at the water, at the fish ponds, or somewhere to work by hand. */
+export type View = number | PenId | WaterId | CraftId | 'tanks' | null;
 export type Child = Node | string | false | null | undefined;
 type Point = { x: number; y: number };
 export type Guide = Point & { kind: 'tap' | 'hold' | 'pull' | 'sow'; via?: Point; to?: Point };
@@ -169,6 +175,7 @@ export class Ui {
       game.settle();
       this.live.forEach((fn) => fn());
       this.updateSeason();
+      if (isCraftId(this.view)) this.updatePenBar();
     }, 500);
     this.update();
   }
@@ -177,7 +184,7 @@ export class Ui {
   private scene(): Scene {
     const { game, view } = this, inside = this.inside;
     return {
-      spot: this.room === 'farmhouse' ? 'kitchen' : view === null ? 'farm' : typeof view === 'number' ? (inside ? 'glass' : 'field') : view,
+      spot: this.room === 'farmhouse' ? 'kitchen' : view === null ? 'farm' : typeof view === 'number' ? (inside ? 'glass' : 'field') : view === 'woods' ? view : isCraftId(view) ? 'farm' : view,
       hour: hourAt(game.now()),
       season: game.season ?? 0,
       herd: isPenId(view) ? game.state.pens[view].animals.length : 0,
@@ -202,6 +209,14 @@ export class Ui {
   enterWater(id: WaterId | 'tanks'): void {
     if (id !== 'tanks') this.water = id;
     this.go(id);
+  }
+
+  enterWoods(): void {
+    if (this.game.hasWoods) this.go('woods');
+  }
+
+  enterWorkshop(): void {
+    if (this.game.hasWoods) this.go('workshop');
   }
 
   /** Whether there is bait on the hook. */
@@ -378,7 +393,7 @@ export class Ui {
 
   /** A field needs the silo, animals and fish the barn. On the farm both buildings are in sight. */
   private get storeOf(): 'silo' | 'barn' | undefined {
-    return this.view === null ? undefined : typeof this.view === 'number' ? 'silo' : 'barn';
+    return this.view === null || isCraftId(this.view) ? undefined : typeof this.view === 'number' ? 'silo' : 'barn';
   }
 
   private updateStore(): void {
@@ -484,6 +499,7 @@ export class Ui {
   /** Feed on the left, then a new animal and the stable. */
   private updatePenBar(): void {
     const { game, view: id } = this;
+    if (isCraftId(id)) return this.updateCraftBar(id);
     if (id === 'tanks' || isWaterId(id)) return this.updateFishBar(id);
     if (typeof id !== 'string') return;
     const p = pen(id), { feed } = p;
@@ -518,6 +534,22 @@ export class Ui {
     b.dataset.hint = hint;
     b.onclick = (e) => { if (!e.detail) this.onDrag(-1, -1, what, true); };
     return b;
+  }
+
+  /** What the yard holds, and the way from the woods to the saw and back. */
+  private updateCraftBar(view: CraftId): void {
+    const { game } = this, { yard, saw, buildings } = game.state, shop = view === 'workshop', ids = shop ? (['log', 'plank'] as const) : (['log', 'plank', 'stone'] as const);
+    const time = saw.logs ? duration(Math.ceil(game.sawLeft / 1000) * 1000) : '', ready = game.blocker('toolshed') === undefined;
+    const key = [view, ...ids.map((id) => yard[id]), shop && time, buildings.toolshed, ready].join();
+    if (key === this.penKey) return;
+    this.penKey = key;
+    this.penBar.replaceChildren(
+      ...ids.map((id) => h('span', { className: 'slot info' }, icon(itemIcon(id), 34), h('span', {}, itemName(id)), h('small', {}, num(yard[id])))),
+      ...(shop ? [
+        this.slot('load', toolPicture('saw'), 'Saw all', time || '1 min each', () => { const r = game.loadSaw(yard.log); if (!r.ok) this.toast(r.reason); }),
+        this.slot('shed', buildingImage('toolshed', Math.max(1, buildings.toolshed)), 'Toolshed', ready ? 'Upgrade' : buildings.toolshed ? `Level ${buildings.toolshed}` : '', () => this.openToolshed()),
+        this.slot('woods', woodsImage(), 'Woods', '', () => this.enterWoods()),
+      ] : [this.slot('saw', toolPicture('saw'), 'Workshop', '', () => this.enterWorkshop())]));
   }
 
   /** At the water: bait and traps. At the fish ponds: corn, and fish that could move in. */
@@ -668,7 +700,9 @@ export class Ui {
 
   private goalImage(k: Goal): string {
     const [kind, id, level] = k.icon.split(':');
-    if (kind === 'building') return buildingImage(id as BuildingId, Number(level ?? 3));
+    if (kind === 'building') return id === 'woods' ? woodsImage() : buildingImage(id as BuildingId, Number(level ?? 3));
+    if (kind === 'tool') return toolPicture(id as ToolPicture);
+    if (kind === 'lantern') return lanternIcon();
     if (kind === 'animal') return animalImage(id as PenId);
     if (kind === 'fish') return fishImage(id);
     const signs: Record<string, () => string> = { land: landIcon, hat: hatIcon, book: bookIcon, star: starIcon, clock: () => this.time, trap: trapImage, coin: () => this.coin, note: noteIcon, present: presentIcon, season: () => seasonIcon(2) };
@@ -774,6 +808,12 @@ export class Ui {
   showTrapTip(x: number, y: number, t: Trap): void {
     const { game } = this, left = Math.max(0, t.done - game.now()), text = left ? duration(left) : 'Full';
     this.openTip(x, y, `trap${text}`, () => [h('b', {}, 'Fish Trap'), h('div', { className: 'grows' }, left > 0 && this.meter(1 - left / TRAP_MS), h('b', {}, text))]);
+  }
+
+  /** Something on its way back, or almost done. */
+  showTimeTip(x: number, y: number, img: string, part: number, left: number): void {
+    const text = duration(left);
+    this.openTip(x, y, `time${text}`, () => [h('div', { className: 'grows' }, icon(img, 20), this.meter(part), h('b', {}, text))]);
   }
 
   showTankTip(x: number, y: number, i: number): void {
@@ -901,7 +941,7 @@ export class Ui {
     if (isPenId(id)) return this.game.state.buildings[id] ? this.enterPen(id) : this.openPen(id);
     ({
       oak: () => this.openOak(), farmhouse: () => this.openFarmhouse(), silo: () => this.openChest('silo'), barn: () => this.openChest('barn'),
-      market: () => this.openMarket(), toolshed: () => this.openToolshed(), butcher: () => this.openButcher(),
+      market: () => this.openMarket(), toolshed: () => this.enterWorkshop(), butcher: () => this.openButcher(),
       greenhouse: () => { if (this.game.state.buildings.greenhouse) this.enterField(PLOT_COUNT); else if (this.game.level >= UPGRADES.greenhouse[0].farm) this.openGreenhouse(); },
       jetty: () => { if (!this.game.state.buildings.jetty) this.openJetty(); else if (!isWaterId(this.view) && this.view !== 'tanks') this.enterWater(this.game.waters.some((w) => w.id === this.water) ? this.water : 'pond'); },
     })[id]();

@@ -10,6 +10,7 @@ const swap = (from: readonly string[], to: readonly string[]): Swap => Object.fr
 
 const LEAF = ['#8fce4e', '#5fa63a', '#3f822f', '#2a5c28'], DEEP = ['#7fbf45', '#549838', '#376f2c', '#244f24'];
 const FRUIT = ['#a5d85c', '#74b544', '#4c9137', '#2f6a2b'], PINE = ['#5f9a5a', '#3f7a48', '#2c5f3a', '#1c452c'];
+const BIRCH = ['#c2e870', '#92cc4e', '#64a438', '#3c7428'];
 const FLOWERS = ['#f5a3c0', '#ffe066', '#f0a020', '#a987e0'];
 export const BLOSSOM = ['#ffe6ef', '#f8bcd3', '#e08fb2', '#a8607f'];
 /** Ice only at the edge of a pond, so there is still open water to fish in. */
@@ -17,8 +18,8 @@ const POND = ['#a9e2ea', '#5db6d3'];
 
 const SWAPS: Record<Season, Swap> = {
   0: {}, 1: {},
-  2: { ...swap(LEAF, ['#f3a640', '#dc7a2c', '#b35226', '#7a3420']), ...swap(DEEP, ['#edc850', '#d3a036', '#aa7a2a', '#704c20']), ...swap(PINE, PINE), ...swap([FRUIT[0], FRUIT[2], FRUIT[3]], ['#e9b850', '#b3662a', '#7a4420']), ...swap(FLOWERS, ['#dc7a2c', '#e8b83c', '#b35226', '#a8482c']) },
-  3: { ...swap(LEAF, ['#ffffff', '#dde9f1', '#93acb2', '#566f74']), ...swap(DEEP, ['#f4f9fc', '#6a9a78', '#417052', '#2b4c3c']), ...swap(PINE, ['#f4f9fc', '#c9dbe2', '#3f6b52', '#28493a']), ...swap([FRUIT[0], FRUIT[2], FRUIT[3]], ['#ffffff', '#93acb2', '#566f74']), ...swap(FLOWERS, ['#ffffff', '#f4f9fc', '#ffffff', '#f4f9fc']), ...swap(POND, ['#ffffff', '#9fd3e4']) },
+  2: { ...swap(BIRCH, ['#ffe27a', '#f2c23e', '#cf9428', '#8f5f1e']), ...swap(LEAF, ['#f3a640', '#dc7a2c', '#b35226', '#7a3420']), ...swap(DEEP, ['#edc850', '#d3a036', '#aa7a2a', '#704c20']), ...swap(PINE, PINE), ...swap([FRUIT[0], FRUIT[2], FRUIT[3]], ['#e9b850', '#b3662a', '#7a4420']), ...swap(FLOWERS, ['#dc7a2c', '#e8b83c', '#b35226', '#a8482c']) },
+  3: { ...swap(BIRCH, ['#ffffff', '#e2edf4', '#a3bac3', '#66828a']), ...swap(LEAF, ['#ffffff', '#dde9f1', '#93acb2', '#566f74']), ...swap(DEEP, ['#f4f9fc', '#6a9a78', '#417052', '#2b4c3c']), ...swap(PINE, ['#f4f9fc', '#c9dbe2', '#3f6b52', '#28493a']), ...swap([FRUIT[0], FRUIT[2], FRUIT[3]], ['#ffffff', '#93acb2', '#566f74']), ...swap(FLOWERS, ['#ffffff', '#f4f9fc', '#ffffff', '#f4f9fc']), ...swap(POND, ['#ffffff', '#9fd3e4']) },
 };
 
 const hex = (n: number): string => n.toString(16).padStart(2, '0');
