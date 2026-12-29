@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { LEFTOVER, MAX_LEVEL, PLOT_COUNT, START_PLOT, TILES_PER_PLOT, UPGRADES, YIELD, PAINTS, crateFor, handJobs, handSteps, type BuildingId } from '../src/core/balance';
+import { LEFTOVER, MAX_LEVEL, PLOTS_AT, PLOT_COUNT, START_PLOT, TILES_PER_PLOT, UPGRADES, YIELD, PAINTS, crateFor, handJobs, handSteps, type BuildingId } from '../src/core/balance';
 import { COATS, coatSwap } from '../src/art/coats';
 import { crop } from '../src/core/crops';
 import { CHEATS } from '../src/core/dev';
 import { Game, type Built } from '../src/core/game';
+import { goal } from '../src/core/goals';
 import { ACTIONS } from '../src/core/harvest';
 import { BOULDERS, CHAIN_LOGS, LOGS, MATERIALS, REGROW_MS, ROW, SAPLING_MS, SAW_MS, STONES, TREES, WATER, WEED_MS, WILD, WOODS_AT, billPrice, overgrown } from '../src/core/materials';
 import { fromText, toText } from '../src/core/save';
@@ -76,6 +77,7 @@ describe('building by hand', () => {
     expect(game.craft('silo', 1).ok).toBe(false);
     expect(game.craft('coop', 1)).toEqual({ ok: true });
     expect(game.buildOf('coop')!.done - clock).toBe(3 * MIN * 0.75);
+    expect(game.builtPart('coop')).toBeCloseTo(0.25);
     // It goes on after a break, and half the work can be left to the builders.
     game.replace(fromText(toText(game.state), clock));
     expect(game.handWork('coop')).toEqual({ steps: 4, next: 1 });
@@ -89,6 +91,7 @@ describe('building by hand', () => {
     expect(game.state.yard.plank).toBe(left + Math.floor(used[0].n * LEFTOVER));
     expect(game.state.builds).toEqual([]);
     expect(game.state.counts.handmade).toBe(1);
+    expect(game.builtPart('coop')).toBe(0);
   });
 
   it('can be left to the builders at any time', () => {
@@ -415,6 +418,24 @@ describe('saves with material', () => {
     old.buildings.oak = 3;
     const s = fromText(JSON.stringify({ ...old, version: 9, builds: [{ id: 'barn', start: clock - MIN, done: clock }] }), clock);
     expect(s.builds).toEqual([{ id: 'barn', start: clock - MIN, done: clock }]);
+  });
+
+  it('leave every goal about handiwork within reach, however much stands there already', () => {
+    const all = Object.keys(UPGRADES) as BuildingId[], { yard: _y, ...old } = game.state;
+    for (let level = 1; level <= MAX_LEVEL; level++) {
+      const plots = PLOTS_AT[level], built = (id: BuildingId): number => Math.min(level, UPGRADES[id].at(-1)!.level);
+      const { counts } = fromText(JSON.stringify({ ...old, version: 9, buildings: Object.fromEntries(all.map((id) => [id, built(id)])), plots: old.plots.map((_, i) => i < plots) }), clock);
+      const left = all.flatMap((id) => UPGRADES[id].filter((s) => s.level > built(id))), can = {
+        handmade: left.length, lanterns: UPGRADES.oak.filter((s) => s.level > level).reduce((n, s) => n + handSteps(s), 0), cleared: (PLOT_COUNT - plots) * TILES_PER_PLOT,
+      };
+      for (const [id, k] of [['master-builder', 'handmade'], ['light-it-up', 'lanterns'], ['new-ground', 'cleared']] as const) {
+        expect(counts[k] + can[k], `${id} at ${level}`).toBeGreaterThanOrEqual(goal(id).target);
+        // Nothing is given away as long as there is enough left to do.
+        expect(counts[k], `${id} at ${level}`).toBe(Math.max(0, goal(id).target - can[k]));
+      }
+    }
+    // A farm that knows the woods has to do it all.
+    expect(fromText(toText(game.state), clock).counts).toMatchObject({ handmade: 0, lanterns: 0, cleared: 0 });
   });
 
   it('are repaired when somebody changed them', () => {

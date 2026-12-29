@@ -161,7 +161,8 @@ export class Ui {
       this.sound.play('shut');
       root.append(this.toasts, ...this.dialog.querySelectorAll('.built'));
       // Nobody leaves the crate behind.
-      if (this.dialog.classList.contains('narrow') && game.state.crate.length) game.openCrate();
+      const left = this.dialog.classList.contains('narrow') && game.openCrate();
+      if (left && left.ok) this.toast(left.bill.map((m) => `+${num(m.n)} ${itemName(m.id)}`).join(', '), 'good');
     });
     this.dialog.addEventListener('click', (e) => { if (e.target === this.dialog) this.dialog.close(); });
     for (const bar of [this.seeds, this.penBar]) bar.addEventListener('wheel', (e) => { bar.scrollLeft += e.deltaY || e.deltaX; e.preventDefault(); }, { passive: false });
@@ -186,7 +187,7 @@ export class Ui {
       this.updateSeason();
       if (isCraftId(this.view)) this.updatePenBar();
       this.ticking?.();
-      if (game.state.crate.length && this.view === null && !this.dialog.open) this.showCrate();
+      if (game.state.crate.length && this.view === null && !this.dialog.open && !this.news.length) this.showCrate();
     }, 500);
     this.update();
   }
@@ -224,10 +225,12 @@ export class Ui {
 
   enterWoods(): void {
     if (this.game.hasWoods) this.go('woods');
+    else this.toast(`Needs farm level ${WOODS_AT}`);
   }
 
   enterWorkshop(): void {
     if (this.game.hasWoods) this.go('workshop');
+    else this.toast(`Needs farm level ${WOODS_AT}`);
   }
 
   /** To lend a hand where something is being built. */
@@ -670,8 +673,9 @@ export class Ui {
     else if (key === 'f') this.openBuilding('farmhouse');
     else if (key === 'j') this.openBuilding('jetty');
     else if (key === 'g') this.openBuilding('greenhouse');
-    else if (key === 'w') this.enterWoods();
-    else if (key === 's') this.enterWorkshop();
+    // W, A, S and D push the farm around.
+    else if (key === 'l') this.enterWoods();
+    else if (key === 'p') this.enterWorkshop();
     else if (key === 'r') this.openOrders();
     else if (key === 'h') this.openBook();
     else if (key === 't') this.openBook('goals');
@@ -730,7 +734,6 @@ export class Ui {
     }
   }
 
-  /** Presents what an upgrade brought. */
   /** Farms from before there was any material find a crate of it, next to what is new. */
   private showCrate(): void {
     const { game } = this, bill = game.state.crate;
@@ -751,6 +754,7 @@ export class Ui {
     this.dialog.classList.add('narrow');
   }
 
+  /** Presents what an upgrade brought. */
   private showBuilt({ id, level, back }: Built): void {
     const box = h('div', { className: 'built', role: 'status' }, icon(this.house(id, level), 0), h('h2', {}, `${BUILDING_NAMES[id]} ${level}`), h('div', { className: 'gains' }, ...this.gains(id, level)),
       back.length > 0 && h('div', { className: 'row left-over' }, 'Left over', ...back.map((m) => h('span', { className: 'cost' }, icon(itemIcon(m.id), 26), `+${num(m.n)}`))));
@@ -909,7 +913,7 @@ export class Ui {
     const left = build && duration(Math.max(0, build.done - this.game.now()));
     this.openTip(x, y, `${id}${this.game.state.buildings[id]}${left ?? ''}`, () => [
       h('b', {}, this.game.nameOf(id)),
-      build && h('div', { className: 'grows' }, this.meter((this.game.now() - build.start) / (build.done - build.start)), h('span', {}, left)),
+      build && h('div', { className: 'grows' }, this.meter(this.game.builtPart(id)), h('span', {}, left)),
     ]);
   }
 
@@ -923,7 +927,7 @@ export class Ui {
 
   /** The hand that shows a gesture. Called on every frame, without a guide it goes away. */
   guide(g?: Guide): void {
-    const key = g ? [g.kind, g.x, g.y, g.to?.x, g.to?.y].map((v) => (typeof v === 'number' ? Math.round(v) : v)).join() : '';
+    const key = g ? [g.kind, g.x, g.y, g.via?.x, g.via?.y, g.to?.x, g.to?.y].map((v) => (typeof v === 'number' ? Math.round(v) : v)).join() : '';
     if (key === this.handKey) return;
     const kind = this.handKey.split(',')[0];
     this.handKey = key;
@@ -1087,8 +1091,7 @@ export class Ui {
     const gains = h('div', { className: 'gains' }, ...this.gains(id, step.level));
     if (build) {
       const bar = h('i');
-      // Steps done by hand count as well.
-      const fill = (): void => { bar.style.width = `${Math.min(100, (1 - (build.done - game.now()) / (step.minutes * 60_000)) * 100)}%`; };
+      const fill = (): void => { bar.style.width = `${game.builtPart(id) * 100}%`; };
       fill();
       this.live.push(fill);
       const { next, steps } = game.handWork(id)!;
@@ -1682,7 +1685,7 @@ export class Ui {
         entry(buildingImage('barn', 1), 'Silo and barn', hinted('The silo keeps crops, the barn everything from the kitchen and the animals. Click or drag stacks. Right click takes half, or puts down one.')),
         entry(this.gem, 'Gems', 'Achievements bring them. There is nothing to buy with them yet, so just collect them.'),
         entry(speakerIcon(true), 'Sound', 'In the menu: a slider for everything, for music, for sounds and for nature.'),
-        entry(bookIcon(), 'Keys', 'O Oak, F Farmhouse, W Woods, S Saw, J Jetty, G Greenhouse, R Orders, I Silo, B Barn, M Market, H this book, T achievements, N sound on or off, Esc back. In the field: 1 to 9 crops, 0 shovel, E seed drill, arrows to the next plot.'),
+        entry(bookIcon(), 'Keys', 'O Oak, F Farmhouse, L Woods (logs), P Saw (planks), J Jetty, G Greenhouse, R Orders, I Silo, B Barn, M Market, H this book, T achievements, N sound on or off, Esc back. In the field: 1 to 9 crops, 0 shovel, E seed drill, arrows to the next plot.'),
       ],
     };
     return [this.tabs(HOW, this.how, (t) => { this.how = t; }, 'how'), h('div', { className: 'entries' }, ...pages[this.how]())];

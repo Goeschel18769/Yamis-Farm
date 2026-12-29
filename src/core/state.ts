@@ -5,7 +5,7 @@ import {
 import { BREEDING, LOOKS, MAX_NAME, PENS, type PenId } from './animals';
 import { CROPS, crop, isCropId } from './crops';
 import { FISH, MAX_TANKS, TANKS_AT, TRAPS_AT, TRAP_MS, canBreed, fish, isWaterId, tankMs, water, type WaterId } from './fish';
-import { COUNTS, GOALS, type Count } from './goals';
+import { COUNTS, GOALS, goal, type Count } from './goals';
 import { ACTIONS, HARVEST, type Action } from './harvest';
 import { BOULDERS, MATERIALS, REGROW_MS, TREES, WATER, WEED_MS, isWildKind, type MaterialId, type WildKind } from './materials';
 import { DISHES, STATIONS, baseOf, isDishId, isGoodId, recipe, type StationId } from './recipes';
@@ -322,6 +322,15 @@ function upgrade(input: Record<string, unknown>): Record<string, unknown> {
   return raw;
 }
 
+/** What was built or cleared before that could be done by hand counts for the goals about it, as far as there is not enough left to reach them. */
+function credit(state: State): void {
+  const left = (Object.keys(UPGRADES) as BuildingId[]).flatMap((id) => UPGRADES[id].filter((s) => s.level > state.buildings[id]).map((s) => ({ id, n: handSteps(s) })));
+  const give = (count: Count, id: string, still: number): void => { state.counts[count] = Math.max(0, goal(id).target - still); };
+  give('handmade', 'master-builder', left.length);
+  give('lanterns', 'light-it-up', left.reduce((n, k) => n + (k.id === 'oak' ? k.n : 0), 0));
+  give('cleared', 'new-ground', state.plots.filter((own) => !own).length * TILES_PER_PLOT);
+}
+
 /** Slots of a chest, with everything dropped that does not belong there. */
 function readChest(input: unknown, fits: (id: unknown) => id is string): (Stack | null)[] {
   const list: unknown[] = Array.isArray(input) ? input.slice(0, 1000) : [];
@@ -476,5 +485,6 @@ export function parseState(input: unknown, now: number): State {
     return tile;
   });
   if (Array.isArray(raw.rich)) state.rich = state.tiles.map((_, i) => i).filter((i) => (raw.rich as unknown[]).includes(i) && ownsPlot(state, Math.floor(i / TILES_PER_PLOT)) && !state.tiles[i]);
+  if (input.version < 10) credit(state);
   return state;
 }

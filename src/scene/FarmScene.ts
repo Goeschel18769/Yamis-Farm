@@ -14,7 +14,7 @@ import { hasBoard } from '../core/orders';
 import type { Season } from '../core/seasons';
 import { isOrder } from '../core/state';
 import { duration, h } from '../ui/dom';
-import type { Ui } from '../ui/ui';
+import type { Guide, Ui } from '../ui/ui';
 import { Drift } from './Drift';
 import { clockText, hourAt, isDark, tintAt } from './daylight';
 import { PlotSign } from './PlotSign';
@@ -556,14 +556,23 @@ export class FarmScene extends Phaser.Scene {
     const { farm, ui } = this;
     if (ui.busy || this.pan) return ui.guide();
     const ripe = farm.state.tiles.findIndex((_, i) => farm.isRipe(i));
-    const roof = (id: BuildingId): { x: number; y: number } => this.toScreen(SITES[id].x, SITES[id].y + this.sites[id].art.box.y / 2);
-    if (!stats.sown) ui.guide({ kind: 'tap', ...this.plotCenter(START_PLOT) });
-    else if (!stats.harvested) ui.guide(ripe < 0 ? undefined : { kind: 'tap', ...this.plotCenter(Math.floor(ripe / TILES_PER_PLOT)) });
-    else if (!stats.earned) ui.guide(farm.stored('silo') > 12 ? { kind: 'tap', ...roof('market') } : undefined);
-    else if (!stats.cooked) ui.guide(farm.amount('wheat') > 1 ? { kind: 'tap', ...roof('farmhouse') } : undefined);
-    else if (farm.level === 1 && farm.blocker('oak') === undefined) ui.guide({ kind: 'tap', ...roof('oak') });
-    else if (farm.hasWoods && !farm.state.counts.felled) ui.guide({ kind: 'tap', ...this.toScreen(WOODS.x, WOODS.y - 14) });
+    const roof = (id: BuildingId): Guide => this.showWay(this.toScreen(SITES[id].x, SITES[id].y + this.sites[id].art.box.y / 2));
+    if (!stats.sown) ui.guide(this.showWay(this.plotCenter(START_PLOT)));
+    else if (!stats.harvested) ui.guide(ripe < 0 ? undefined : this.showWay(this.plotCenter(Math.floor(ripe / TILES_PER_PLOT))));
+    else if (!stats.earned) ui.guide(farm.stored('silo') > 12 ? roof('market') : undefined);
+    else if (!stats.cooked) ui.guide(farm.amount('wheat') > 1 ? roof('farmhouse') : undefined);
+    else if (farm.level === 1 && farm.blocker('oak') === undefined) ui.guide(roof('oak'));
+    else if (farm.hasWoods && !farm.state.counts.felled) ui.guide(this.showWay(this.toScreen(WOODS.x, WOODS.y - 14)));
     else ui.guide();
+  }
+
+  /** Points at a place, or shows which way to push the farm until it comes into sight. */
+  private showWay(at: Point): Guide {
+    const { w, h } = screenSize(), { top } = this.ui.space;
+    const dx = Phaser.Math.Clamp(at.x, 12, w - 40) - at.x, dy = Phaser.Math.Clamp(at.y, top, h - 50) - at.y, far = Math.hypot(dx, dy);
+    if (far < 1) return { kind: 'tap', ...at };
+    const k = Math.min(w, h) * 0.2 / far, x = w / 2, y = h * 0.6;
+    return { kind: 'pull', x: x - dx * k, y: y - dy * k, to: { x: x + dx * k, y: y + dy * k } };
   }
 
   private drawAmbience(time: number): void {

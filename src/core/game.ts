@@ -96,6 +96,12 @@ export class Game {
     return this.state.builds.find((b) => b.id === id);
   }
 
+  /** How much of a building is done, by the builders and by hand, from 0 to 1. */
+  builtPart(id: BuildingId): number {
+    const b = this.buildOf(id), step = this.nextStep(id);
+    return b && step ? Math.min(1, Math.max(0, 1 - (b.done - this.now()) / (step.minutes * 60_000))) : 0;
+  }
+
   /** The next upgrade of a building, whether or not it can be paid yet. */
   nextStep(id: BuildingId): Step | undefined {
     return UPGRADES[id].find((s) => s.level === this.state.buildings[id] + 1);

@@ -91,8 +91,8 @@ const ROWS: Record<GoalGroup, Row[]> = {
     ['Timber', 'Fell # trees', 'tool:axe', 250, 20, (g) => g.state.counts.felled],
     ['Domino', 'Bring down a whole row of # trees with one of them', 'building:woods', ROW, 20, (g) => g.state.counts.row],
     ['Do It Yourself', 'Finish a building by hand', 'tool:hammer', 1, 5, (g) => g.state.counts.handmade],
-    ['Master Builder', 'Finish # buildings by hand', 'plank', 40, 50, (g) => g.state.counts.handmade],
-    ['Light It Up', 'Hang # lanterns in the old oak', 'lantern', 25, 20, (g) => g.state.counts.lanterns],
+    ['Master Builder', 'Finish # buildings by hand', 'plank', 30, 50, (g) => g.state.counts.handmade],
+    ['Light It Up', 'Hang # lanterns in the old oak', 'lantern', 10, 10, (g) => g.state.counts.lanterns],
   ],
 };
 

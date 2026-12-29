@@ -135,7 +135,8 @@ textarea { width: 100%; padding: 8px; border: 3px solid var(--wood); background:
 @keyframes hop { to { translate: 0 -6px; } }
 
 /* The hand that shows a gesture once. */
-.hand { position: absolute; z-index: 5; left: 0; top: 0; width: 60px; height: 60px; background: center / 60px no-repeat; image-rendering: pixelated; filter: drop-shadow(0 3px 0 rgba(43, 25, 15, 0.45)); }
+.hand { position: absolute; z-index: 5; left: 0; top: 0; width: 60px; height: 60px; background: center / 60px no-repeat; image-rendering: pixelated; filter: drop-shadow(0 3px 0 rgba(43, 25, 15, 0.45)); transform: translate(var(--x), var(--y)); }
+.hand:is(.pull, .sow) { transform: translate(var(--x), var(--y)) translate(-50%, -30%); }
 .hand.tap { animation: tap 1.1s ease-in-out infinite; }
 .hand.hold { animation: hold 1.3s ease-in-out infinite; }
 @keyframes hold { 0%, 100% { transform: translate(var(--x), var(--y)); } 25%, 60% { transform: translate(var(--x), var(--y)) translate(0, 8px) scale(0.86); } }
