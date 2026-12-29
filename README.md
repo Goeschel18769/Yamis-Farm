@@ -19,9 +19,9 @@ In Netlify: Add new project, import this repository, choose the branch `main` an
 
 | Folder | Content |
 |---|---|
-| `src/core` | Game rules without graphics: crops, prices, saves. Balance values are in `balance.ts`, `crops.ts`, `recipes.ts`, `goods.ts`, `animals.ts`, `fish.ts`, `seasons.ts`, `orders.ts`, `harvest.ts` and `goals.ts`. |
+| `src/core` | Game rules without graphics: crops, prices, saves. Balance values are in `balance.ts`, `crops.ts`, `recipes.ts`, `goods.ts`, `animals.ts`, `fish.ts`, `seasons.ts`, `orders.ts`, `harvest.ts`, `materials.ts` and `goals.ts`. |
 | `src/art` | All pictures, drawn by code. No image files. |
-| `src/scene` | `FarmScene` is the overview, `FieldScene` the close-up of one plot or a greenhouse bed, `PenScene` the close-up of one pen, `FishScene` the view from the jetty, `TankScene` the fish ponds (Phaser). `screen.ts` keeps the canvas as fine as the display, scenes count in CSS pixels. |
+| `src/scene` | `FarmScene` is the overview, `FieldScene` the close-up of one plot or a greenhouse bed, `PenScene` the close-up of one pen, `FishScene` the view from the jetty, `TankScene` the fish ponds (Phaser). `CraftScene` shows places for work by hand, each drawn on one canvas: `Woods.ts`, `Workshop.ts`, `Site.ts` for every building and `Oak.ts`. `screen.ts` keeps the canvas as fine as the display, scenes count in CSS pixels. |
 | `src/audio` | All sound, made by code. No audio files. `songs.ts` holds the music as text, `music.ts` plays it, `effects.ts` has one sound per action, `nature.ts` birds, wind and water, `sound.ts` the sliders. |
 | `src/ui` | Buttons, dialogs and messages (plain DOM). |
 | `docs/concept.html` | Game concept (German). |
@@ -38,8 +38,15 @@ Saves live in the browser's local storage. The menu can export and import them. 
 5. **Animals in six pens, livestock market, butcher with a workshop, breeding, 72 dishes (done)**
 6. **Fishing in first person at pond, river and sea, traps, bait, fish ponds, smoker, 20 more dishes (done)**
 7. **Seasons for crops, trees and fish, seasonal looks and prices, orders with presents, greenhouse (done)**
-8. **45 achievements, gems as a second currency (no use yet), music, sounds and nature with their own sliders (done)**
+8. **54 achievements, gems as a second currency (no use yet), music, sounds and nature with their own sliders (done)**
 9. **Phones: touch controls, own layouts upright and sideways, home screen install, a tidier header (done)**
+10. **Lend a hand: watering and weeding, clearing new land, the woods with birches and boulders, the saw, building every level by hand and painting it, lanterns for the oak (done)**
+11. Below ground: quarry and mine, smelter, forge, tools from copper to crystal, pines and oaks
+12. Animals and weather: farm dog, pasture, brushing, hearts, rain, fog, storms, crows and giant pumpkins
+13. Cooked by hand: nine kinds of kitchen work, stars for every dish, provisions, twelve forest ingredients and their recipes
+14. Market day: haggling, friendships, loom, leather bench and carpentry with 16 new goods
+15. The valley: a map of it as the new overview, beach, bridge, mill, lighthouse and station
+16. Feast and finish: village fairs, decoration for gems, sprinklers, apprentice, field hand, 40 new goals, balancing
 
 ## Test farm
 

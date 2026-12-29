@@ -186,13 +186,14 @@ export const STAGES: readonly [no: number, name: string, text: string][] = [
   [15, 'Das Tal', 'Die Talkarte als neue Übersicht, der Strand, Brücke, Mühle, Leuchtturm und Bahnhof'],
   [16, 'Fest und Feinschliff', 'Dorffeste, Deko gegen Gems, Rasensprenger, Lehrling, Feldhilfe, 40 neue Ziele, Tempo abstimmen'],
 ];
-export interface Question { id: string; title: string; why: string; options: readonly string[] }
-/** The first option is the one I recommend. */
-export const QUESTIONS: readonly Question[] = [
-  { id: 'build', title: 'Soll selber bauen freiwillig sein?', why: 'Dann kann niemand stecken bleiben, der nur kurz hereinschaut.', options: ['Freiwillig, sonst bauen Handwerker in der heutigen Zeit', 'Pflicht, dafür gibt es keine Bauzeit mehr'] },
-  { id: 'cost', title: 'Passt ein Drittel Material, zwei Drittel Coins?', why: 'So lohnt sich jeder Ausflug, aber die Küche bleibt wichtig.', options: ['Ja, und fehlendes Material kann ich kaufen', 'Ja, aber Material muss ich immer selber holen', 'Mehr Material, weniger Coins'] },
-  { id: 'pace', title: 'Darf aktives Spielen schneller sein?', why: 'Wer alles von Hand macht, ist nach rund 23 statt 31 Tagen auf Stufe 10.', options: ['Ja, 23 Tage passen', 'Nein, gleich lang wie heute, dann werden die Ausbauten teurer', 'Es soll insgesamt länger dauern'] },
-  { id: 'mine', title: 'Mine ohne Gegner?', why: 'Das Spiel ist gemütlich, und Kämpfen bräuchte viel mehr als nur Monster.', options: ['Ohne Gegner, nur das Licht ist knapp', 'Mit kleinen, harmlosen Gegnern'] },
-  { id: 'gems', title: 'Wofür sind die Gems?', why: 'Deko verändert das Gleichgewicht nicht.', options: ['Nur für Deko und Aussehen', 'Für Deko, und sie lassen sich in Coins tauschen'] },
-  { id: 'helpers', title: 'Helfer im späten Spiel?', why: 'Mit 16 Feldstücken wird Säen und Ernten sonst zur Fleissarbeit.', options: ['Ja, Rasensprenger ab 8, Lehrling ab 9, Feldhilfe ab 10', 'Nein, alles bleibt Handarbeit'] },
+/** Stages up to this one are online or ready to go there. */
+export const DONE = 10;
+/** What was open before stage 10, and how it was decided. */
+export const DECIDED: readonly [title: string, text: string][] = [
+  ['Selber bauen ist freiwillig', 'Sonst bauen Handwerker in der heutigen Zeit.'],
+  ['Ein Drittel Material, zwei Drittel Coins', 'Fehlendes Material lässt sich kaufen.'],
+  ['Aktives Spielen ist schneller', 'Wer alles selber macht, ist nach rund 23 statt 31 Tagen auf Stufe 10.'],
+  ['Mine ohne Gegner', 'Nur das Licht ist knapp.'],
+  ['Gems nur für Deko und Aussehen', 'So verändern sie das Gleichgewicht nicht.'],
+  ['Helfer im späten Spiel', 'Rasensprenger ab Stufe 8, Lehrling ab 9, Feldhilfe ab 10.'],
 ];

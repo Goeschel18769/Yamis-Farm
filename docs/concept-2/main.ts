@@ -1,7 +1,7 @@
 import { coinIcon, itemIcon } from '../../src/art/icons';
 import { stationImage } from '../../src/art/kitchen';
 import {
-  BENCHES, BILLS, CARE, DEPTHS, DISHES, EXTRAS, FAIR, FIELD, FORAGE, GERMAN, GESTURES, GIFTS, GOODS, HELP, LAW, LEVELS, METAL_PRICE, PLACES, PRICE, PROJECTS, PROVISIONS, QUESTIONS, RULES, STAGES, TOOL_TABLE, TREES, WEATHER, type Bill, type PlaceId,
+  BENCHES, BILLS, CARE, DECIDED, DEPTHS, DISHES, DONE, EXTRAS, FAIR, FIELD, FORAGE, GERMAN, GESTURES, GIFTS, GOODS, HELP, LAW, LEVELS, METAL_PRICE, PLACES, PRICE, PROJECTS, PROVISIONS, RULES, STAGES, TOOL_TABLE, TREES, WEATHER, type Bill, type PlaceId,
 } from './data';
 import { forge } from './forge';
 import { herd } from './herd';
@@ -153,7 +153,7 @@ $('more').innerHTML = EXTRAS.map(point).join('');
 
 const PACE: readonly [string, number, boolean?][] = [['Heute', 31], ['Neu, mit Handwerkern und gekauftem Material', 32], ['Neu, alles selber gemacht', 23, true]];
 $('pace').innerHTML = PACE.map(([name, days, best]) => `<div${best ? ' class="best"' : ''}><span>${name}</span><i style="width:${(days / 32) * 100}%">${days} Tage</i></div>`).join('');
-$('stages').innerHTML = STAGES.map(([no, name, text]) => `<li><b>${no} ${name}</b>${text}</li>`).join('');
+$('stages').innerHTML = STAGES.map(([no, name, text]) => `<li${no <= DONE ? ' class="done"' : ''}><b>${no} ${name}${no <= DONE ? ' <em>fertig</em>' : ''}</b>${text}</li>`).join('');
 
 // ---- the samples
 
@@ -177,21 +177,6 @@ const hint = (e: Event): void => {
 };
 addEventListener('pointerover', hint); addEventListener('focusin', hint); addEventListener('scroll', () => { tip.hidden = true; }, { passive: true });
 
-// ---- questions
+// ---- decisions
 
-$('questions').innerHTML = QUESTIONS.map((q) => `<fieldset><legend>${q.title}</legend><p>${q.why}</p>${q.options.map((o, i) => `<label class="pickme"><input type="radio" name="q-${q.id}" value="${i}"${i ? '' : ' checked'}><span>${o}${i ? '' : ' (mein Vorschlag)'}</span></label>`).join('')}</fieldset>`).join('');
-const answers = (): string => {
-  const own = $<HTMLTextAreaElement>('own').value.trim();
-  return ["Antworten zum zweiten Konzept von Yami's Farm:", ...QUESTIONS.map((q, i) => `${i + 1}. ${q.title} ${q.options[+document.querySelector<HTMLInputElement>(`[name="q-${q.id}"]:checked`)!.value]}`), ...(own ? [`Dazu noch: ${own}`] : [])].join('\n');
-};
-$('copy').onclick = async () => {
-  const text = answers(), plain = $<HTMLTextAreaElement>('plain');
-  try {
-    await navigator.clipboard.writeText(text);
-    plain.hidden = true;
-    $('copied').textContent = 'Kopiert. Füg sie im Chat ein.';
-  } catch {
-    plain.value = text; plain.hidden = false; plain.focus(); plain.select();
-    $('copied').textContent = 'Kopieren geht hier nicht von selbst. Der Text unten ist markiert.';
-  }
-};
+$('decided').innerHTML = DECIDED.map(([title, text]) => `<li><b>${title}</b><span>${text}</span></li>`).join('');

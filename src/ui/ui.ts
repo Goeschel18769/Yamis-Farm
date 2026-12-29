@@ -1,5 +1,5 @@
 import { BREEDING, MAX_NAME, PENS, SWING_MS, ageOf, isPenId, pen, penSpeed, sizeOf, type PenId } from '../core/animals';
-import { BUILDERS, BUILDING_NAMES, CHEST_COLS, DISH_BONUS, DISH_BONUS_AT, FASTER, FORECAST_AT, HELPER_AT, ORDERS_AT, ORDERS_FARM, PLACES, PLOTS_AT, PLOT_COUNT, PRESENT_EVERY, SWAP_MS, TILES_PER_PLOT, STORE_AT, SUPPLY_AT, UPGRADES, handJobs, isGlassPlot, type BuildingId, type SiteJob } from '../core/balance';
+import { BUILDERS, BUILDING_NAMES, CHEST_COLS, DISH_BONUS, DISH_BONUS_AT, FASTER, FORECAST_AT, HELPER_AT, LEFTOVER, ORDERS_AT, ORDERS_FARM, PLACES, PLOTS_AT, PLOT_COUNT, PRESENT_EVERY, SWAP_MS, TILES_PER_PLOT, STORE_AT, SUPPLY_AT, UPGRADES, handJobs, isGlassPlot, type BuildingId, type SiteJob } from '../core/balance';
 import { CROPS, crop, growMs, type Crop } from '../core/crops';
 import { FISH, HOURS_TEXT, LEGENDS_AT, isFishId, STRONG_TRAPS_AT, TANK, TANKS_AT, TRAPS_AT, TRAP_MS, TRAP_PRICE, WATERS, canBreed, fish, isWaterId, water, weightText, type WaterId } from '../core/fish';
 import type { Built, ChestId, Game } from '../core/game';
@@ -13,7 +13,7 @@ import { CUSTOMERS, hasBoard } from '../core/orders';
 import { ALL_YEAR, SEASONS, SEASONS_AT, SEASON_MS, type Season } from '../core/seasons';
 import { DISHES, STATIONS, basePrice, isDishId, isFree, levelOf, nameOf, recipe } from '../core/recipes';
 import { freshState, type AutoSave, fromText, toText } from '../core/save';
-import { WATER, WOODS_AT, billPrice, isMaterialId, material } from '../core/materials';
+import { CHAIN_LOGS, LOGS, MATERIALS, PLANKS_PER_LOG, REGROW_MS, SAPLING_MS, SAW_MS, STONES, WATER, WOODS_AT, billPrice, isMaterialId, material, type MaterialId } from '../core/materials';
 import { isOrder, type Animal, type Tile, type Trap } from '../core/state';
 import { animalImage } from '../art/animals';
 import { buildingImage } from '../art/buildings';
@@ -25,6 +25,7 @@ import { dishIcon, stationImage } from '../art/kitchen';
 import { personImage } from '../art/people';
 import { roomImage, type RoomId } from '../art/rooms';
 import { woodsImage } from '../art/woods';
+import { crateImage } from '../art/workshop';
 import { TOUCH, hinted, duration, h, icon, num } from './dom';
 import { Kitchen, starRow } from './kitchen';
 
@@ -47,16 +48,19 @@ type Point = { x: number; y: number };
 export type Guide = Point & { kind: 'tap' | 'hold' | 'pull' | 'sow'; via?: Point; to?: Point };
 type MarketTab = 'buy' | 'sell' | 'animals' | 'orders' | 'upgrade';
 /** Shelves of the market, so a full barn still fits on the screen. */
-type Shelf = 'crops' | 'farm' | 'fish' | 'parts' | 'dishes';
-const SHELVES: readonly (readonly [Shelf, string])[] = [['crops', 'Crops'], ['farm', 'Farm'], ['fish', 'Fish'], ['parts', 'Kitchen'], ['dishes', 'Dishes']];
+type Shelf = 'crops' | 'farm' | 'fish' | 'parts' | 'dishes' | 'yard';
+const SHELVES: readonly (readonly [Shelf, string])[] = [['crops', 'Crops'], ['farm', 'Farm'], ['fish', 'Fish'], ['parts', 'Kitchen'], ['dishes', 'Dishes'], ['yard', 'Material']];
 /** Four rows of cards. More than that get pages, so nothing has to scroll. */
 const PER_PAGE = 44;
-const shelfOf = (id: string): Shelf => (isDishId(id) ? (recipe(id).part ? 'parts' : 'dishes') : isFishId(id) ? 'fish' : CROPS.some((c) => c.id === id) ? 'crops' : 'farm');
+const shelfOf = (id: string): Shelf => (isMaterialId(id) ? 'yard' : isDishId(id) ? (recipe(id).part ? 'parts' : 'dishes') : isFishId(id) ? 'fish' : CROPS.some((c) => c.id === id) ? 'crops' : 'farm');
 /** Rows that can be pushed sideways on a small screen. */
 const STRIPS = '.tabs, .stations, .recipes, .pantry, .goods';
 /** A phone on its side: there is no height to give away. */
 const LOW = window.matchMedia('(max-height: 520px)');
 const JOBS: Record<SiteJob, string> = { stones: 'Stones', beams: 'Beams', boards: 'Boards', roof: 'Roof', paint: 'Paint', lantern: 'Lantern' };
+/** Chapters of the page "How to". */
+type HowGroup = 'field' | 'craft' | 'animals' | 'water' | 'kitchen' | 'farm';
+const HOW: readonly (readonly [HowGroup, string])[] = [['field', 'Field'], ['craft', 'Handiwork'], ['animals', 'Animals'], ['water', 'Water'], ['kitchen', 'Kitchen'], ['farm', 'Farm']];
 type BookPage = 'howto' | 'goals' | 'crops' | 'animals' | 'fish' | 'dishes' | 'tools';
 
 /** Heads-up display, seed bar, messages and dialogs. All plain DOM on top of the canvas. */
@@ -115,6 +119,7 @@ export class Ui {
   private seasonChip = h('button', { className: 'chip when', onclick: () => { if (this.game.season === undefined) this.toast(`Seasons begin at farm level ${SEASONS_AT}`); else this.openSeasons(); } }, this.seasonSign, this.clock);
   private seasonKey = '';
   private marketTab: MarketTab = 'buy';
+  private yardPick: MaterialId = 'plank';
   private shelf: Shelf = 'crops';
   private shelfPage = 0;
   private calendar: Season = 0;
@@ -126,6 +131,7 @@ export class Ui {
   private workshop: Kitchen;
   private marketPick: string = CROPS[0].id;
   private page: BookPage = 'howto';
+  private how: HowGroup = 'field';
   private bookPick: string = CROPS[0].id;
   private dishPick: string = DISHES[0].id;
   private houseTab: 'cook' | 'upgrade' = 'cook';
@@ -154,6 +160,8 @@ export class Ui {
       this.room = undefined;
       this.sound.play('shut');
       root.append(this.toasts, ...this.dialog.querySelectorAll('.built'));
+      // Nobody leaves the crate behind.
+      if (this.dialog.classList.contains('narrow') && game.state.crate.length) game.openCrate();
     });
     this.dialog.addEventListener('click', (e) => { if (e.target === this.dialog) this.dialog.close(); });
     for (const bar of [this.seeds, this.penBar]) bar.addEventListener('wheel', (e) => { bar.scrollLeft += e.deltaY || e.deltaX; e.preventDefault(); }, { passive: false });
@@ -178,6 +186,7 @@ export class Ui {
       this.updateSeason();
       if (isCraftId(this.view)) this.updatePenBar();
       this.ticking?.();
+      if (game.state.crate.length && this.view === null && !this.dialog.open) this.showCrate();
     }, 500);
     this.update();
   }
@@ -482,7 +491,7 @@ export class Ui {
         }
         return b;
       }),
-      h('button', { className: 'slot', onclick: () => { this.marketTab = 'buy'; this.openBuilding('market'); } }, icon(buildingImage('market', 1), 34), h('span', {}, 'Buy'), h('small', {}, '')));
+      h('button', { className: 'slot', onclick: () => { this.marketTab = 'buy'; this.shelf = 'crops'; this.openBuilding('market'); } }, icon(buildingImage('market', 1), 34), h('span', {}, 'Buy'), h('small', {}, '')));
     this.seeds.scrollLeft = scroll;
     if (focus) this.seeds.querySelector<HTMLElement>(`[data-tool="${focus}"]`)?.focus();
   }
@@ -588,9 +597,9 @@ export class Ui {
       ...ids.map((id) => h('span', { className: 'slot info' }, icon(itemIcon(id), 34), h('span', {}, itemName(id)), h('small', {}, num(yard[id])))),
       ...(shop ? [
         this.slot('load', toolPicture('saw'), 'Saw all', time || '1 min each', () => { const r = game.loadSaw(yard.log); if (!r.ok) this.toast(r.reason); }),
-        this.slot('shed', this.house('toolshed', Math.max(1, buildings.toolshed)), 'Toolshed', ready ? 'Upgrade' : buildings.toolshed ? `Level ${buildings.toolshed}` : '', () => this.openToolshed()),
+        this.slot('shed', this.house('toolshed', Math.max(1, buildings.toolshed)), 'Tools', ready ? 'Upgrade' : buildings.toolshed ? `Level ${buildings.toolshed}` : '', () => this.openToolshed()),
         this.slot('woods', woodsImage(), 'Woods', '', () => this.enterWoods()),
-      ] : [this.slot('saw', toolPicture('saw'), 'Workshop', '', () => this.enterWorkshop())]));
+      ] : [this.slot('saw', toolPicture('saw'), 'Saw', '', () => this.enterWorkshop())]));
   }
 
   /** At the water: bait and traps. At the fish ponds: corn, and fish that could move in. */
@@ -612,7 +621,7 @@ export class Ui {
         ...pairs.map((id, i) => this.dragSlot(i ? `fish${i}` : 'fish', id, itemIcon(id), nameOf(id), num(game.amount(id)), `Drag ${TANK.stock} of them into a pond`, game.amount(id) < TANK.stock)));
     } else {
       const hook = slot('bait', itemIcon('bait'), 'Bait', num(bait), () => {
-        if (!game.amount('bait')) return this.toast('Tie some at the Bait Bench in the workshop');
+        if (!game.amount('bait')) return this.toast('Tie some at the Bait Bench of the butcher');
         this.baitOn = !this.baitOn;
         this.updatePenBar();
       }, !bait);
@@ -661,6 +670,8 @@ export class Ui {
     else if (key === 'f') this.openBuilding('farmhouse');
     else if (key === 'j') this.openBuilding('jetty');
     else if (key === 'g') this.openBuilding('greenhouse');
+    else if (key === 'w') this.enterWoods();
+    else if (key === 's') this.enterWorkshop();
     else if (key === 'r') this.openOrders();
     else if (key === 'h') this.openBook();
     else if (key === 't') this.openBook('goals');
@@ -720,6 +731,26 @@ export class Ui {
   }
 
   /** Presents what an upgrade brought. */
+  /** Farms from before there was any material find a crate of it, next to what is new. */
+  private showCrate(): void {
+    const { game } = this, bill = game.state.crate;
+    let open = false;
+    const news = ([[woodsImage(), 'Woods'], [toolPicture('saw'), 'Saw'], [toolPicture('can'), 'Watering'], [toolPicture('hammer'), 'Build it yourself'], [lanternIcon(), 'Lanterns']] as const).map(([img, name]) => h('span', { className: 'gain' }, icon(img, 34), h('small', {}, name)));
+    this.show(() => 'New on your farm', () => {
+      const lift = (): void => { open = true; game.openCrate(); this.redraw?.(); };
+      const box = this.button('crate', icon(crateImage(open), 0), () => { if (open) this.dialog.close(); else lift(); }, false, open ? 'crate open' : 'crate');
+      box.setAttribute('aria-label', open ? 'Close' : 'Open the crate');
+      return [
+        h('div', { className: 'gains news' }, ...news),
+        box,
+        h('div', { className: 'row between foot' },
+          h('div', { className: 'row' }, ...(open ? bill.map((m) => h('span', { className: 'cost' }, icon(itemIcon(m.id), 26), `+${num(m.n)} ${material(m.id).name}`)) : [])),
+          this.button('crate-go', open ? 'Thank you' : 'Open it', () => { if (open) this.dialog.close(); else lift(); }, false, 'ways')),
+      ];
+    });
+    this.dialog.classList.add('narrow');
+  }
+
   private showBuilt({ id, level, back }: Built): void {
     const box = h('div', { className: 'built', role: 'status' }, icon(this.house(id, level), 0), h('h2', {}, `${BUILDING_NAMES[id]} ${level}`), h('div', { className: 'gains' }, ...this.gains(id, level)),
       back.length > 0 && h('div', { className: 'row left-over' }, 'Left over', ...back.map((m) => h('span', { className: 'cost' }, icon(itemIcon(m.id), 26), `+${num(m.n)}`))));
@@ -1036,7 +1067,7 @@ export class Ui {
       ...CROPS.filter((c) => c.level === level).map((c) => gain(cropIcon(c), c.name)),
       ...DISHES.filter((r) => r.level === level).map((r) => gain(dishIcon(r), r.name)),
       gain(landIcon(), `+${land} land`),
-      ...(level === WOODS_AT ? [gain(woodsImage(), 'Woods'), gain(toolPicture('saw'), 'Workshop')] : []),
+      ...(level === WOODS_AT ? [gain(woodsImage(), 'Woods'), gain(toolPicture('saw'), 'Saw')] : []),
       ...(level === ORDERS_FARM ? [gain(noteIcon(), 'Orders')] : []),
       ...(level === SEASONS_AT ? [gain(seasonIcon(0), 'Seasons')] : []),
       ...(Object.keys(BUILDING_NAMES) as BuildingId[]).filter((b) => UPGRADES[b][0].level === 1 && UPGRADES[b][0].farm === level).map((b) => gain(buildingImage(b, 1), BUILDING_NAMES[b])),
@@ -1291,6 +1322,7 @@ export class Ui {
   /** Opens the market with one crop picked. */
   shop(id: string): void {
     this.marketTab = 'buy';
+    this.shelf = shelfOf(id);
     this.marketPick = id;
     this.openMarket();
   }
@@ -1333,12 +1365,30 @@ export class Ui {
     return off !== 0 && h('span', { className: off > 0 === buying ? 'up' : 'down' }, `${off > 0 ? '+' : ''}${off}%`);
   }
 
+  /** Planks and stones. The merchant never runs out of them. */
+  private yardTrade(shelves: Child): Child[] {
+    const { game } = this, { yard } = game.state, sold = MATERIALS.filter((m) => m.price), { id, name, price = 0 } = sold.find((m) => m.id === this.yardPick) ?? sold[0];
+    return [
+      shelves,
+      h('div', { className: 'cards goods' }, ...sold.map((m) => {
+        const b = this.button(`card-${m.id}`, null, () => { this.yardPick = m.id; this.redraw?.(); }, false, 'card');
+        b.append(icon(itemIcon(m.id), 34), h('b', {}, m.name), h('small', {}, this.price(m.price!, 12), h('span', { title: 'In your yard' }, `×${num(yard[m.id])}`)));
+        b.setAttribute('aria-pressed', String(m.id === id));
+        return b;
+      })),
+      h('div', { className: 'row between foot trade' },
+        h('div', { className: 'about' }, h('span', { className: 'cost' }, icon(itemIcon(id), 34), h('b', {}, name)), h('small', {}, `${num(yard[id])} in your yard`)),
+        h('div', { className: 'row' }, ...[1, 10, 40].map((k, i) => this.button(`trade${i}`, h('span', {}, `Buy ${k} `, this.price(k * price, 14)), () => { const r = game.buyMaterial([{ id, n: k }]); if (!r.ok) this.toast(r.reason); }, game.state.coins < k * price)))),
+    ];
+  }
+
   private trades(tab: 'buy' | 'sell'): Child[] {
     const { game } = this, buying = tab === 'buy';
-    const all = buying ? CROPS.filter((c) => game.isUnlocked(c)).map((c) => c.id) : [...game.contents('barn'), ...game.contents('silo')];
+    const all = buying ? [...CROPS.filter((c) => game.isUnlocked(c)).map((c) => c.id), ...(game.hasWoods ? ['plank'] : [])] : [...game.contents('barn'), ...game.contents('silo')];
     const shelves = SHELVES.filter(([k]) => all.some((id) => shelfOf(id) === k));
     if (!shelves.some(([k]) => k === this.shelf)) this.shelf = shelves[0]?.[0] ?? 'crops';
-    const stock = buying ? all : all.filter((id) => shelfOf(id) === this.shelf);
+    if (this.shelf === 'yard') return this.yardTrade(this.tabs(shelves, this.shelf, (t) => { this.shelf = t; }));
+    const stock = all.filter((id) => shelfOf(id) === this.shelf);
     const pages = Math.ceil(stock.length / PER_PAGE);
     this.shelfPage = Math.max(0, Math.min(this.shelfPage, pages - 1));
     const list = stock.slice(this.shelfPage * PER_PAGE, (this.shelfPage + 1) * PER_PAGE);
@@ -1366,8 +1416,8 @@ export class Ui {
     const isCrop = shelfOf(id) === 'crops', next = game.season === undefined ? undefined : (((game.season + 1) % 4) as Season);
     const forecast = next !== undefined && isCrop && game.state.buildings.market >= FORECAST_AT && Math.round(game.fullPrice(id, next)) !== Math.round(game.fullPrice(id));
     return [
-      ((!buying && shelves.length > 1) || pages > 1) && h('div', { className: 'row between' },
-        !buying && this.tabs(shelves, this.shelf, (t) => { this.shelf = t; this.shelfPage = 0; }),
+      (shelves.length > 1 || pages > 1) && h('div', { className: 'row between' },
+        shelves.length > 1 && this.tabs(shelves, this.shelf, (t) => { this.shelf = t; this.shelfPage = 0; }),
         pages > 1 && this.tabs(Array.from({ length: pages }, (_, k) => [String(k), String(k + 1)] as const), String(this.shelfPage), (t) => { this.shelfPage = +t; })),
       list.length ? cards : h('p', { className: 'empty' }, 'Your silo and your barn are empty.'),
       list.length > 0 && h('div', { className: 'row between foot trade' },
@@ -1523,7 +1573,10 @@ export class Ui {
 
   openBook(page?: BookPage): void {
     if (page) this.page = page;
-    const { game } = this;
+    // It opens where the player is.
+    const { game, view } = this;
+    if (view !== null) this.how = typeof view === 'number' ? 'field' : isCraftId(view) ? 'craft' : isPenId(view) ? 'animals' : 'water';
+    else if (this.room === 'farmhouse') this.how = 'kitchen';
     const pages = { howto: () => this.howTo(), goals: () => this.goalPages(), crops: () => this.cropPages(), animals: () => this.animalPages(), fish: () => this.fishPages(), dishes: () => this.dishPages(), tools: () => this.toolPages() };
     this.show(() => 'Farm Book', () => [
       this.tabs([['howto', 'How to'], ['crops', `Crops ${CROPS.filter((c) => game.isUnlocked(c)).length}/${CROPS.length}`], ['animals', `Animals ${PENS.filter((p) => game.level >= UPGRADES[p.id][0].farm).length}/${PENS.length}`], ['fish', `Fish ${Object.keys(game.state.caught).length}/${FISH.length}`], ['dishes', `Dishes ${DISHES.filter((r) => game.knows(r)).length}/${DISHES.length}`], ['tools', 'Tools'], ['goals', `Achievements ${game.state.reached.length}/${GOALS.length}`]], this.page, (t) => { this.page = t; }),
@@ -1564,41 +1617,72 @@ export class Ui {
     const example = (...ids: string[]): HTMLElement[] => ids.map((id) => icon(cropIcon(crop(id)), 26));
     const entry = (img: string, title: string, text: string, ...more: Child[]): HTMLElement =>
       h('div', { className: 'entry' }, icon(img, 48), h('div', {}, h('b', {}, title), h('p', {}, text), more.length > 0 && h('div', { className: 'row' }, ...more)));
-    return [h('div', { className: 'entries' },
-      entry(cropIcon(CROPS[0]), 'Sow', 'Drag a crop from the bar across the soil. It takes one from your silo, and the harvest gives two back.'),
-      entry(cursorImage('hand'), 'Cut', hinted('Click every stalk.'), ...example('wheat', 'mint', 'sunflower')),
-      entry(cursorImage('hand'), 'Pick', hinted('Click every fruit.'), ...example('corn', 'tomato', 'grape')),
-      entry(cursorImage('grab'), 'Pull', 'Hold the plant and drag it up.', ...example('carrot', 'onion', 'potato')),
-      entry(cursorImage('hand'), 'Chop', hinted('Click a few times on the same spot.'), ...example('lettuce', 'cabbage', 'pumpkin')),
-      entry(cropIcon(crop('apple')), 'Trees', 'Buy a sapling once. It stays and bears fruit again and again.'),
-      entry(shovelIcon(), 'Shovel', 'Digs up a plant. Nothing comes back.'),
-      entry(buildingImage('market', 1), 'Market', 'Buying costs twice what selling brings. Empty shelves fill up again within two hours. From farm level 4 on, crops are dearer out of season, and selling a lot of the same lowers its price for a while. Dishes always keep theirs.'),
-      entry(noteIcon(), 'Orders', `The village pays more than the market. An order never runs out. Every tenth one brings a present. Send away what you do not like, and another comes after ${duration(SWAP_MS)}.`),
-      entry(seasonIcon(0), 'Seasons', `They begin at farm level ${SEASONS_AT} and last ${duration(SEASON_MS)} each. Outside you can only sow what is in season. What already grows still ripens. Trees rest until their time comes.`),
-      entry(buildingImage('greenhouse', 1), 'Greenhouse', `From farm level ${UPGRADES.greenhouse[0].farm}. Everything grows inside all year, trees as well.`),
-      entry(buildingImage('oak', 3), 'Old Oak', 'Gifts on its altar raise the farm level. That brings new crops, dishes and land. No building can be higher than the farm level.'),
-      entry(animalImage('coop'), 'Animals', 'Build a pen, then buy young ones at the market under Livestock. Drag feed into the trough. They give something after every meal, and every meal makes them older. Hungry ones just wait.'),
-      entry(itemIcon('egg'), 'Eggs', hinted('Click them, or press and sweep over the nests.')),
-      entry(itemIcon('milk'), 'Milk', 'Hold the udder and let go while the bar is in the green part.', ...[itemIcon('goat-milk')].map((i) => icon(i, 26))),
-      entry(cursorImage('shears'), 'Wool', 'Press and sweep over the sheep.'),
-      entry(itemIcon('truffle'), 'Truffles', 'Dig where the pig has found something.'),
-      entry(itemIcon('honey'), 'Honey', 'Drag the frames up out of the hive.'),
-      entry(buildingImage('butcher', 1), 'Butcher', 'Takes fully grown animals. With every level he uses more of them: hides, bones, and at last the liver, heart and kidneys.'),
-      entry(itemIcon('bone-meal'), 'Bone Meal', 'Bones from the mill in his workshop. Spread it on growing plants, and the next harvest brings one more.'),
-      entry(itemIcon('leather'), 'Leather', 'Tanned from hides in his workshop. Silo, barn and stables need it from level 6 on.'),
-      entry(fishImage('trout'), 'Fishing', hinted('At the jetty: hold the mouse to swing, let go to cast. Far out the fish are bigger and rarer. Click as soon as the float dives.')),
-      entry(fishImage('pike'), 'Winding in', 'Hold to wind, let go while the fish pulls, and keep the marker in the green part. If it gets away, just cast again.'),
-      entry(itemIcon('bait'), 'Bait', 'From feathers and wheat, at the Bait Bench in the workshop. Fish bite sooner, and rare ones more often. One is gone with every bite. You never need it.'),
-      entry(trapImage(), 'Fish traps', `Drag one into the water and pull it up after ${duration(TRAP_MS)}. It catches common fish, and works once.`),
-      entry(itemIcon('koi'), 'Fish ponds', `Drag two of a kind into a pond and feed them ${TANK.feed.n} corn. Sweep the net over the ${TANK.gives} young ones. The old two stay.`),
-      entry(buildingImage('farmhouse', 3), 'Kitchen', 'In the farmhouse. Every step of work makes the ingredients 30% more valuable. Different and finer ingredients give up to three stars.'),
-      entry(this.time, 'Speed up', 'Stop the marker in the green zone and a dish is ready a quarter sooner. One try per dish, a miss costs nothing.'),
-      entry(placeIcon(), 'More dishes at a time', 'Every station has its own places. Buy more with the plus next to its queue.'),
-      entry(hammerIcon(), 'Builder', 'Works on one building at a time. Hire more at the oak, from farm level 5. Work and plants go on while the game is closed.'),
-      entry(buildingImage('barn', 1), 'Silo and barn', hinted('The silo keeps crops, the barn everything from the kitchen and the animals. Click or drag stacks. Right click takes half, or puts down one.')),
-      entry(this.gem, 'Gems', 'Achievements bring them. There is nothing to buy with them yet, so just collect them.'),
-      entry(speakerIcon(true), 'Sound', 'In the menu: a slider for everything, for music, for sounds and for nature.'),
-      entry(bookIcon(), 'Keys', 'O Oak, F Farmhouse, J Jetty, G Greenhouse, R Orders, I Silo, B Barn, M Market, H this book, T achievements, N sound on or off, Esc back. In the field: 1 to 9 crops, 0 shovel, E seed drill, arrows to the next plot.'))];
+    const pages: Record<HowGroup, () => HTMLElement[]> = {
+      field: () => [
+        entry(cropIcon(CROPS[0]), 'Sow', 'Drag a crop from the bar across the soil. It takes one from your silo, and the harvest gives two back.'),
+        entry(cursorImage('hand'), 'Cut', hinted('Click every stalk.'), ...example('wheat', 'mint', 'sunflower')),
+        entry(cursorImage('hand'), 'Pick', hinted('Click every fruit.'), ...example('corn', 'tomato', 'grape')),
+        entry(cursorImage('grab'), 'Pull', 'Hold the plant and drag it up.', ...example('carrot', 'onion', 'potato')),
+        entry(cursorImage('hand'), 'Chop', hinted('Click a few times on the same spot.'), ...example('lettuce', 'cabbage', 'pumpkin')),
+        entry(toolPicture('can'), 'Water', hinted(`Click plants with a drop above them, or press and sweep. Every time saves ${WATER.saves * 100}% of the growing time, up to ${WATER.phases} times. The pump next to the field fills the can. Plants never dry out without you.`)),
+        entry(itemIcon('compost'), 'Weeds', hinted('Click them away. They turn into compost, and the plant next to them can be watered again.')),
+        entry(itemIcon('bone-meal'), 'Compost and Bone Meal', 'Spread it on growing plants, and the next harvest brings one more.'),
+        entry(cropIcon(crop('peas')), 'Good Soil', 'Whatever grows after peas or soybeans gives one more.', ...example('peas', 'soybean')),
+        entry(toolPicture('axe'), 'New Land', hinted('It is overgrown at first. Click stumps, rocks and bushes a few times. They leave logs, stones and compost.')),
+        entry(cropIcon(crop('apple')), 'Trees', 'Buy a sapling once. It stays and bears fruit again and again.'),
+        entry(shovelIcon(), 'Shovel', 'Digs up a plant. Nothing comes back.'),
+        entry(seasonIcon(0), 'Seasons', `They begin at farm level ${SEASONS_AT} and last ${duration(SEASON_MS)} each. Outside you can only sow what is in season. What already grows still ripens. Trees rest until their time comes.`),
+        entry(buildingImage('greenhouse', 1), 'Greenhouse', `From farm level ${UPGRADES.greenhouse[0].farm}. Everything grows inside all year, trees as well.`),
+      ],
+      craft: () => [
+        entry(woodsImage(), 'Woods', `From farm level ${WOODS_AT}, at the left end of the street.`),
+        entry(toolPicture('axe'), 'Felling', hinted(`Click a birch on the side it should fall to. A hit in the green counts double. Each one gives ${LOGS} logs, or ${CHAIN_LOGS} if it takes others down with it.`)),
+        entry(itemIcon('log'), 'Lying Trees', `Sweep over the boughs to cut them off. Sweep over the stumps to plant new trees: they need ${duration(SAPLING_MS)} instead of ${duration(REGROW_MS)}.`),
+        entry(toolPicture('pickaxe'), 'Boulders', `Hit them where they glitter. Each one gives ${STONES} stones.`),
+        entry(toolPicture('saw'), 'Saw', `In the toolshed. Pull it back and forth with long strokes, or load all logs and leave: alone it takes ${duration(SAW_MS)} for each. A log makes ${PLANKS_PER_LOG} planks.`),
+        entry(itemIcon('plank'), 'Planks and Stones', 'All buildings need them. The merchant sells what is missing. They lie in the yard and take no place in the barn.'),
+        entry(hammerIcon(), 'Builders', 'Each works on one building at a time. Hire more at the oak, from farm level 5. They go on while the game is closed.'),
+        entry(toolPicture('hammer'), 'Build It Yourself', `Every step by hand saves its share of the time. Leave whenever you like, the builders do the rest. Clean work brings back up to ${LEFTOVER * 100}% of the material.`),
+        entry(jobIcon('stones'), 'Stones', hinted('Pick some that fill the trench exactly. Click one again to take it out.')),
+        entry(jobIcon('beams'), 'Beams', 'Hold to pull, and let go at the line.'),
+        entry(jobIcon('boards'), 'Boards', 'Hit the nails right in the middle.'),
+        entry(jobIcon('roof'), 'Roof', 'Press and sweep, from the bottom row up.'),
+        entry(jobIcon('paint'), 'Paint', 'Choose a colour and sweep over the wall. It stays that way on your farm.'),
+        entry(lanternIcon(), 'Lanterns', 'They bring the Old Oak to its next level. Hold to pull one up, and let go at the hook.'),
+      ],
+      animals: () => [
+        entry(animalImage('coop'), 'Animals', 'Build a pen, then buy young ones at the market under Livestock. Drag feed into the trough. They give something after every meal, and every meal makes them older. Hungry ones just wait.'),
+        entry(itemIcon('egg'), 'Eggs', hinted('Click them, or press and sweep over the nests.')),
+        entry(itemIcon('milk'), 'Milk', 'Hold the udder and let go while the bar is in the green part.', ...[itemIcon('goat-milk')].map((i) => icon(i, 26))),
+        entry(cursorImage('shears'), 'Wool', 'Press and sweep over the sheep.'),
+        entry(itemIcon('truffle'), 'Truffles', 'Dig where the pig has found something.'),
+        entry(itemIcon('honey'), 'Honey', 'Drag the frames up out of the hive.'),
+        entry(buildingImage('butcher', 1), 'Butcher', 'Takes fully grown animals. With every level he uses more of them: hides, bones, and at last the liver, heart and kidneys.'),
+        entry(itemIcon('leather'), 'Leather', 'Tanned from hides in his workshop. Silo, barn and stables need it from level 6 on.'),
+      ],
+      water: () => [
+        entry(fishImage('trout'), 'Fishing', hinted('At the jetty: hold the mouse to swing, let go to cast. Far out the fish are bigger and rarer. Click as soon as the float dives.')),
+        entry(fishImage('pike'), 'Winding in', 'Hold to wind, let go while the fish pulls, and keep the marker in the green part. If it gets away, just cast again.'),
+        entry(itemIcon('bait'), 'Bait', 'From feathers and wheat, at the Bait Bench of the butcher. Fish bite sooner, and rare ones more often. One is gone with every bite. You never need it.'),
+        entry(trapImage(), 'Fish traps', `Drag one into the water and pull it up after ${duration(TRAP_MS)}. It catches common fish, and works once.`),
+        entry(itemIcon('koi'), 'Fish ponds', `Drag two of a kind into a pond and feed them ${TANK.feed.n} corn. Sweep the net over the ${TANK.gives} young ones. The old two stay.`),
+      ],
+      kitchen: () => [
+        entry(buildingImage('farmhouse', 3), 'Kitchen', 'In the farmhouse. Every step of work makes the ingredients 30% more valuable. Different and finer ingredients give up to three stars.'),
+        entry(this.time, 'Speed up', 'Stop the marker in the green zone and a dish is ready a quarter sooner. One try per dish, a miss costs nothing.'),
+        entry(placeIcon(), 'More dishes at a time', 'Every station has its own places. Buy more with the plus next to its queue.'),
+      ],
+      farm: () => [
+        entry(buildingImage('oak', 3), 'Old Oak', 'Gifts on its altar raise the farm level. That brings new crops, dishes and land. No building can be higher than the farm level.'),
+        entry(buildingImage('market', 1), 'Market', 'Buying costs twice what selling brings. Empty shelves fill up again within two hours. From farm level 4 on, crops are dearer out of season, and selling a lot of the same lowers its price for a while. Dishes always keep theirs.'),
+        entry(noteIcon(), 'Orders', `The village pays more than the market. An order never runs out. Every tenth one brings a present. Send away what you do not like, and another comes after ${duration(SWAP_MS)}.`),
+        entry(buildingImage('barn', 1), 'Silo and barn', hinted('The silo keeps crops, the barn everything from the kitchen and the animals. Click or drag stacks. Right click takes half, or puts down one.')),
+        entry(this.gem, 'Gems', 'Achievements bring them. There is nothing to buy with them yet, so just collect them.'),
+        entry(speakerIcon(true), 'Sound', 'In the menu: a slider for everything, for music, for sounds and for nature.'),
+        entry(bookIcon(), 'Keys', 'O Oak, F Farmhouse, W Woods, S Saw, J Jetty, G Greenhouse, R Orders, I Silo, B Barn, M Market, H this book, T achievements, N sound on or off, Esc back. In the field: 1 to 9 crops, 0 shovel, E seed drill, arrows to the next plot.'),
+      ],
+    };
+    return [this.tabs(HOW, this.how, (t) => { this.how = t; }, 'how'), h('div', { className: 'entries' }, ...pages[this.how]())];
   }
 
   private fact = (name: string, value: Child): HTMLElement => h('div', {}, h('small', {}, name), h('b', {}, value));

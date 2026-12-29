@@ -205,3 +205,24 @@ export function drawWorkshop(w: number, h: number, ground: number, front: number
   else { board(mid - 45, y - 34); window(mid - 78, y); shelf(mid - 24, y + 20); window(mid + 42, y); }
   return el;
 }
+
+const crates = new Map<boolean, string>();
+/** A crate with planks and stones, for farms from before there was any material. */
+export function crateImage(open: boolean): string {
+  let url = crates.get(open);
+  if (url) return url;
+  const { el, ctx: c } = canvas(48, 42), x = 6, y = 16, w = 36, h = 24;
+  rect(c, x - 3, y + h - 1, w + 6, 3, 'rgba(20,50,10,.25)');
+  if (open) {
+    [[10, 3, '#dba970'], [16, 0, '#c99560'], [22, 5, '#e6bd86']].forEach(([a, b, col]) => { rect(c, a as number, b as number, 5, 18, '#7a5232'); rect(c, (a as number) + 1, (b as number) + 1, 3, 17, col as string); rect(c, (a as number) + 1, (b as number) + 1, 3, 1, '#fbe3b8'); });
+    [[28, 9, 7], [34, 11, 6], [31, 5, 6]].forEach(([a, b, k]) => { rect(c, a, b + 1, k, k - 1, '#5d625c'); rect(c, a + 1, b, k - 2, k, '#5d625c'); rect(c, a + 1, b + 1, k - 2, k - 2, '#a9aea8'); rect(c, a + 1, b + 1, k - 3, 1, '#e2e6df'); });
+  }
+  rect(c, x, y, w, h, '#3a2314');
+  for (let j = 0; j < 4; j++) { rect(c, x + 1, y + 1 + j * 6, w - 2, 5, j % 2 ? '#c08a52' : '#c99560'); rect(c, x + 1, y + 1 + j * 6, w - 2, 1, '#dba970'); }
+  for (const a of [x + 1, x + w - 6]) { rect(c, a, y + 1, 5, h - 2, '#a8713f'); rect(c, a + 4, y + 1, 1, h - 2, '#6b4226'); for (const b of [y + 3, y + h - 6]) rect(c, a + 1, b, 2, 2, '#3a2314'); }
+  for (let i = 0; i < 24; i++) rect(c, x + 6 + i, y + h - 4 - Math.round(i * 0.75), 2, 3, '#a8713f');
+  // The lid leans on the side.
+  if (open) for (let j = 0; j < 27; j++) { const a = 5 - Math.round(j * 0.18); rect(c, a - 1, 13 + j, 6, 1, '#3a2314'); if (j && j < 26) { rect(c, a, 13 + j, 4, 1, '#c99560'); rect(c, a, 13 + j, 1, 1, '#fbe3b8'); } } else { rect(c, x - 2, y - 4, w + 4, 6, '#3a2314'); rect(c, x - 1, y - 3, w + 2, 4, '#dba970'); rect(c, x - 1, y - 3, w + 2, 1, '#fbe3b8'); }
+  crates.set(open, url = el.toDataURL());
+  return url;
+}
