@@ -9,8 +9,13 @@ export type PlantAction = 'cut' | 'pick' | 'pull' | 'chop';
 export type AnimalAction = 'feed' | 'gather' | 'milk' | 'shear' | 'dig' | 'draw';
 /** At the water: hold to swing and let go, click when the float dives, then hold and let go to wind in. */
 export type WaterAction = 'cast' | 'strike' | 'wind' | 'trap' | 'stock' | 'net';
-export type Action = PlantAction | AnimalAction | WaterAction;
-export const ACTIONS: readonly Action[] = ['cut', 'pick', 'pull', 'chop', 'feed', 'gather', 'milk', 'shear', 'dig', 'draw', 'cast', 'strike', 'wind', 'trap', 'stock', 'net'];
+/** Work with tools: water and weed the field, clear land, fell and saw birches, and everything on a building site. */
+export type WorkAction = 'water' | 'fill' | 'weed' | 'clear' | 'fell' | 'trim' | 'replant' | 'crack' | 'saw' | 'stones' | 'beams' | 'boards' | 'roof' | 'paint' | 'lantern';
+export type Action = PlantAction | AnimalAction | WaterAction | WorkAction;
+export const ACTIONS: readonly Action[] = [
+  'cut', 'pick', 'pull', 'chop', 'feed', 'gather', 'milk', 'shear', 'dig', 'draw', 'cast', 'strike', 'wind', 'trap', 'stock', 'net',
+  'water', 'fill', 'weed', 'clear', 'fell', 'trim', 'replant', 'crack', 'saw', 'stones', 'beams', 'boards', 'roof', 'paint', 'lantern',
+];
 
 /** Tools that harvest. The seed drill sows. */
 export type SweepTool = 'sickle' | 'fork' | 'basket' | 'golden';

@@ -15,12 +15,15 @@ import { CHEATS } from '../src/core/dev';
 import { newOrder, wishes } from '../src/core/orders';
 import { ALL_YEAR, OFF_SEASON, SEASONS_AT, SEASON_MS, type Season } from '../src/core/seasons';
 import { HARVEST } from '../src/core/harvest';
+import { billPrice } from '../src/core/materials';
 
 const MIN = 60_000;
 const SUPPLY = SUPPLY_AT[1];
 const T = START_PLOT * TILES_PER_PLOT; // first tile you own
 const stock = (g: Game) => [...g.state.silo, ...g.state.barn].filter((s): s is Stack => s !== null);
 const give = (id: string, n: number) => store(isGoodId(id) ? game.state.barn : game.state.silo, id, n);
+/** Enough planks and stones for anything. */
+const material = (n = 1_000): void => { game.state.yard.plank = game.state.yard.stone = n; };
 let clock: number;
 let game: Game;
 
@@ -224,6 +227,7 @@ describe('buildings', () => {
 
   it('wait for the farm level and for a free builder', () => {
     game.state.coins = 1e6;
+    material();
     expect(game.blocker('silo')).toBe('Needs farm level 2');
     expect(game.blocker('toolshed')).toBe('Needs farm level 3');
     game.state.buildings.oak = 2;
@@ -240,6 +244,7 @@ describe('buildings', () => {
 
   it('go up side by side once more builders are hired', () => {
     game.state.coins = 70_000;
+    material();
     game.state.buildings.oak = 4;
     expect(game.hireBuilder().ok).toBe(false);
     game.state.buildings.oak = 5;
@@ -258,6 +263,7 @@ describe('buildings', () => {
   it('take the plainest dishes for the oak', () => {
     game.state.buildings.oak = 2;
     game.state.coins = 1e6;
+    material();
     for (const [id, n] of [['potato', 10], ['tomato', 6], ['garden-soup*3', 2], ['garden-soup', 2]] as const) give(id, n);
     expect(game.startUpgrade('oak').ok).toBe(true);
     expect(stock(game)).toEqual([{ id: 'garden-soup*3', n: 1 }]);
@@ -758,7 +764,7 @@ describe('saves', () => {
   it('from earlier versions keep goods, land, crops and tools', () => {
     const { silo: _, buildings: _b, builds: _c, barn: _d, kitchen: _e, builders: _f, pens: _g, traps: _h, tanks: _i, caught: _j, ...rest } = game.state;
     const v1 = fromText(JSON.stringify({ ...rest, version: 1, xp: 185, coins: 77, barn: 0, stock: { wheat: 12, carrot: 3 } }), clock);
-    expect(v1).toMatchObject({ version: 9, coins: 77, builders: 1, buildings: { oak: 2, farmhouse: 2, silo: 1, barn: 1, toolshed: 0, butcher: 0, coop: 0 } });
+    expect(v1).toMatchObject({ version: 10, coins: 77, builders: 1, buildings: { oak: 2, farmhouse: 2, silo: 1, barn: 1, toolshed: 0, butcher: 0, coop: 0 } });
     expect(v1.silo.slice(0, 3)).toEqual([{ id: 'wheat', n: 12 }, { id: 'carrot', n: 3 }, null]);
     // level 14 with ten plots and the third barn
     const plots = game.state.plots.map((_, i) => i < 10);
@@ -1151,6 +1157,13 @@ describe('goals', () => {
 });
 
 describe('pace', () => {
+  /** Buys what is missing from the yard, like somebody who never goes to the woods. */
+  const raise = (id: BuildingId): void => {
+    const step = game.nextStep(id), bill = game.missing(id);
+    if (step && !game.buildOf(id) && game.state.coins >= step.coins + billPrice(bill)) game.buyMaterial(bill);
+    game.startUpgrade(id);
+  };
+
   /** Plays in two sittings of an hour a day: keeps and cooks what the oak wants next, sells the rest, and grows what is missing. */
   function play(until: number): { minutes: number; days: number; house: number }[] {
     const reached: { minutes: number; days: number; house: number }[] = [];
@@ -1210,9 +1223,9 @@ describe('pace', () => {
       if (fishing && !needJetty) for (let i = 0; i < 4; i++) { const b = game.bite('river', 0.5, false); if (b.ok) game.land(b.id, b.grams); }
       for (const f of FISH) game.sell(f.id, game.amount(f.id) - need(f.id));
       for (const p of PENS) herdWork(p.id, need, pens.has(p.id), wallet, step?.coins ?? 0);
-      if (urgent) game.startUpgrade(urgent);
-      game.startUpgrade('oak');
-      if (!urgent && (!step || game.state.coins > step.coins)) for (const id of ['farmhouse', 'silo', 'toolshed', 'barn', 'market', 'greenhouse', 'coop', 'cowbarn'] as const) game.startUpgrade(id);
+      if (urgent) raise(urgent);
+      raise('oak');
+      if (!urgent && (!step || game.state.coins > step.coins)) for (const id of ['farmhouse', 'silo', 'toolshed', 'barn', 'market', 'greenhouse', 'coop', 'cowbarn'] as const) raise(id);
       // What does not grow right now comes from the market, as soon as there is money for it.
       for (const c of open) if (!game.inSeason(c) && need(c.id) > game.amount(c.id)) {
         const spare = game.state.coins - (step ? step.coins * 0.3 : 0);
@@ -1223,7 +1236,7 @@ describe('pace', () => {
       game.state.orders.forEach((o, i) => { if (isOrder(o) && o.needs.every((k) => game.amountAny(k.id) >= k.n + need(k.id))) game.deliver(i); });
       for (const i of tiles) if (!game.harvest(i).ok && game.isRipe(i)) game.sell('wheat', 10);
       for (const i of tiles) if (game.state.tiles[i]?.regrow && !need(game.state.tiles[i]!.crop)) game.uproot(i);
-      if (game.nextPlot !== undefined && !urgent) game.buyPlot();
+      if (game.nextPlot !== undefined && !urgent && game.buyPlot().ok) game.state.wild.forEach((_, i) => game.clear(i));
       if (!urgent) for (const [id] of dishes) if (game.state.coins > (step?.coins ?? 0) + (game.nextPlace(recipe(id).station)?.coins ?? 0)) game.buyPlace(recipe(id).station);
       if (!urgent) game.hireBuilder();
       // feed for the pens

@@ -1,4 +1,5 @@
 import type { PenId } from './animals';
+import { billPrice, type Bill } from './materials';
 
 /** The field is a grid of plots, each plot is a small grid of tiles. */
 export const PLOT_COLS = 4;
@@ -21,8 +22,10 @@ export const START_COINS = 50;
 export const START_WHEAT = 10;
 /** Units per harvested tile. Sowing takes one. */
 export const YIELD = 2;
-/** Bone meal adds this to the next harvest of a tile. */
+/** Bone meal or compost adds this to the next harvest of a tile. */
 export const BONE_MEAL = 1;
+/** So does the soil that peas and soybeans leave behind. */
+export const RICH_SOIL = 1;
 
 /** The market sells for this many times the price it pays. */
 export const BUY_FACTOR = 2;
@@ -75,12 +78,15 @@ export interface Step {
   coins: number;
   /** The oak asks for all kinds of goods, big buildings for leather. */
   goods: readonly { id: string; n: number }[];
+  /** From the yard. */
+  material: Bill;
+  /** How long the builders need on their own. */
   minutes: number;
 }
 
 type StepRow = [farm: number, coins: number, minutes: number, ...goods: [string, number][]];
 const steps = (first: number, rows: StepRow[]): Step[] =>
-  rows.map(([farm, coins, minutes, ...goods], i) => ({ level: first + i, farm, coins, minutes, goods: goods.map(([id, n]) => ({ id, n })) }));
+  rows.map(([farm, coins, minutes, ...goods], i) => ({ level: first + i, farm, coins, minutes, goods: goods.map(([id, n]) => ({ id, n })), material: [] }));
 
 /** Silo, barn and pens need leather from level 6 on. */
 const LEATHER: Record<number, number> = { 6: 2, 7: 3, 8: 4, 9: 5, 10: 6 };
@@ -91,10 +97,10 @@ const PEN_MINUTES = [3, 8, 20, 40, 70, 120, 200, 300, 420, 560];
 const penSteps = (farm: number, coins: number): Step[] => steps(1, PEN_COST.map((k, i): StepRow => [Math.max(farm, i + 1), niceRound(coins * k), PEN_MINUTES[i]]));
 
 /**
- * What upgrades cost. The oak also wants goods, always from the farm level before,
+ * What a building is worth, all in coins. The oak also wants goods, always from the farm level before,
  * so new crops and recipes are used right away. Nothing takes longer than 16 hours.
  */
-export const UPGRADES: Record<BuildingId, readonly Step[]> = {
+const WORTH: Record<BuildingId, readonly Step[]> = {
   oak: steps(2, [
     [1, 60, 2, ['carrot', 6], ['lettuce', 4], ['bread', 2]],
     [2, 250, 10, ['potato', 10], ['tomato', 6], ['garden-soup', 3]],
@@ -127,6 +133,35 @@ export const UPGRADES: Record<BuildingId, readonly Step[]> = {
   pigpen: withLeather(penSteps(6, 900)),
   hives: penSteps(7, 1_200),
 };
+
+/** Planks and stones of an upgrade that is worth so many coins, by farm level. Others need more or less, depending on their price. */
+const TYPICAL: readonly { coins: number; plank: number; stone: number }[] = [
+  { coins: 90, plank: 12, stone: 3 }, { coins: 90, plank: 12, stone: 3 }, { coins: 90, plank: 12, stone: 3 }, { coins: 275, plank: 22, stone: 20 }, { coins: 650, plank: 26, stone: 22 }, { coins: 1_400, plank: 30, stone: 24 },
+  { coins: 3_000, plank: 34, stone: 26 }, { coins: 6_000, plank: 38, stone: 28 }, { coins: 11_000, plank: 42, stone: 30 }, { coins: 18_000, plank: 46, stone: 32 }, { coins: 30_000, plank: 50, stone: 34 },
+];
+/** Planks for the oak on top of its price, by level. */
+const OAK_PLANKS: readonly number[] = [0, 0, 0, 12, 16, 20, 24, 28, 32, 36, 40];
+
+/** Part of the worth is paid in material. The coins fall by what the merchant asks for it, so buying everything costs the same. */
+function withMaterial(id: BuildingId, s: Step): Step {
+  if (id === 'oak') return { ...s, material: OAK_PLANKS[s.level] ? [{ id: 'plank', n: OAK_PLANKS[s.level] }] : [] };
+  // Dear ones take more, but not so much more that the woods could not keep up.
+  const t = TYPICAL[s.farm], k = (s.coins / t.coins) ** 0.6;
+  const material: Bill = [{ id: 'plank', n: Math.max(4, Math.round(t.plank * k)) }, { id: 'stone', n: Math.max(2, Math.round(t.stone * k)) }];
+  return { ...s, material, coins: niceRound(s.coins - billPrice(material)) };
+}
+/** What upgrades cost. */
+export const UPGRADES = Object.fromEntries(Object.entries(WORTH).map(([id, list]) => [id, list.map((s) => withMaterial(id as BuildingId, s))])) as unknown as Record<BuildingId, readonly Step[]>;
+
+/** Whoever builds by hand does it in a few steps: small jobs have three, new buildings four, big ones five. */
+export const handSteps = (s: Step): number => (s.minutes > 120 ? 5 : s.minutes > 15 || s.level === 1 ? 4 : 3);
+/** Up to this part of the material is left over when every step was done cleanly. */
+export const LEFTOVER = 0.2;
+/** Colours to choose from after building by hand. The first one leaves everything as it is. */
+export const PAINTS = 8;
+
+/** Material for the next two buildings, for farms from before there was any. */
+export const crateFor = (level: number): Bill => (level < 2 ? [] : [{ id: 'plank', n: TYPICAL[level].plank * 2 }, { id: 'stone', n: TYPICAL[level].stone * 2 }]);
 
 export const BUILDING_NAMES: Record<BuildingId, string> = { oak: 'Old Oak', farmhouse: 'Farmhouse', silo: 'Silo', barn: 'Barn', market: 'Market', toolshed: 'Toolshed', butcher: 'Butcher', jetty: 'Jetty', greenhouse: 'Greenhouse', coop: 'Chicken Coop', cowbarn: 'Cow Barn', goatshed: 'Goat Shed', fold: 'Sheep Fold', pigpen: 'Pig Pen', hives: 'Beehives' };
 

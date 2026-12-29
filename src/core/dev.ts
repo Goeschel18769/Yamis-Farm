@@ -3,6 +3,7 @@ import { CROPS, crop, growMs } from './crops';
 import type { Game } from './game';
 import { GOODS } from './goods';
 import { PENS, anyLook, pen } from './animals';
+import { MATERIALS } from './materials';
 import { DISHES } from './recipes';
 import { store } from './state';
 
@@ -31,6 +32,8 @@ export const CHEATS: readonly { name: string; run: (game: Game) => void }[] = [
       for (const t of [...s.traps, ...s.tanks]) if (t?.done !== undefined) t.done = Math.min(t.done, g.now());
       for (const o of s.orders) if ('until' in o) o.until = Math.min(o.until, g.now());
       for (const k of Object.values(s.kitchen)) for (const j of k.jobs) j.start = j.done = Math.min(j.done, g.now());
+      for (const t of [...s.trees, ...s.boulders]) if (t) t.done = Math.min(t.done, g.now());
+      s.saw.from = 0;
     });
     g.settle();
   } },
@@ -45,6 +48,8 @@ export const CHEATS: readonly { name: string; run: (game: Game) => void }[] = [
     g.settle();
   } },
   { name: '+10,000 coins', run: (g) => g.edit((s) => { s.coins += 10_000; }) },
+  { name: '+100 material', run: (g) => g.edit((s) => { for (const m of MATERIALS) s.yard[m.id] += 100; }) },
+  { name: 'Weeds', run: (g) => g.edit((s) => { for (const t of s.tiles) if (t && Math.random() < 0.4) t.weed = true; }) },
   { name: 'Ripen all', run: (g) => g.edit((s) => { for (const t of s.tiles) if (t) t.at = Math.min(t.at, g.now() - growMs(crop(t.crop))); }) },
   { name: 'All land', run: (g) => g.edit((s) => { while (g.nextPlot !== undefined) s.plots[g.nextPlot] = true; }) },
   { name: 'All places', run: (g) => g.edit((s) => { for (const k of Object.values(s.kitchen)) k.places = MAX_PLACES; }) },

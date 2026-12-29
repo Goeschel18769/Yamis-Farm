@@ -2,10 +2,11 @@ import { PENS } from './animals';
 import { CROPS } from './crops';
 import { FISH, fish } from './fish';
 import type { Game } from './game';
+import { ROW } from './materials';
 import { DISHES, starsOf } from './recipes';
 
-export type GoalGroup = 'field' | 'kitchen' | 'animals' | 'water' | 'village';
-export const GOAL_GROUPS: readonly (readonly [GoalGroup, string])[] = [['field', 'Field'], ['kitchen', 'Kitchen'], ['animals', 'Animals'], ['water', 'Water'], ['village', 'Village']];
+export type GoalGroup = 'field' | 'kitchen' | 'animals' | 'water' | 'village' | 'craft';
+export const GOAL_GROUPS: readonly (readonly [GoalGroup, string])[] = [['field', 'Field'], ['kitchen', 'Kitchen'], ['animals', 'Animals'], ['water', 'Water'], ['village', 'Village'], ['craft', 'Handiwork']];
 
 /** Something to reach once. It pays gems, the second currency. */
 export interface Goal {
@@ -13,7 +14,7 @@ export interface Goal {
   group: GoalGroup;
   name: string;
   text: string;
-  /** Picture: an item, or "building:oak", "animal:coop", "fish:trout", or one of a few symbols. */
+  /** Picture: an item or a material, or "building:oak", "animal:coop", "fish:trout", "tool:axe", or one of a few symbols. */
   icon: string;
   target: number;
   gems: number;
@@ -82,6 +83,17 @@ const ROWS: Record<GoalGroup, Row[]> = {
     ['Mighty Oak', 'Reach farm level #', 'building:oak:10', 10, 100, (g) => g.level],
     ['Full Circle', 'Live through all # seasons', 'season', 4, 20, (g) => (g.season === undefined ? 0 : Math.min(4, g.state.seen + 1))],
   ],
+  craft: [
+    ['Rainmaker', 'Water # plants', 'tool:can', 200, 10, (g) => g.state.counts.watered],
+    ['Tidy Rows', 'Pull # weeds', 'compost', 30, 10, (g) => g.state.counts.weeded],
+    ['New Ground', 'Clear away # stumps, rocks and bushes', 'stone', 30, 10, (g) => g.state.counts.cleared],
+    ['First Swing', 'Fell a tree', 'log', 1, 5, (g) => g.state.counts.felled],
+    ['Timber', 'Fell # trees', 'tool:axe', 250, 20, (g) => g.state.counts.felled],
+    ['Domino', 'Bring down a whole row of # trees with one of them', 'building:woods', ROW, 20, (g) => g.state.counts.row],
+    ['Do It Yourself', 'Finish a building by hand', 'tool:hammer', 1, 5, (g) => g.state.counts.handmade],
+    ['Master Builder', 'Finish # buildings by hand', 'plank', 40, 50, (g) => g.state.counts.handmade],
+    ['Light It Up', 'Hang # lanterns in the old oak', 'lantern', 25, 20, (g) => g.state.counts.lanterns],
+  ],
 };
 
 export const GOALS: readonly Goal[] = GOAL_GROUPS.flatMap(([group]) => ROWS[group].map(([name, text, icon, target, gems, value]) => ({
@@ -89,6 +101,6 @@ export const GOALS: readonly Goal[] = GOAL_GROUPS.flatMap(([group]) => ROWS[grou
 })));
 export const goal = (id: string): Goal => GOALS.find((g) => g.id === id)!;
 
-/** What is counted only for goals. */
-export type Count = 'hits' | 'gathered' | 'spread' | 'traps' | 'netted';
-export const COUNTS: readonly Count[] = ['hits', 'gathered', 'spread', 'traps', 'netted'];
+/** What is counted only for goals. "row" is the longest row of trees that came down in one go. */
+export const COUNTS = ['hits', 'gathered', 'spread', 'traps', 'netted', 'watered', 'weeded', 'cleared', 'felled', 'row', 'sawn', 'handmade', 'lanterns'] as const;
+export type Count = (typeof COUNTS)[number];

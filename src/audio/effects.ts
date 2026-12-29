@@ -3,7 +3,9 @@ import type { PenId } from '../core/animals';
 import { hertz, hiss, tone, type Desk } from './synth';
 
 /** Sounds that do not belong to a rule of the game. */
-type Extra = 'tap' | 'open' | 'shut' | 'step' | 'grab' | 'no' | 'built' | 'season' | 'goal' | 'chop-hit' | 'part' | 'squirt' | 'snip' | 'dig' | 'swing' | 'plop' | 'dive' | 'strike' | 'reel' | 'tug' | 'escape' | 'rare';
+type Extra =
+  | 'tap' | 'open' | 'shut' | 'step' | 'grab' | 'no' | 'built' | 'season' | 'goal' | 'chop-hit' | 'part' | 'squirt' | 'snip' | 'dig' | 'swing' | 'plop' | 'dive' | 'strike' | 'reel' | 'tug' | 'escape' | 'rare'
+  | 'creak' | 'timber' | 'pickaxe' | 'rasp' | 'nail' | 'dull' | 'brush' | 'brick' | 'shingle' | 'hoist' | 'light';
 export type EffectId = Act | Extra;
 
 type Effect = (d: Desk, t: number) => void;
@@ -104,6 +106,30 @@ export const EFFECTS: Record<EffectId, Effect> = {
   haul: (d, t) => { splash(d, t, 0.18, 0.5); notes(d, t + 0.2, [72, 79], 0.09, 0.09); },
   stock: (d, t) => { splash(d, t, 0.195, 0.3); splash(d, t + 0.17, 0.15, 0.25); },
   net: (d, t) => { splash(d, t, 0.16, 0.45); notes(d, t + 0.15, [76, 81], 0.08, 0.08, 0.3); },
+
+  // work with tools
+  water: (d, t) => { hiss(d, t, { len: 0.24, vol: 0.1, from: about(2_800, 0.2), to: 1_700, q: 1, attack: 0.04 }); for (let k = 0; k < 3; k++) tone(d, t + Math.random() * 0.2, { from: about(800, 0.3), to: 1_300, len: 0.04, vol: 0.04 }); },
+  fill: (d, t) => { hiss(d, t, { len: 0.55, vol: 0.12, from: 700, to: 1_900, q: 1.2, attack: 0.08 }); for (let k = 0; k < 6; k++) tone(d, t + k * 0.08, { from: 340 + k * 70, to: 460 + k * 90, len: 0.07, vol: 0.07 }); },
+  weed: (d, t) => { rustle(d, t, 0.13); earth(d, t + 0.04, 0.12); pop(d, t + 0.08, 330, 0.12); },
+  clear: (d, t) => { earth(d, t, 0.26); knock(d, t, 150, 0.22); notes(d, t + 0.12, [67, 74], 0.07, 0.07, 0.25); },
+  creak: (d, t) => { for (let k = 0; k < 5; k++) tone(d, t + k * 0.09, { from: about(240, 0.25), to: 160, len: 0.07, vol: 0.1, type: 'sawtooth', soft: 900 }); },
+  timber: (d, t) => { tone(d, t, { from: 110, to: 42, len: 0.3, vol: 0.42 }); hiss(d, t, { len: 0.35, vol: 0.26, from: 700, to: 250, q: 0.6 }); for (let k = 0; k < 4; k++) hiss(d, t + 0.05 + k * 0.05, { len: 0.06, vol: 0.11, from: about(3_000, 0.3), q: 0.8 }); },
+  fell: (d, t) => { for (const k of [0, 1]) { knock(d, t + k * 0.1, 300 - k * 40, 0.16); tone(d, t + k * 0.1, { from: 170, to: 120, len: 0.1, vol: 0.1 }); } notes(d, t + 0.2, [74, 79], 0.07, 0.06, 0.25); },
+  replant: (d, t) => { earth(d, t, 0.2); pop(d, t + 0.1, 300, 0.13); notes(d, t + 0.18, [76, 83], 0.08, 0.05, 0.3); },
+  pickaxe: (d, t) => { tone(d, t, { from: about(2_100), to: 1_500, len: 0.07, vol: 0.05, type: 'triangle' }); hiss(d, t, { len: 0.05, vol: 0.22, from: about(1_500, 0.2), q: 0.9 }); tone(d, t, { from: 190, to: 110, len: 0.07, vol: 0.14 }); },
+  crack: (d, t) => { tone(d, t, { from: 150, to: 60, len: 0.22, vol: 0.34 }); for (let k = 0; k < 5; k++) hiss(d, t + k * 0.05, { len: 0.06, vol: 0.18 - k * 0.025, from: about(1_100, 0.35), q: 0.9 }); notes(d, t + 0.22, [67, 74], 0.07, 0.06, 0.25); },
+  load: (d, t) => { for (const k of [0, 1, 2]) knock(d, t + k * 0.09, 240 + k * 30, 0.15); },
+  rasp: (d, t) => { hiss(d, t, { len: 0.17, vol: 0.17, from: about(1_500, 0.1), to: about(2_300, 0.1), q: 1.4, attack: 0.04 }); tone(d, t, { from: about(190, 0.08), to: 230, len: 0.15, vol: 0.05, type: 'sawtooth', soft: 700, attack: 0.03 }); },
+  plank: (d, t) => { knock(d, t, 420, 0.13); knock(d, t + 0.08, 520, 0.12); notes(d, t + 0.12, [79], 0, 0.05, 0.2); },
+  nail: (d, t) => { tone(d, t, { from: about(900), to: 620, len: 0.05, vol: 0.12, type: 'triangle' }); tone(d, t, { from: 210, to: 130, len: 0.07, vol: 0.18 }); hiss(d, t, { len: 0.025, vol: 0.2, from: 2_600, q: 1 }); },
+  dull: (d, t) => { tone(d, t, { from: 420, to: 300, len: 0.1, vol: 0.12, type: 'triangle', soft: 900 }); hiss(d, t, { len: 0.03, vol: 0.12, from: 1_800, q: 1 }); },
+  brush: (d, t) => hiss(d, t, { len: 0.16, vol: 0.08, from: about(2_400, 0.2), to: 3_200, q: 0.8, attack: 0.05 }),
+  brick: (d, t) => { tone(d, t, { from: 170, to: 95, len: 0.12, vol: 0.24 }); hiss(d, t, { len: 0.09, vol: 0.18, from: 800, q: 0.7 }); },
+  shingle: (d, t) => { knock(d, t, about(520, 0.1), 0.1); hiss(d, t, { len: 0.03, vol: 0.08, from: 2_200, q: 1 }); },
+  hoist: (d, t) => { tone(d, t, { from: about(300, 0.1), to: 340, len: 0.05, vol: 0.06, type: 'sawtooth', soft: 800 }); hiss(d, t, { len: 0.02, vol: 0.08, from: about(2_600, 0.2), q: 3 }); },
+  light: (d, t) => { hiss(d, t, { len: 0.12, vol: 0.1, from: 3_200, to: 5_500, q: 0.8, attack: 0.02 }); notes(d, t + 0.06, [79, 86, 91], 0.07, 0.08, 0.7); },
+  craft: (d, t) => { knock(d, t, 260, 0.14); notes(d, t + 0.06, [72, 76, 79], 0.07, 0.1, 0.35); },
+  crate: (d, t) => { tone(d, t, { from: about(220, 0.1), to: 150, len: 0.12, vol: 0.12, type: 'sawtooth', soft: 900 }); knock(d, t + 0.1, 240, 0.16); notes(d, t + 0.18, [67, 72, 76], 0.08, 0.1, 0.4); },
 };
 
 /** Animals talk while they eat, and now and then for no reason. Kept short and round, like everything else here. */

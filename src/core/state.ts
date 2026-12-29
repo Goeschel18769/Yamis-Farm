@@ -1,16 +1,17 @@
 import {
-  CHEST_COLS, CHEST_ROWS, BUILDERS, GLASS_PLOTS, GLUT, MAX_PLACES, ORDERS_AT, PLOTS_AT, PRESENT_EVERY, PLOT_COUNT, START_COINS, START_PLACES, START_PLOT, START_WHEAT, STORE_AT, SUPPLY_AT, SWAP_MS, TILE_COUNT, TILES_PER_PLOT, UPGRADES, isGlassPlot,
-  type BuildingId,
+  CHEST_COLS, CHEST_ROWS, BUILDERS, GLASS_PLOTS, GLUT, MAX_PLACES, ORDERS_AT, PAINTS, PLOTS_AT, PRESENT_EVERY, PLOT_COUNT, START_COINS, START_PLACES, START_PLOT, START_WHEAT, STORE_AT, SUPPLY_AT, SWAP_MS, TILE_COUNT, TILES_PER_PLOT, UPGRADES,
+  crateFor, handSteps, isGlassPlot, type BuildingId,
 } from './balance';
 import { BREEDING, LOOKS, MAX_NAME, PENS, type PenId } from './animals';
 import { CROPS, crop, isCropId } from './crops';
 import { FISH, MAX_TANKS, TANKS_AT, TRAPS_AT, TRAP_MS, canBreed, fish, isWaterId, tankMs, water, type WaterId } from './fish';
 import { COUNTS, GOALS, type Count } from './goals';
 import { ACTIONS, HARVEST, type Action } from './harvest';
+import { BOULDERS, MATERIALS, REGROW_MS, TREES, WATER, WEED_MS, isWildKind, type MaterialId, type WildKind } from './materials';
 import { DISHES, STATIONS, baseOf, isDishId, isGoodId, recipe, type StationId } from './recipes';
 import { SEASON_MS, YEAR_MS, seasonCount } from './seasons';
 
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 
 export interface Tile {
   crop: string;
@@ -20,8 +21,14 @@ export interface Tile {
   regrow?: true;
   /** Bit mask of the parts already taken off a ripe plant. */
   picked?: number;
-  /** Bone meal was spread here. */
+  /** Bone meal or compost was spread here. */
   meal?: true;
+  /** It grows in soil that peas or soybeans left behind. */
+  rich?: true;
+  /** Bit mask of the phases of growing that were watered. */
+  wet?: number;
+  /** A weed came up next to it. */
+  weed?: true;
 }
 
 export interface Animal {
@@ -88,6 +95,16 @@ export interface Build {
   id: BuildingId;
   start: number;
   done: number;
+  /** Steps that were done by hand, and how clean each of them was, from 0 to 1. */
+  hand?: number[];
+}
+
+/** A tree or boulder that is gone, and when there is another one. */
+export interface Regrow {
+  from: number;
+  done: number;
+  /** Somebody planted a sapling. */
+  planted?: true;
 }
 
 export interface Job {
@@ -145,7 +162,25 @@ export interface State {
   saplings: number;
   plots: boolean[];
   tiles: (Tile | null)[];
-  /** Harvest gestures the player has done before. */
+  /** What has to be cleared before anything can be sown there. */
+  wild: (WildKind | null)[];
+  /** Tiles with rich soil that wait for the next crop. */
+  rich: number[];
+  /** Water left in the can, and when the next weed comes up. */
+  can: number;
+  weedAt: number;
+  /** Logs, planks, stones and compost. */
+  yard: Record<MaterialId, number>;
+  /** What stands in the woods is null. */
+  trees: (Regrow | null)[];
+  boulders: (Regrow | null)[];
+  /** Logs the saw cuts on its own, and since when it is at the first of them. */
+  saw: { logs: number; from: number };
+  /** Colours chosen after building by hand. */
+  paint: Partial<Record<BuildingId, number>>;
+  /** A crate of material for a farm that is older than the woods. It waits to be opened. */
+  crate: { id: MaterialId; n: number }[];
+  /** Gestures the player has done before. */
   learned: Action[];
   stats: { sown: number; harvested: number; earned: number; cooked: number };
   savedAt: number;
@@ -179,7 +214,7 @@ export function newState(now: number): State {
     taken: [],
     grown: [],
     dishes: [],
-    counts: { hits: 0, gathered: 0, spread: 0, traps: 0, netted: 0 },
+    counts: Object.fromEntries(COUNTS.map((k) => [k, 0])) as State['counts'],
     // Everything that has no first upgrade stands there from the start.
     buildings: Object.fromEntries(Object.entries(UPGRADES).map(([id, list]) => [id, list[0].level - 1])) as State['buildings'],
     builders: 1,
@@ -200,6 +235,16 @@ export function newState(now: number): State {
     saplings: 0,
     plots: Array.from({ length: PLOT_COUNT }, (_, i) => i === START_PLOT),
     tiles: Array.from({ length: TILE_COUNT }, () => null),
+    wild: Array.from({ length: PLOT_COUNT * TILES_PER_PLOT }, () => null),
+    rich: [],
+    can: WATER.can,
+    weedAt: now + WEED_MS,
+    yard: Object.fromEntries(MATERIALS.map((m) => [m.id, 0])) as State['yard'],
+    trees: Array.from({ length: TREES }, () => null),
+    boulders: Array.from({ length: BOULDERS }, () => null),
+    saw: { logs: 0, from: now },
+    paint: {},
+    crate: [],
     learned: [],
     stats: { sown: 0, harvested: 0, earned: 0, cooked: 0 },
     savedAt: now,
@@ -269,6 +314,10 @@ function upgrade(input: Record<string, unknown>): Record<string, unknown> {
     const jobs = isRecord(raw.kitchen) ? Object.values(raw.kitchen).flatMap((k) => (isRecord(k) ? ids(k.jobs, 'dish') : [])) : [];
     raw = { ...raw, grown: ids(raw.silo, 'id'), dishes: [...ids(raw.barn, 'id'), ...jobs].map((id) => (typeof id === 'string' ? baseOf(id) : id)) };
   }
+  if (typeof raw.version === 'number' && raw.version < 10) {
+    // Version 10 brought material. Whoever built without it so far gets some to begin with.
+    raw = { ...raw, crate: crateFor(Math.min(count(isRecord(raw.buildings) ? raw.buildings.oak : 1), UPGRADES.oak.at(-1)!.level)) };
+  }
   // Version 6 brought animals, version 7 fish, version 8 seasons and orders. Older saves simply have none.
   return raw;
 }
@@ -313,8 +362,29 @@ export function parseState(input: unknown, now: number): State {
     if (!step || state.builds.some((o) => o.id === id)) continue;
     // A computer clock that was set back would make the work take forever.
     const start = Math.min(count(b.start, now), now);
-    state.builds.push({ id, start, done: Math.min(count(b.done), start + step.minutes * 60_000) });
+    const hand = Array.isArray(b.hand) ? b.hand.slice(0, handSteps(step) - 1).map((k: unknown) => (typeof k === 'number' && k >= 0 && k <= 1 ? k : 0)) : [];
+    state.builds.push({ id, start, done: Math.min(count(b.done), start + step.minutes * 60_000), ...(hand.length && { hand }) });
   }
+  if (isRecord(raw.yard)) for (const m of MATERIALS) state.yard[m.id] = count(raw.yard[m.id]);
+  if (Array.isArray(raw.crate)) for (const m of MATERIALS) {
+    const n = Math.min(raw.crate.reduce<number>((sum, k: unknown) => sum + (isRecord(k) && k.id === m.id ? count(k.n) : 0), 0), 500);
+    if (n) state.crate.push({ id: m.id, n });
+  }
+  const regrow = (list: unknown, size: number): State['trees'] => Array.from({ length: size }, (_, i) => {
+    const t: unknown = Array.isArray(list) ? list[i] : null;
+    if (!isRecord(t)) return null;
+    const from = Math.min(count(t.from, now), now);
+    return { from, done: Math.min(count(t.done), from + REGROW_MS), ...(t.planted === true && { planted: true as const }) };
+  });
+  state.trees = regrow(raw.trees, TREES);
+  state.boulders = regrow(raw.boulders, BOULDERS);
+  if (isRecord(raw.saw)) state.saw = { logs: count(raw.saw.logs), from: Math.min(count(raw.saw.from, now), now) };
+  if (isRecord(raw.paint)) for (const id of Object.keys(UPGRADES) as BuildingId[]) {
+    const k = count(raw.paint[id]);
+    if (k > 0 && k < PAINTS) state.paint[id] = k;
+  }
+  state.can = Math.min(count(raw.can, WATER.can), WATER.can);
+  state.weedAt = Math.min(count(raw.weedAt, now + WEED_MS), now + WEED_MS);
   state.silo = readChest(raw.silo, isCropId);
   state.barn = readChest(raw.barn, isGoodId);
   if (isRecord(raw.kitchen)) for (const { id } of STATIONS) {
@@ -390,18 +460,21 @@ export function parseState(input: unknown, now: number): State {
   }
   const { plots, tiles } = raw as { plots: unknown[]; tiles: unknown[] };
   state.plots = state.plots.map((start, i) => start || plots[i] === true);
+  if (Array.isArray(raw.wild)) state.wild = state.wild.map((_, i) => { const k = (raw.wild as unknown[])[i]; return isWildKind(k) && state.plots[Math.floor(i / TILES_PER_PLOT)] ? k : null; });
   state.tiles = state.tiles.map((_, i) => {
     const t: unknown = tiles[i];
-    if (!ownsPlot(state, Math.floor(i / TILES_PER_PLOT)) || !isRecord(t) || !isCropId(t.crop)) return null;
+    if (!ownsPlot(state, Math.floor(i / TILES_PER_PLOT)) || state.wild[i] || !isRecord(t) || !isCropId(t.crop)) return null;
     const { plant } = crop(t.crop);
     // A computer clock that was set back would leave plants stuck in the future.
     // Only trees wait for a season that is still to come.
     const tile: Tile = { crop: t.crop, at: Math.min(count(t.at, now), plant === 'tree' && state.spring !== undefined && !isGlassPlot(Math.floor(i / TILES_PER_PLOT)) ? now + YEAR_MS - SEASON_MS : now) };
     if (t.regrow === true && plant === 'tree') tile.regrow = true;
-    if (t.meal === true) tile.meal = true;
-    const picked = count(t.picked);
+    for (const k of ['meal', 'rich', 'weed'] as const) if (t[k] === true) tile[k] = true;
+    const picked = count(t.picked), wet = count(t.wet);
     if (picked > 0 && picked < 2 ** HARVEST[plant].parts - 1) tile.picked = picked;
+    if (wet > 0 && wet < 2 ** WATER.phases) tile.wet = wet;
     return tile;
   });
+  if (Array.isArray(raw.rich)) state.rich = state.tiles.map((_, i) => i).filter((i) => (raw.rich as unknown[]).includes(i) && ownsPlot(state, Math.floor(i / TILES_PER_PLOT)) && !state.tiles[i]);
   return state;
 }
