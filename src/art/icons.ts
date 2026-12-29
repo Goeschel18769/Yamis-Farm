@@ -1,6 +1,7 @@
 import { crop, isCropId, type Crop, type IconShape } from '../core/crops';
 import { isFishId } from '../core/fish';
 import { good, isRawId, type Good, type GoodShape } from '../core/goods';
+import { isMaterialId, type MaterialId } from '../core/materials';
 import { isFree, recipe } from '../core/recipes';
 import type { Season } from '../core/seasons';
 import { dishIcon } from './kitchen';
@@ -40,6 +41,22 @@ const GOODS: Record<GoodShape, string> = {
   leather: '..........|..111111..|.13333331.|1322222131|1321112131|1321212131|1321222131|1322111131|.13333331.|..111111..',
   meal: '...cc.c...|...ccc....|....bb....|..c1111c..|.c111111c.|.c133111c.|.c131112c.|.c111122c.|.cc1122cc.|..cccccc..',
 };
+
+const MATERIAL: Record<MaterialId, [shape: string, colors: Record<string, string>]> = {
+  log: ['......222.|....221112|..22111412|.211411112|2332111122|2353211422|235532122.|23553222..|.2332.....|..22......', { 1: '#f0ecdf', 2: '#5f584a', 3: '#eec98f', 4: '#6a6458', 5: '#b9824a' }],
+  plank: ['........22|......2231|....223112|..22311223|2231122311|3112231122|122311222.|2311222...|1222......|22........', { 1: '#dba970', 2: '#7a5532', 3: '#fbd9a4' }],
+  stone: ['..........|...2222...|..233112..|.23311112.|2331111122|2311111122|2111111222|.21112222.|..222222..|..........', { 1: '#a9aea8', 2: '#5d625c', 3: '#e2e6df' }],
+  compost: ['..........|....33....|...3113...|..311g13..|.31131112.|.31111g12.|3g13111122|3111111222|2222222222|..........', { 1: '#7a4b2c', 2: '#43281a', 3: '#a9743f', g: '#8fce4e' }],
+};
+const TOOL = {
+  axe: '.22..b4...|2312.b4...|23112b42..|23111b412.|23112b42..|2312.b4...|.22..b4...|.....b4...|.....b4...|.....44...',
+  pickaxe: '...2222...|.22333322.|2311b41132|212.b4.212|22..b4..22|2...b4...2|....b4....|....b4....|....b4....|....44....',
+  hammer: '.22222222.|2333333112|2311111112|2111111122|.222b4222.|....b4....|....b4....|....b4....|....b4....|....44....',
+  can: '..........|...2222...|..2....2..|2.222222..|332333122.|.232311122|..2211112.|...211112.|...211122.|...222222.',
+};
+export type ToolPicture = keyof typeof TOOL;
+const DROP = '....2.....|...232....|...212....|..23112...|..23112...|.2311112..|.2311112..|.2111112..|..21112...|...222....';
+const LANTERN = '...2222...|..2....2..|..222222..|..21yy12..|..2yYYy2..|..2yYYy2..|..21yy12..|..222222..|.22222222.|..........';
 
 const COIN = '..222222..|.21111112.|2133111112|2131221112|2111221112|2111221112|2111221112|2111111112|.21111112.|..222222..';
 const SHOVEL = '.......22.|......2112|.......212|......212.|.....212..|.33.212...|333321....|33333.....|.3333.....|..33......';
@@ -107,8 +124,14 @@ export function goodIcon(g: Good): string {
   return url;
 }
 
-/** Icon of anything that can lie in the silo or the barn, or a question mark for a free choice. */
-export const itemIcon = (id: string): string => (isFree(id) ? draw(ANY, { 2: '#8a5a35' }) : isCropId(id) ? cropIcon(crop(id)) : isRawId(id) ? goodIcon(good(id)) : dishIcon(recipe(id)));
+export function materialIcon(id: MaterialId): string {
+  let url = cache.get(id);
+  if (!url) cache.set(id, url = draw(...MATERIAL[id]));
+  return url;
+}
+
+/** Icon of anything that can lie in the silo, the barn or the yard, or a question mark for a free choice. */
+export const itemIcon = (id: string): string => (isMaterialId(id) ? materialIcon(id) : isFree(id) ? draw(ANY, { 2: '#8a5a35' }) : isCropId(id) ? cropIcon(crop(id)) : isRawId(id) ? goodIcon(good(id)) : dishIcon(recipe(id)));
 
 export const starIcon = (on = true): string => draw(STAR, on ? { 1: '#d08a10', 2: '#a8681a', 3: '#ffd84a' } : { 1: '#c9ab78', 2: '#c9ab78', 3: '#e6cf9f' });
 export const hatIcon = (): string => draw(HAT, { 1: '#8d969f', 2: '#6d766f', 3: '#ffffff' });
@@ -125,4 +148,8 @@ export const gemIcon = (): string => draw(GEM, { 1: '#2fbf9f', 2: '#0f5f58', 3: 
 export const speakerIcon = (on: boolean): string => draw(SPEAKER[on ? 0 : 1], { 1: '#6d4c33', 2: '#b3261e' });
 export const menuIcon = (): string => draw(MENU, { 1: '#6d4c33' });
 export const checkIcon = (): string => draw(CHECK, { 1: '#4c9137' });
+export const toolPicture = (id: ToolPicture): string => draw(TOOL[id], id === 'can' ? { 1: '#4f8f7a', 2: '#2b5548', 3: '#8fd0b8' } : { 1: '#a3a9a6', 2: '#565c59', 3: '#eef3f1', b: '#b98049', 4: '#7a4b2c' });
+/** Blue when a plant had its water, pale when it did not. */
+export const dropIcon = (on = true): string => draw(DROP, on ? { 1: '#4fa8d8', 2: '#1f3f5a', 3: '#e2f6ff' } : { 1: '#d8c8a0', 2: '#a8946c', 3: '#efe2c0' });
+export const lanternIcon = (): string => draw(LANTERN, { 1: '#fff0a8', 2: '#6b4226', y: '#ffb52e', Y: '#fffbe0' });
 export const hammerIcon = (): string => draw(BUILDER, { 1: '#c99560', 2: '#8a5a35', 3: '#6d766f' });

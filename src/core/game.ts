@@ -1245,7 +1245,7 @@ export class Game {
       if (r.ok) tiles.push(i);
       else if (!tiles.length) return r;
     }
-    return tiles.length ? { ok: true, tiles } : fail('Something is already growing here');
+    return tiles.length ? { ok: true, tiles } : fail(this.state.wild.slice(plot * TILES_PER_PLOT, (plot + 1) * TILES_PER_PLOT).some(Boolean) ? 'Clear the land first' : 'Something is already growing here');
   }
 
   /** Takes one part off a ripe plant. The harvest counts once the last part is gone. */

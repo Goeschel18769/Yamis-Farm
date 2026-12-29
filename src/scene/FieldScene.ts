@@ -4,15 +4,18 @@ import {
   spotsOf, type Layer,
 } from '../art/closeup';
 import { cursor, type CursorId } from '../art/cursors';
-import { cropIcon } from '../art/icons';
+import { clockIcon, cropIcon, itemIcon } from '../art/icons';
+import { PUMP, drawDrop, drawPump, drawRichSoil, drawWeed, drawWetSoil, drawWildGround, drawWildThing } from '../art/land';
 import { dress } from '../art/seasons';
+import { drawCan, heldTool, type HeldTool } from '../art/tools';
 import { GLASS_PLOTS, PLOT_COLS, PLOT_COUNT, PLOT_ROWS, TILES_PER_PLOT, TILE_COUNT, isGlassPlot } from '../core/balance';
-import { crop, type Crop } from '../core/crops';
+import { crop, growMs, type Crop } from '../core/crops';
 import type { Game, Harvest } from '../core/game';
 import { HARVEST, type SweepTool } from '../core/harvest';
+import { WATER, WILD, type WildKind } from '../core/materials';
 import { SEASONS, type Season } from '../core/seasons';
 import { ownsPlot } from '../core/state';
-import { TOUCH, h } from '../ui/dom';
+import { TOUCH, duration, h } from '../ui/dom';
 import type { Ui } from '../ui/ui';
 import { Drift } from './Drift';
 import { clockText, hourAt, tintAt } from './daylight';
@@ -27,8 +30,16 @@ const PULL = 11;
 const DIRS = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] } as const;
 type Dir = keyof typeof DIRS;
 
+/** What clears new land. Bushes are torn out by sweeping over them. */
+const CLEARS: Record<WildKind, HeldTool | undefined> = { stump: 'axe', rock: 'pickaxe', bush: undefined };
+const CHIPS: Record<WildKind, string[]> = { stump: ['#f0d2a0', '#8a5a35', '#c99560'], rock: ['#dfe3dc', '#8f948d', '#b4b9b1'], bush: ['#8fce4e', '#3f822f', '#e8452a'] };
+/** How far to sweep through a bush before it gives way, in art pixels. */
+const TEAR = 9;
+
 type Stroke =
   | { kind: 'sow'; last: Point; warned: boolean }
+  | { kind: 'tend'; last: Point; warned: boolean }
+  | { kind: 'tear'; last: Point; way: number }
   | { kind: 'sweep'; tool: SweepTool; last: Point; warned: boolean }
   | { kind: 'pull'; tile: number; part: number; from: number }
   | { kind: 'walk'; start: Point };
@@ -39,6 +50,16 @@ export class FieldScene extends Phaser.Scene {
   private soil: Phaser.GameObjects.Image[] = [];
   /** Bone meal on the ground. */
   private dust: Phaser.GameObjects.Image[] = [];
+  /** Water and good soil on a tile, and what stands in the way: weeds, stumps, rocks and bushes. */
+  private wet: Phaser.GameObjects.Image[] = [];
+  private things: Phaser.GameObjects.Image[] = [];
+  private drops: Phaser.GameObjects.Image[] = [];
+  private pumps: Phaser.GameObjects.Image[] = [];
+  private can!: Phaser.GameObjects.Image;
+  private stream!: Phaser.GameObjects.Rectangle;
+  /** Since when the pump fills the can, and how much was left in it. */
+  private filling: { at: number; from: number } | undefined;
+  private pouring = 0;
   private wild!: Phaser.GameObjects.Image;
   private meadow!: Phaser.GameObjects.Image;
   private glass!: Phaser.GameObjects.Image;
@@ -68,6 +89,13 @@ export class FieldScene extends Phaser.Scene {
   create(data: { plot: number }): void {
     this.textures.addCanvas('c-bed', drawCloseSoil('#4d2e18'));
     this.textures.addCanvas('c-dust', drawBoneDust());
+    this.textures.addCanvas('c-wet', drawWetSoil());
+    this.textures.addCanvas('c-rich', drawRichSoil());
+    this.textures.addCanvas('c-drop', drawDrop());
+    for (const k of [0, 1]) this.textures.addCanvas(`c-weed${k}`, drawWeed(k));
+    for (const k of [0, 1]) this.textures.addCanvas(`c-pump${k}`, drawPump(k > 0));
+    for (let k = 0; k <= WATER.can; k++) this.textures.addCanvas(`c-can${k}`, drawCan(k));
+    for (const k of ['axe', 'pickaxe'] as const) this.textures.addCanvas(`c-${k}`, heldTool(k).el);
     this.meadow = this.add.image(0, 0, '__DEFAULT').setOrigin(0);
     this.glass = this.add.image(GLASS.x, GLASS.y, '__DEFAULT').setOrigin(0);
     this.wild = this.add.image(0, 0, '__DEFAULT').setOrigin(0);
@@ -76,11 +104,17 @@ export class FieldScene extends Phaser.Scene {
       const { x, y } = closeTilePos(i);
       this.soil.push(this.add.image(x - 1, y - 1, 'c-bed').setOrigin(0));
       this.dust.push(this.add.image(x - 1, y - 1, 'c-dust').setOrigin(0).setVisible(false));
+      this.wet.push(this.add.image(x - 1, y - 1, 'c-wet').setOrigin(0).setVisible(false));
       const layer = (depth: number): Phaser.GameObjects.Image =>
         this.add.image(x - FRAME.x, y - FRAME.y, '__DEFAULT').setOrigin(0).setDepth(10 + y + depth).setVisible(false);
       this.bodies.push(layer(0));
       this.parts.push(Array.from({ length: MAX_PARTS }, (_, k) => layer(0.1 + k * 0.01)));
+      this.things.push(layer(0.2));
     }
+    for (let i = 0; i < TILES_PER_PLOT; i++) this.drops.push(this.add.image(0, 0, 'c-drop').setOrigin(0).setDepth(7000).setVisible(false));
+    for (let i = 0; i < TILE_COUNT / TILES_PER_PLOT; i++) this.pumps.push(this.add.image(0, 0, 'c-pump0').setOrigin(PUMP.x / PUMP.w, PUMP.y / PUMP.h).setVisible(false));
+    this.can = this.add.image(0, 0, 'c-can0').setOrigin(0).setVisible(false);
+    this.stream = this.add.rectangle(0, 0, 2, 10, 0xa9e2ea).setOrigin(0).setVisible(false);
     this.hover = this.add.rectangle(0, 0, CTILE, CTILE).setOrigin(0).setStrokeStyle(1, 0xfff4d6).setDepth(9).setVisible(false);
     this.light = this.add.rectangle(0, 0, 2000, GLASS.y + GLASS.h, 0xffffff).setOrigin(0).setDepth(9000).setBlendMode(Phaser.BlendModes.MULTIPLY);
 
@@ -174,6 +208,20 @@ export class FieldScene extends Phaser.Scene {
     });
   }
 
+  /** Where the pump of a plot stands: in the gap on the right, or below the plot when the screen is too narrow. */
+  private pumpAt(plot: number): Point {
+    const { x, y } = closePlotPos(plot);
+    return window.innerWidth / 2 / zoomOf(this.cameras.main) >= CPLOT.w / 2 + 30 ? { x: x + CPLOT.w + 19, y: y + 58 } : { x: x + CPLOT.w - 13, y: y + CPLOT.h + 30 };
+  }
+
+  private onPump(p: Point): boolean {
+    return this.pumps.some((_, k) => {
+      if (!ownsPlot(this.farm.state, k)) return false;
+      const { x, y } = this.pumpAt(k);
+      return p.x >= x - 21 && p.x < x + 13 && p.y >= y - 35 && p.y < y + 4;
+    });
+  }
+
   private left(i: number): { crop: Crop; parts: number[] } | undefined {
     const t = this.farm.state.tiles[i];
     if (!t || !this.farm.isRipe(i)) return undefined;
@@ -214,7 +262,12 @@ export class FieldScene extends Phaser.Scene {
     const at = this.toWorld(spot(p).x, spot(p).y);
     const tile = this.tileAt(at);
     const t = tile === undefined ? null : this.farm.state.tiles[tile];
+    const thing = tile === undefined ? null : this.farm.state.wild[tile];
 
+    if (tile !== undefined && thing) {
+      if (thing === 'bush') this.stroke = { kind: 'tear', last: at, way: 0 };
+      return this.hack(tile, thing);
+    }
     if (this.ui.tool.type === 'shovel' && tile !== undefined) {
       if (t) {
         this.burst(tile, 0, ['#5fae3c', '#7a4b2c']);
@@ -233,10 +286,17 @@ export class FieldScene extends Phaser.Scene {
         this.stroke = { kind: 'pull', ...hit, from: at.y };
         this.ui.sound.play('grab');
       } else this.strike(hit.tile, hit.part, c);
-    } else if (tile !== undefined && (this.ui.tool.type === 'meal' ? t : !t)) {
+    } else if (tile !== undefined && (this.ui.tool.type === 'meal' ? t && !t.meal : !t)) {
       this.stroke = { kind: 'sow', last: at, warned: false };
       this.sowAt(at);
-    } else if (tile === undefined) this.stroke = { kind: 'walk', start: spot(p) };
+    } else if (tile !== undefined) {
+      this.stroke = { kind: 'tend', last: at, warned: false };
+      this.tendAt(at);
+    } else if (this.onPump(at)) {
+      // The can comes right along, so it can go from the pump over the plants in one go.
+      this.stroke = { kind: 'tend', last: at, warned: false };
+      this.fill();
+    } else this.stroke = { kind: 'walk', start: spot(p) };
   }
 
   private onMove(p: Phaser.Input.Pointer): void {
@@ -250,6 +310,13 @@ export class FieldScene extends Phaser.Scene {
         this.stroke = undefined;
         this.take(s.tile, s.part);
       }
+    } else if (s.kind === 'tear') {
+      s.way += Math.hypot(at.x - s.last.x, at.y - s.last.y);
+      s.last = at;
+      const tile = this.tileAt(at);
+      if (s.way < TEAR || tile === undefined || this.farm.state.wild[tile] !== 'bush') return;
+      s.way = 0;
+      this.hack(tile, 'bush');
     } else if (s.kind !== 'walk') this.along(s, at);
   }
 
@@ -264,12 +331,13 @@ export class FieldScene extends Phaser.Scene {
   }
 
   /** Visits every point on the way, so fast strokes leave no gaps. */
-  private along(s: Extract<Stroke, { last: Point }>, to: Point): void {
+  private along(s: Extract<Stroke, { warned: boolean }>, to: Point): void {
     const from = s.last;
     const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / 3));
     for (let k = 1; k <= steps; k++) {
       const at = { x: from.x + ((to.x - from.x) * k) / steps, y: from.y + ((to.y - from.y) * k) / steps };
       if (s.kind === 'sow') this.sowAt(at);
+      else if (s.kind === 'tend') this.tendAt(at);
       else this.sweepAt(at);
     }
     if (s.kind === 'sweep') this.trail(from, to, s.tool);
@@ -299,8 +367,8 @@ export class FieldScene extends Phaser.Scene {
     if (tile !== undefined && this.ui.tool.type === 'meal') {
       const t = this.farm.state.tiles[tile];
       if (!t || t.meal || this.farm.isRipe(tile)) return;
-      const r = this.farm.fertilize(tile);
-      if (r.ok) this.burst(tile, 0, ['#fff4e0', '#e8dfca'], 10);
+      const colors = this.farm.fertilizer.id === 'compost' ? ['#43281a', '#7a4b2c', '#8fce4e'] : ['#fff4e0', '#e8dfca'], r = this.farm.fertilize(tile);
+      if (r.ok) this.burst(tile, 0, colors, 10);
       else this.warn(r.reason);
       return;
     }
@@ -317,6 +385,53 @@ export class FieldScene extends Phaser.Scene {
       if (r.rests) this.warn(`It bears fruit in ${SEASONS[crop(this.ui.tool.id).seasons[0]].toLowerCase()}`);
     }
     else this.warn(r.reason);
+  }
+
+  /** Looks after what grows: weeds go first, then whoever is thirsty gets water. */
+  private tendAt(at: Point): void {
+    const tile = this.tileAt(at), { farm } = this;
+    if (tile === undefined) return;
+    const { x, y } = closeTilePos(tile), top = this.toScreen(x + CTILE / 2, y);
+    if (farm.hasWeed(tile)) {
+      farm.weed(tile);
+      this.splash(x + CTILE / 2, y + CTILE - 6, ['#ffd23a', '#8fae2e', '#7a4b2c'], 10);
+      this.ui.float(top.x, top.y, itemIcon('compost'), '+1');
+      return;
+    }
+    if (!farm.isThirsty(tile)) return;
+    const saved = growMs(crop(farm.state.tiles[tile]!.crop)) * WATER.saves, r = farm.water(tile);
+    if (!r.ok) return this.warn('The can is empty. Fill it at the pump.');
+    this.pouring = this.time.now + 240;
+    this.splash(x + CTILE / 2, y + CTILE - 12, ['#a9e2ea', '#5db6d3', '#ffffff'], 14);
+    this.ui.float(top.x, top.y, clockIcon(), `-${duration(saved)}`);
+  }
+
+  private fill(): void {
+    const from = this.farm.state.can, r = this.farm.fillCan();
+    if (r.ok) this.filling = { at: this.time.now, from };
+  }
+
+  /** A swing at something that stands on new land. The last one clears it away. */
+  private hack(tile: number, kind: WildKind): void {
+    const key = `wild${tile}`, n = (this.hits.get(key) ?? 0) + 1, { x, y } = closeTilePos(tile), tool = CLEARS[kind];
+    if (tool && !this.calm.matches) {
+      const held = heldTool(tool), img = this.add.image(x + CTILE - 1, y + CTILE + 1, `c-${tool}`).setOrigin((held.x + 0.5) / held.el.width, 1).setDepth(8002).setRotation(0.75);
+      this.tweens.add({ targets: img, rotation: -0.55, duration: 85, ease: 'Quad.in', onComplete: () => this.tweens.add({ targets: img, rotation: 0.1, alpha: 0, delay: 70, duration: 130, onComplete: () => img.destroy() }) });
+    }
+    const last = n >= WILD[kind].hits;
+    this.splash(x + CTILE / 2, y + CTILE - 12, CHIPS[kind], last ? 18 : 8);
+    if (!last) {
+      this.hits.set(key, n);
+      this.ui.sound.play(kind === 'rock' ? 'pickaxe' : kind === 'stump' ? 'chop-hit' : 'cut');
+      const img = this.things[tile], at = x - FRAME.x;
+      if (!this.calm.matches) this.tweens.add({ targets: img, x: { from: at + 1, to: at }, duration: 50, repeat: 2 });
+      return;
+    }
+    this.hits.delete(key);
+    const r = this.farm.clear(tile);
+    if (!r.ok) return;
+    const top = this.toScreen(x + CTILE / 2, y);
+    this.ui.float(top.x, top.y, itemIcon(r.id), `+${r.n}`);
   }
 
   private sweepAt(at: Point): void {
@@ -369,11 +484,14 @@ export class FieldScene extends Phaser.Scene {
 
   /** Small bits flying off a part. */
   private burst(tile: number, part: number, colors: string[], n = 9): void {
-    if (this.calm.matches) return;
     const { x, y } = closeTilePos(tile);
     const t = this.farm.state.tiles[tile];
     const s = t ? spotsOf(crop(t.crop))[part] : undefined;
-    const cx = x + (s ? s.x + s.w / 2 : CTILE / 2), cy = y + (s ? s.y + s.h / 2 : CTILE - 8);
+    this.splash(x + (s ? s.x + s.w / 2 : CTILE / 2), y + (s ? s.y + s.h / 2 : CTILE - 8), colors, n);
+  }
+
+  private splash(cx: number, cy: number, colors: string[], n: number): void {
+    if (this.calm.matches) return;
     for (let k = 0; k < n; k++) {
       const bit = this.add.rectangle(cx, cy, k % 3 ? 1 : 2, 1, Phaser.Display.Color.HexStringToColor(colors[k % colors.length]).color).setDepth(8000);
       this.tweens.add({ targets: bit, x: cx + Phaser.Math.Between(-16, 16), duration: 420, ease: 'Quad.out' });
@@ -413,10 +531,21 @@ export class FieldScene extends Phaser.Scene {
     };
     fresh(this.meadow, `c-meadow-${season ?? 'x'}`, () => dress(drawCloseMeadow(), season));
     fresh(this.glass, `c-glass-${look}`, () => drawGlassRoom(beds, season));
-    const soil = `c-soil-${season ?? 'x'}`;
-    if (!this.textures.exists(soil)) this.textures.addCanvas(soil, dress(drawCloseSoil(), season));
-    this.soil.forEach((s, i) => { if (!isGlassPlot(Math.floor(i / TILES_PER_PLOT))) s.setTexture(soil); });
     this.look = look;
+  }
+
+  /** The ground of a tile outside: soil, or tall grass where nobody has cleared it yet. */
+  private ground(i: number, kind: WildKind | null): string {
+    if (isGlassPlot(Math.floor(i / TILES_PER_PLOT))) return 'c-bed';
+    const key = kind ? `c-grass${i % 3}-${this.season ?? 'x'}` : `c-soil-${this.season ?? 'x'}`;
+    if (!this.textures.exists(key)) this.textures.addCanvas(key, dress(kind ? drawWildGround(i % 3) : drawCloseSoil(), this.season));
+    return key;
+  }
+
+  private thing(i: number, kind: WildKind): string {
+    const n = this.hits.get(`wild${i}`) ?? 0, key = `c-${kind}${i % 2}-${n}-${this.season ?? 'x'}`;
+    if (!this.textures.exists(key)) this.textures.addCanvas(key, dress(drawWildThing(kind, n, i % 2), this.season));
+    return key;
   }
 
   update(time: number): void {
@@ -428,6 +557,7 @@ export class FieldScene extends Phaser.Scene {
     const inside = isGlassPlot(this.plot);
     this.drift.update(time, inside ? undefined : this.season);
     this.drawPlants(time);
+    this.drawWater(time);
     const next = this.farm.nextPlot;
     this.wild.setVisible(next !== undefined && !inside);
     if (next === undefined || inside) this.sign.clear();
@@ -457,9 +587,16 @@ export class FieldScene extends Phaser.Scene {
       const pos = closeTilePos(i);
       const near = pos.x < view.right + 10 && pos.x + CTILE > view.x - 10 && pos.y < view.bottom + 40 && pos.y + CTILE > view.y - 10;
       const owned = near && this.farm.ownsTile(i);
-      this.soil[i].setVisible(owned).setTint(owned && state.tiles[i]?.meal ? 0xffe9b8 : 0xffffff);
-      this.dust[i].setVisible(owned && state.tiles[i]?.meal === true);
-      const t = owned ? state.tiles[i] : null;
+      const t = owned ? state.tiles[i] : null, kind = owned ? state.wild[i] : null;
+      this.soil[i].setVisible(owned).setTint(t?.meal ? 0xffe9b8 : 0xffffff);
+      if (owned) this.soil[i].setTexture(this.ground(i, kind));
+      this.dust[i].setVisible(t?.meal === true);
+      // Water dries up when the plant gets to its next phase.
+      const watered = !!t && this.farm.progress(t) < 1 && !!((t.wet ?? 0) & (1 << this.farm.phase(t)));
+      this.wet[i].setVisible(watered || t?.rich === true || (owned && !t && state.rich.includes(i))).setTexture(watered ? 'c-wet' : 'c-rich');
+      const weed = owned && this.farm.hasWeed(i), swept = kind && this.mouse && !this.stroke && this.tileAt(this.toWorld(this.mouse.x, this.mouse.y)) === i;
+      this.things[i].setVisible(weed || !!kind).setTint(swept ? 0xffffff : 0xf4f0ea);
+      if (weed || kind) this.things[i].setTexture(kind ? this.thing(i, kind) : `c-weed${this.calm.matches ? 0 : Math.sin(time / 600 + i) > 0.4 ? 1 : 0}`).setY(pos.y - FRAME.y - (swept ? 1 : 0));
       const body = this.bodies[i];
       body.setVisible(t !== null);
       if (!t) {
@@ -490,6 +627,32 @@ export class FieldScene extends Phaser.Scene {
     }
   }
 
+  /** The pumps, the can and a drop above everyone who is thirsty. */
+  private drawWater(time: number): void {
+    const { farm } = this, view = this.cameras.main.worldView, still = this.calm.matches;
+    const thirsty = this.tilesInReach().filter((i) => farm.isThirsty(i));
+    this.drops.forEach((d, k) => {
+      const i = this.plot * TILES_PER_PLOT + k, { x, y } = closeTilePos(i);
+      d.setVisible(thirsty.includes(i) && farm.state.can > 0).setPosition(x + 12, y - 11 + (still ? 0 : Math.round(Math.sin(time / 260 + k) * 1.3)));
+    });
+    const since = this.filling ? time - this.filling.at : 1e9, busy = since < 700;
+    if (!busy) this.filling = undefined;
+    this.pumps.forEach((p, k) => {
+      const at = this.pumpAt(k);
+      p.setVisible(ownsPlot(farm.state, k) && at.x > view.x - 30 && at.x < view.right + 30 && at.y > view.y && at.y < view.bottom + 40)
+        .setPosition(at.x, at.y).setDepth(10 + at.y).setTexture(k === this.plot && busy && Math.floor(since / 120) % 2 ? 'c-pump1' : 'c-pump0');
+    });
+    // The can stands below the spout, or goes where the hand goes.
+    const rest = this.pumpAt(this.plot), held = this.stroke?.kind === 'tend' && this.mouse && !busy ? this.toWorld(this.mouse.x, this.mouse.y) : undefined;
+    const level = this.filling ? Math.min(WATER.can, this.filling.from + Math.floor(since / 100)) : farm.state.can;
+    this.can.setVisible(true).setTexture(`c-can${level}`);
+    if (held) this.can.setPosition(Math.round(held.x) - 2, Math.round(held.y) - (TOUCH ? 20 : 8)).setDepth(8100).setRotation(this.pouring > time ? -0.42 : 0);
+    else this.can.setPosition(rest.x - 19, rest.y - 17).setDepth(11 + rest.y).setRotation(0);
+    this.stream.setVisible(busy).setPosition(rest.x - 5, rest.y - 16).setDepth(12 + rest.y).setSize(2, 6);
+    // An empty can points to the pump.
+    if (thirsty.length && !farm.state.can && !held) this.drops[0].setVisible(true).setPosition(rest.x - 11, rest.y - 34 + (still ? 0 : Math.round(Math.sin(time / 160) * 2.5)));
+  }
+
   private drawHover(): void {
     const { mouse, farm, ui } = this;
     this.hover.setVisible(false);
@@ -501,31 +664,37 @@ export class FieldScene extends Phaser.Scene {
     if (this.stroke) {
       ui.hideTip();
       if (this.stroke.kind === 'sweep') show(this.stroke.tool);
-      else if (this.stroke.kind === 'pull' || this.stroke.kind === 'walk') show('grab');
+      else if (this.stroke.kind === 'pull' || this.stroke.kind === 'walk' || this.stroke.kind === 'tear') show('grab');
+      else if (this.stroke.kind === 'tend') this.game.canvas.style.cursor = 'none';
       return;
     }
     const at = this.toWorld(mouse.x, mouse.y);
     const tile = this.tileAt(at);
     const hit = this.partAt(at);
     const t = tile === undefined ? null : farm.state.tiles[tile];
-    const drill = ui.drill && tile !== undefined && !t;
+    const thing = tile === undefined ? null : farm.state.wild[tile];
+    const drill = ui.drill && tile !== undefined && !t && !thing;
     if (tile !== undefined) {
       // The seed drill marks the whole field it is going to sow.
       const { x, y } = drill ? closePlotPos(this.plot) : closeTilePos(tile);
       this.hover.setPosition(x, y).setSize(drill ? CPLOT.w : CTILE, drill ? CPLOT.h : CTILE).setVisible(true);
     }
-    if (t && farm.progress(t) < 1) ui.showPlantTip(mouse.x, mouse.y, crop(t.crop), farm.progress(t), farm.msLeft(t), farm.isResting(t));
+    if (t && farm.progress(t) < 1) ui.showPlantTip(mouse.x, mouse.y, t);
     else ui.hideTip();
+    if (thing) return show(CLEARS[thing] === 'axe' ? 'axe' : CLEARS[thing] ? 'pickaxe' : 'grab');
     if (ui.tool.type === 'shovel' && tile !== undefined) return show('shovel');
     if (hit) {
       const c = crop(farm.state.tiles[hit.tile]!.crop);
       return show(this.toolFor(c) ?? (HARVEST[c.plant].action === 'pull' ? 'grab' : 'hand'));
     }
-    if (ui.tool.type === 'meal') return show(t && !t.meal && farm.progress(t) < 1 ? 'hand' : 'default');
+    if (ui.tool.type === 'meal' && t && !t.meal && farm.progress(t) < 1) return show('hand');
+    if (tile !== undefined && farm.hasWeed(tile)) return show('grab');
+    if (tile !== undefined ? farm.isThirsty(tile) : this.onPump(at)) return show('can');
+    if (ui.tool.type === 'meal') return show('default');
     show(drill ? 'drill' : tile !== undefined && !t ? 'hand' : 'default');
   }
 
-  /** A hand shows how to sow, and every new harvest gesture once. */
+  /** A hand shows how to sow, how to look after plants and new land, and every new harvest gesture once. */
   private drawGuide(): void {
     const { farm, ui } = this;
     if (ui.busy || this.stroke) return ui.guide();
@@ -544,6 +713,14 @@ export class FieldScene extends Phaser.Scene {
       const at = this.toScreen(x + s.x + s.w / 2, y + s.y + s.h / 2);
       return ui.guide(action === 'pull' ? { kind: 'pull', ...at, to: { x: at.x, y: at.y - PULL * zoomOf(this.cameras.main) } } : { kind: 'tap', ...at });
     }
+    const { learned, can } = farm.state;
+    const middle = (tile: number): Point => { const { x, y } = closeTilePos(tile); return this.toScreen(x + CTILE / 2, y + CTILE / 2); };
+    const weed = tiles.find((i) => farm.hasWeed(i)), thirsty = tiles.filter((i) => farm.isThirsty(i)), thing = tiles.find((i) => farm.state.wild[i]);
+    if (weed !== undefined && !learned.includes('weed')) return ui.guide({ kind: 'tap', ...middle(weed) });
+    const pump = this.pumpAt(this.plot), spout = this.toScreen(pump.x - 5, pump.y - 10);
+    if (thirsty.length && !can && !learned.includes('fill')) return ui.guide({ kind: 'tap', ...spout });
+    if (thirsty.length && can && !learned.includes('water')) return ui.guide({ kind: 'sow', ...spout, via: middle(thirsty.at(-1)!), to: middle(thirsty[0]) });
+    if (thing !== undefined && !learned.includes('clear')) return ui.guide(farm.state.wild[thing] === 'bush' ? { kind: 'pull', ...middle(thing), to: { x: middle(thing).x, y: middle(thing).y - TEAR * 2 * zoomOf(this.cameras.main) } } : { kind: 'tap', ...middle(thing) });
     ui.guide();
   }
 }

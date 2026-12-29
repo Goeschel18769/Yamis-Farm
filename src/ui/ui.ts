@@ -13,19 +13,22 @@ import { CUSTOMERS, hasBoard } from '../core/orders';
 import { ALL_YEAR, SEASONS, SEASONS_AT, SEASON_MS, type Season } from '../core/seasons';
 import { DISHES, STATIONS, basePrice, isDishId, isFree, levelOf, nameOf, recipe } from '../core/recipes';
 import { freshState, type AutoSave, fromText, toText } from '../core/save';
-import { isOrder, type Animal, type Trap } from '../core/state';
+import { WATER, isMaterialId, material } from '../core/materials';
+import { isOrder, type Animal, type Tile, type Trap } from '../core/state';
 import { animalImage } from '../art/animals';
 import { buildingImage } from '../art/buildings';
 import { cursorImage } from '../art/cursors';
 import { FISH_PIC, fishImage } from '../art/fish';
 import { trapImage } from '../art/water';
-import { bookIcon, checkIcon, clockIcon, coinIcon, cropIcon, gemIcon, hammerIcon, hatIcon, itemIcon, landIcon, menuIcon, noteIcon, placeIcon, presentIcon, seasonIcon, shovelIcon, speakerIcon, starIcon } from '../art/icons';
+import { bookIcon, checkIcon, clockIcon, coinIcon, cropIcon, dropIcon, gemIcon, hammerIcon, hatIcon, itemIcon, landIcon, menuIcon, noteIcon, placeIcon, presentIcon, seasonIcon, shovelIcon, speakerIcon, starIcon } from '../art/icons';
 import { dishIcon, stationImage } from '../art/kitchen';
 import { personImage } from '../art/people';
 import { roomImage, type RoomId } from '../art/rooms';
 import { TOUCH, hinted, duration, h, icon, num } from './dom';
 import { Kitchen, starRow } from './kitchen';
 
+/** The name of a good or of a material. */
+const itemName = (id: string): string => (isMaterialId(id) ? material(id).name : nameOf(id));
 /** "2 Eggs". Most goods are counted like the market does it, without a plural. */
 const units = (n: number, id: string): string => `${n} ${nameOf(id)}${n > 1 && (id === 'egg' || id === 'truffle') ? 's' : ''}`;
 
@@ -327,7 +330,7 @@ export class Ui {
     if (!id || e.button !== 0) return;
     e.preventDefault();
     // The click that follows picks these two.
-    if (id === 'shovel' || id === 'drill' || id === 'bone-meal') return;
+    if (id === 'shovel' || id === 'drill' || id === 'meal') return;
     // A finger may only want to scroll the bar. It has the seed once it leaves the bar.
     const touch = e.pointerType === 'touch';
     let taken = !touch;
@@ -427,8 +430,8 @@ export class Ui {
 
   private updateSeeds(): void {
     const { game } = this;
-    const list = this.sowable;
-    const key = `${game.season}${+this.inside}${game.state.saplings}${game.state.buildings.greenhouse}${this.tool.type === 'seed' ? this.tool.id : '-'}${this.tool.type}${game.amount('bone-meal')}${game.hasTool('drill') ? +this.drillOn : ''}|${list.map((c) => `${c.id}${+this.growsHere(c)}${c.sapling ? +(game.state.coins >= c.sapling) : game.amount(c.id)}`).join()}`;
+    const list = this.sowable, meal = game.fertilizer;
+    const key = `${game.season}${+this.inside}${game.state.saplings}${game.state.buildings.greenhouse}${this.tool.type === 'seed' ? this.tool.id : '-'}${this.tool.type}${meal.id}${meal.n}${game.hasTool('drill') ? +this.drillOn : ''}|${list.map((c) => `${c.id}${+this.growsHere(c)}${c.sapling ? +(game.state.coins >= c.sapling) : game.amount(c.id)}`).join()}`;
     if (key === this.seedsKey) return;
     this.seedsKey = key;
     const scroll = this.seeds.scrollLeft;
@@ -442,7 +445,7 @@ export class Ui {
       ...(this.inside ? [h('button', { className: 'slot', onclick: () => this.openGreenhouse() }, icon(buildingImage('greenhouse', game.state.buildings.greenhouse), 34), h('span', {}, 'Upgrade'), h('small', {}, `Level ${game.state.buildings.greenhouse}`))] : []),
       slot('shovel', 'Shovel', shovelIcon(), '', this.tool.type === 'shovel'),
       ...(game.hasTool('drill') ? [slot('drill', 'Seed Drill', cursorImage('drill'), this.drillOn ? 'On' : 'Off', this.drillOn)] : []),
-      ...(game.amount('bone-meal') || this.tool.type === 'meal' ? [slot('bone-meal', 'Bone Meal', itemIcon('bone-meal'), num(game.amount('bone-meal')), this.tool.type === 'meal', !game.amount('bone-meal'))] : []),
+      ...(meal.n || this.tool.type === 'meal' ? [slot('meal', itemName(meal.id), itemIcon(meal.id), num(meal.n), this.tool.type === 'meal', !meal.n)] : []),
       ...list.map((c) => {
         const on = this.tool.type === 'seed' && this.tool.id === c.id;
         const free = game.state.saplings > 0;
@@ -570,7 +573,7 @@ export class Ui {
       if (this.drillOn && this.tool.type !== 'seed') this.tool = { type: 'seed', id: CROPS[0].id };
       return this.updateSeeds();
     }
-    this.tool = id === 'shovel' ? { type: 'shovel' } : id === 'bone-meal' ? { type: 'meal' } : { type: 'seed', id };
+    this.tool = id === 'shovel' ? { type: 'shovel' } : id === 'meal' ? { type: 'meal' } : { type: 'seed', id };
     this.updateSeeds();
     this.seeds.querySelector('[aria-pressed=true]:not([data-tool=drill])')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
@@ -620,6 +623,8 @@ export class Ui {
   float(x: number, y: number, img: string, text: string): void {
     const f = h('div', { className: 'float', style: `left:${x}px;top:${y}px`, aria: { hidden: 'true' } }, icon(img, 20), text);
     this.hand.before(f);
+    const half = f.offsetWidth / 2 + 6;
+    f.style.left = `${Math.max(half, Math.min(window.innerWidth - half, x))}px`;
     setTimeout(() => f.remove(), 900);
   }
 
@@ -728,10 +733,12 @@ export class Ui {
     return h('div', { className: 'xp' }, h('i', { style: `width:${Math.min(100, part * 100)}%` }));
   }
 
-  showPlantTip(x: number, y: number, c: Crop, progress: number, left: number, resting = false): void {
-    const text = duration(left);
-    if (resting) return this.openTip(x, y, `${c.id}rests${text}`, () => [h('div', { className: 'grows' }, icon(cropIcon(c), 24), icon(seasonIcon(this.seasonAfter(c)), 20), h('span', {}, `Rests until ${this.nextSeason(c)}`))]);
-    this.openTip(x, y, `${c.id}${text}`, () => [h('div', { className: 'grows' }, icon(cropIcon(c), 24), this.meter(progress), h('b', {}, text))]);
+  /** How far a plant is, and which phases of growing had water. */
+  showPlantTip(x: number, y: number, t: Tile): void {
+    const { game } = this, c = crop(t.crop), text = duration(game.msLeft(t)), wet = t.wet ?? 0;
+    if (game.isResting(t)) return this.openTip(x, y, `${c.id}rests${text}`, () => [h('div', { className: 'grows' }, icon(cropIcon(c), 24), icon(seasonIcon(this.seasonAfter(c)), 20), h('span', {}, `Rests until ${this.nextSeason(c)}`))]);
+    this.openTip(x, y, `${c.id}${text}${wet}`, () => [h('div', { className: 'grows' }, icon(cropIcon(c), 24), this.meter(game.progress(t)), h('b', {}, text),
+      h('span', { className: 'drops' }, ...Array.from({ length: WATER.phases }, (_, k) => icon(dropIcon(!!(wet & (1 << k))), 14))))]);
   }
 
   /** All plants of a plot at a glance, the next ripe ones first. */

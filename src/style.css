@@ -52,7 +52,8 @@ header { position: relative; z-index: 3; display: flex; flex-wrap: wrap; gap: 8p
 .grows { display: flex; gap: 8px; align-items: center; padding: 2px 0; }
 .grows b { min-width: 34px; }
 .grows .xp { width: 76px; }
-.float { position: absolute; z-index: 5; display: flex; gap: 4px; align-items: center; font-size: 26px; line-height: 1; color: #fff; text-shadow: 2px 0 var(--wood), -2px 0 var(--wood), 0 2px var(--wood), 0 -2px var(--wood); translate: -50% -50%; animation: rise 0.9s ease-out forwards; }
+.drops { display: flex; gap: 1px; }
+.float { position: absolute; z-index: 5; display: flex; gap: 4px; align-items: center; width: max-content; font-size: 26px; line-height: 1; color: #fff; text-shadow: 2px 0 var(--wood), -2px 0 var(--wood), 0 2px var(--wood), 0 -2px var(--wood); translate: -50% -50%; animation: rise 0.9s ease-out forwards; }
 @keyframes rise { to { transform: translateY(-46px); opacity: 0; } }
 .sign { position: absolute; left: 0; top: 0; min-height: 0; padding: 3px 10px 6px; background: #c99560; box-shadow: inset 0 -4px 0 #8a5a35; }
 @media (hover: hover) { .sign:hover:not(:disabled) { background: #dba970; translate: 0 -3px; } }

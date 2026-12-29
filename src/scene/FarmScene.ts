@@ -4,7 +4,7 @@ import { SMALL, drawSmall } from '../art/animals';
 import { BOARD, GROUND, MEADOW, PEN_IDS, PLOT, SITES, TILE, WORLD, plotAt, plotPos, tilePos } from '../art/layout';
 import { PLANT_H, PLANT_W, STAGES, drawPlant } from '../art/plants';
 import { dress, snowed } from '../art/seasons';
-import { POND, basins, drawSoil, drawWild, drawWorld, pondSize, viewAt } from '../art/world';
+import { POND, basins, drawSoil, drawWild, drawWildTile, drawWorld, pondSize, viewAt } from '../art/world';
 import { ORDERS_AT, PLOT_COUNT, START_PLOT, TILES_PER_PLOT, UPGRADES, type BuildingId } from '../core/balance';
 import { isPenId, pen, sizeOf, type PenId } from '../core/animals';
 import { STATIONS } from '../core/recipes';
@@ -145,9 +145,6 @@ export class FarmScene extends Phaser.Scene {
     this.ground.setTexture(key);
     if (old) this.textures.remove(old);
     this.groundKey = key;
-    const soil = this.dressed('soil', drawSoil);
-    for (const s of this.soil) s.setTexture(soil).setSize(TILE, TILE);
-
     this.glow.forEach((g) => g.destroy());
     this.glow = [];
     for (const id of IDS) {
@@ -377,7 +374,8 @@ export class FarmScene extends Phaser.Scene {
     this.wild.setVisible(nextPlot !== undefined);
     if (nextPlot !== undefined) this.wild.setTexture(this.dressed(`wild${(nextPlot * 5) % 3}`, () => drawWild((nextPlot * 5) % 3))).setSize(PLOT.w, PLOT.h).setPosition(plotPos(nextPlot).x, plotPos(nextPlot).y);
     for (let i = 0; i < OUTSIDE; i++) {
-      this.soil[i].setVisible(this.farm.ownsTile(i));
+      const kind = state.wild[i], v = i % 3;
+      this.soil[i].setVisible(this.farm.ownsTile(i)).setTexture(kind ? this.dressed(`${kind}${v}`, () => drawWildTile(kind, v)) : this.dressed('soil', drawSoil));
       const t = state.tiles[i], img = this.plants[i];
       img.setVisible(t !== null);
       if (!t) continue;

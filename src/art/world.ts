@@ -1,6 +1,7 @@
 import { TANKS_AT } from '../core/fish';
 import { ORDERS_FARM, PLOTS_AT, PLOT_ORDER, UPGRADES, type BuildingId } from '../core/balance';
 import type { PenId } from '../core/animals';
+import type { WildKind } from '../core/materials';
 import type { Season } from '../core/seasons';
 import { BLOSSOM, dress } from './seasons';
 import { GROUND, MEADOW, PEN_IDS, PLOT, SITES, TILE, WORLD, plotPos } from './layout';
@@ -202,6 +203,23 @@ export function drawSoil(): HTMLCanvasElement {
   for (let j = 2; j < TILE - 1; j += 5) {
     rect(ctx, 0, j, TILE - 1, 2, '#643b22');
     if (j + 2 < TILE - 1) rect(ctx, 0, j + 2, TILE - 1, 1, '#8f5b38');
+  }
+  return el;
+}
+
+/** A tile of your own land that still has to be cleared. */
+export function drawWildTile(kind: WildKind, variant: number): HTMLCanvasElement {
+  const { el, ctx: c } = canvas(TILE, TILE), r = random(900 + variant * 17);
+  rect(c, 0, 0, TILE, TILE, '#5f9c37');
+  for (let i = 0; i < 20; i++) rect(c, r() * TILE, r() * (TILE - 3), 1, 3, r() < 0.5 ? '#4d8a2e' : '#7bb84a');
+  const x = 4 + variant, y = 7;
+  rect(c, x + 1, y + 7, 12, 2, SHADOW);
+  if (kind === 'bush') blob(c, x + 5, y + 3, 6, 5, LEAF, variant + 3);
+  else if (kind === 'rock') {
+    rect(c, x + 1, y + 1, 10, 7, '#9a9f98'); rect(c, x + 3, y - 1, 6, 2, '#c3c8c0'); rect(c, x + 1, y + 1, 5, 2, '#c3c8c0'); rect(c, x + 8, y + 3, 3, 5, '#72776f'); rect(c, x + 1, y + 7, 10, 1, '#72776f');
+  } else {
+    rect(c, x + 1, y + 1, 9, 7, '#6b4226'); rect(c, x, y + 6, 11, 2, '#6b4226'); rect(c, x + 1, y + 1, 2, 6, '#8a5a35');
+    rect(c, x + 1, y - 2, 9, 4, '#c99560'); rect(c, x + 3, y - 1, 5, 2, '#e3bb85'); rect(c, x + 5, y - 1, 1, 1, '#8a5a35');
   }
   return el;
 }
