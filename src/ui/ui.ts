@@ -12,7 +12,7 @@ import type { Scene } from '../audio/nature';
 import { CHEATS } from '../core/dev';
 import { CUSTOMERS, hasBoard } from '../core/orders';
 import { ALL_YEAR, SEASONS, SEASONS_AT, SEASON_MS, type Season } from '../core/seasons';
-import { DISHES, STATIONS, basePrice, isDishId, isFree, levelOf, nameOf, recipe } from '../core/recipes';
+import { DISHES, STATIONS, basePrice, isDishId, isFree, levelOf, nameOf, recipe, type StationId } from '../core/recipes';
 import { freshState, type AutoSave, fromText, toText } from '../core/save';
 import { BENCHES, CRAFTS, WATER, WOODS, WOODS_AT, bench, isMaterialId, material, wood, type BenchId, type MaterialId, type WoodId } from '../core/materials';
 import { FINDS, MINE, QUARRY, metres, mineRows } from '../core/rock';
@@ -189,6 +189,8 @@ export class Ui {
       this.shut = undefined;
       shut?.();
     });
+    // Escape first puts down what is in the hands.
+    this.dialog.addEventListener('cancel', (e) => { if (this.atWork) { e.preventDefault(); this.atWork.stop(); } });
     this.dialog.addEventListener('click', (e) => { if (e.target === this.dialog) this.dialog.close(); });
     for (const bar of [this.seeds, this.penBar]) bar.addEventListener('wheel', (e) => { bar.scrollLeft += e.deltaY || e.deltaX; e.preventDefault(); }, { passive: false });
     this.seeds.addEventListener('pointerdown', (e) => this.dragSeed(e));
@@ -231,6 +233,11 @@ export class Ui {
 
   get busy(): boolean {
     return this.dialog.open;
+  }
+
+  /** Where a dish is being made by hand. */
+  private get atWork(): Kitchen | undefined {
+    return [this.kitchen, this.workshop].find((k) => k.work);
   }
 
   /** Whether a click sows a whole plot right now. */
@@ -324,9 +331,10 @@ export class Ui {
     if (!TOUCH) return;
     window.addEventListener('popstate', () => {
       this.armed = false;
-      if (this.dialog.open) this.dialog.close();
+      if (this.atWork) this.atWork.stop();
+      else if (this.dialog.open) this.dialog.close();
       else if (this.view !== null) this.leave();
-      if (this.view !== null) this.arm();
+      if (this.view !== null || this.dialog.open) this.arm();
     });
   }
 
@@ -858,6 +866,7 @@ export class Ui {
     if (kind === 'animal') return animalImage(id as PenId);
     if (kind === 'fish') return fishImage(id);
     if (kind === 'weather') return weatherIcon(id as WeatherId);
+    if (kind === 'station') return stationImage(id as StationId, true);
     const signs: Record<string, () => string> = { dog: () => dogFace(this.game.state.dog?.collar, this.game.isPup), whistle: whistleIcon, brush: bristleIcon, heart: heartIcon, crow: crowImage, giant: giantImage, land: landIcon, hat: hatIcon, book: bookIcon, star: starIcon, clock: () => this.time, trap: trapImage, coin: () => this.coin, note: noteIcon, present: presentIcon, season: () => seasonIcon(2) };
     return (signs[kind] ?? (() => itemIcon(kind)))();
   }
@@ -874,12 +883,12 @@ export class Ui {
   /** What to tell once the building site is left. */
   private later: (() => void) | undefined;
 
-  /** Shows a big card. When one is up already, the next waits for its turn, and a catch is looked at first. */
+  /** Shows a big card. When one is up already, the next waits for its turn. A catch is looked at first, and nothing gets in the way of busy hands. */
   present(box: HTMLElement, ms: number, heard?: 'built' | 'season' | 'goal'): void {
     const next = (): void => {
       const card = this.news[0];
       if (!card) return;
-      if (this.card?.isConnected) { setTimeout(next, 300); return; }
+      if (this.card?.isConnected || this.atWork) { setTimeout(next, 300); return; }
       (this.dialog.open ? this.dialog : this.dialog.parentElement!).append(card);
       // A lot of news on a small screen: everything a bit closer together.
       void Promise.all([...card.querySelectorAll('img')].map((img) => img.decode().catch(() => {}))).then(() => card.classList.toggle('tight', card.offsetTop + card.offsetHeight > window.innerHeight - 8));
@@ -1052,7 +1061,9 @@ export class Ui {
       const { scrollTop } = content, strips = [...this.dialog.querySelectorAll(STRIPS)].map((e) => ({ left: e.scrollLeft, top: e.scrollTop, n: e.childElementCount }));
       this.live = [];
       heading.textContent = title();
-      content.replaceChildren(...body().filter((c): c is Node | string => !!c));
+      const now = body().filter((c): c is Node | string => !!c), old = content.childNodes;
+      // What is still the same stays where it is, a finger may be on it.
+      if (now.length !== old.length || now.some((c, i) => c !== old[i])) content.replaceChildren(...now);
       content.scrollTop = scrollTop;
       const tabs = content.querySelector<HTMLElement>(':scope > .tabs');
       head.replaceChildren(...(LOW.matches && tabs ? [tabs] : []));
@@ -1092,6 +1103,14 @@ export class Ui {
 
   close(): void {
     this.dialog.close();
+  }
+
+  /** Puts the focus on the first of these buttons that is there. */
+  focus(...keys: string[]): void {
+    for (const key of keys) {
+      const b = this.dialog.querySelector<HTMLButtonElement>(`[data-key="${key}"]:not(:disabled)`);
+      if (b) return b.focus({ preventScroll: true });
+    }
   }
 
   /** For a dialog with little in it. */
@@ -1286,10 +1305,10 @@ export class Ui {
   }
 
   private openFarmhouse(): void {
-    this.show(() => this.game.nameOf('farmhouse'), () => [
+    this.show(() => this.kitchen.work ?? this.game.nameOf('farmhouse'), () => (this.kitchen.work ? this.kitchen.body() : [
       this.tabs([['cook', 'Kitchen'], ['upgrade', 'Upgrade']], this.houseTab, (t) => { this.houseTab = t; }),
       ...(this.houseTab === 'cook' ? this.kitchen.body() : [this.upgradePanel('farmhouse')]),
-    ], 'farmhouse');
+    ]), 'farmhouse', () => this.kitchen.stop());
   }
 
   // ---- animals
@@ -1385,7 +1404,8 @@ export class Ui {
   private openButcher(): void {
     const { game } = this;
     let pick: Animal | undefined;
-    this.show(() => game.nameOf('butcher'), () => {
+    this.show(() => this.workshop.work ?? game.nameOf('butcher'), () => {
+      if (this.workshop.work) return this.workshop.body();
       const level = game.state.buildings.butcher;
       if (!level) return [this.upgradePanel('butcher')];
       const tabs = this.tabs([['animals', 'Animals'], ...(level > 1 ? [['workshop', 'Workshop'] as const] : []), ['upgrade', 'Upgrade']], this.shopTab, (t) => { this.shopTab = t; });
@@ -1404,7 +1424,7 @@ export class Ui {
         now && this.lootRow(game.lootOf(now.id)),
         now && h('div', { className: 'foot' }, this.button('to-animal', `Choose ${now.a.name ?? `this ${pen(now.id).animal.toLowerCase()}`}`, () => this.openAnimal(now.id, now.a))),
       ];
-    }, 'butcher');
+    }, 'butcher', () => this.workshop.stop());
   }
 
   /** The livestock market: young animals, at prices that move every few hours. */

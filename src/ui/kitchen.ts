@@ -3,9 +3,11 @@ import { BUILDING_NAMES, MAX_PLACES } from '../core/balance';
 import type { Game } from '../core/game';
 import { RECIPES, STATIONS, fits, hasStars, isFree, nameOf, placesOf, rate, recipe, starsOf, station as kindOf, yieldOf, type Recipe, type StationId, type StationKind } from '../core/recipes';
 import { fish, isFishId, water } from '../core/fish';
+import { cursorImage } from '../art/cursors';
 import { clockIcon, itemIcon, starIcon } from '../art/icons';
 import { dishIcon, stationImage } from '../art/kitchen';
 import { duration, h, icon, num } from './dom';
+import { Hands } from './hands';
 import type { Child, Ui } from './ui';
 
 /** The kitchen in the farmhouse, or the workshop at the butcher's: choose a station and a recipe, put the ingredients in, start. */
@@ -15,6 +17,8 @@ export class Kitchen {
   private recipe: Recipe;
   /** One ingredient for every place of the recipe. */
   private picks: (string | undefined)[] = [];
+  /** The dish that is being made by hand right now. */
+  private hands: Hands | undefined;
 
   constructor(private game: Game, private ui: Ui, at: StationKind['at']) {
     this.stock = STATIONS.filter((s) => s.at === at);
@@ -30,7 +34,32 @@ export class Kitchen {
   }
 
   reset(): void {
+    this.hands?.stop();
+    this.hands = undefined;
     this.choose(RECIPES.find((r) => r.station === this.stock[0].id)!);
+  }
+
+  /** Name of the dish while somebody works on it. */
+  get work(): string | undefined {
+    return this.hands?.title;
+  }
+
+  /** Works on the first dish of this station that nobody has touched yet. */
+  private begin(): void {
+    const job = this.game.handJob(this.station);
+    if (!job) return this.ui.refresh();
+    this.hands = new Hands(this.game, this.ui, this.station, job, () => this.stop());
+    this.ui.refresh();
+    this.hands.focus();
+  }
+
+  /** Back to the recipes. A dish that was not finished by hand simply goes on cooking. */
+  stop(): void {
+    if (!this.hands) return;
+    this.hands.stop();
+    this.hands = undefined;
+    this.ui.refresh();
+    this.ui.focus('hand', 'cook', `station-${this.station}`);
   }
 
   private select(id: StationId): void {
@@ -56,6 +85,7 @@ export class Kitchen {
 
   body(): Child[] {
     const { game } = this;
+    if (this.hands) return [this.hands.el];
     const places = placesOf(this.recipe);
     // Goods may have been sold or cooked in the meantime.
     const used = new Map<string, number>();
@@ -112,7 +142,7 @@ export class Kitchen {
       const fill = (): void => { bar.style.width = `${Math.min(100, Math.max(0, (game.now() - job.start) / (job.done - job.start)) * 100)}%`; };
       fill();
       ui.live.push(fill);
-      return h('span', { className: cooking ? 'job' : 'job waiting', title: r.name }, icon(face, 40), cooking && h('div', { className: 'xp' }, bar));
+      return h('span', { className: cooking ? 'job' : 'job waiting', title: r.name }, icon(face, 40), starRow(job.dish, 11), cooking && h('div', { className: 'xp' }, bar));
     });
     const running = jobs.find((j) => j.start <= game.now() && j.done > game.now());
     // One more place, for this station only.
@@ -126,8 +156,11 @@ export class Kitchen {
       more.title = `Place ${next.n} of ${MAX_PLACES}${early ? `, needs ${early.toLowerCase()}` : ''}`;
       more.setAttribute('aria-label', `Buy one more place, ${next.coins} coins${early ? `, needs ${early.toLowerCase()}` : ''}`);
     }
+    const hand = game.handJob(station) && ui.button('hand', null, () => this.begin(), false, game.state.counts.byhand ? 'by-hand' : 'by-hand nudge');
+    hand?.append(icon(cursorImage('hand'), 26), 'By hand');
+    if (hand) hand.title = 'Half the time, and a better dish';
     return h('div', { className: 'row queue' }, ...slots, more,
-      running && ui.liveText(() => duration(Math.max(0, running.done - game.now()))));
+      running && ui.liveText(() => duration(Math.max(0, running.done - game.now()))), hand);
   }
 
   private recipes(): HTMLElement {

@@ -1,6 +1,6 @@
 import type { PenId } from '../core/animals';
 import type { Act } from '../core/game';
-import { EFFECTS, SPECIAL, VOICES, type EffectId } from './effects';
+import { EFFECTS, SPECIAL, VOICES, climb, type EffectId } from './effects';
 import { Player } from './music';
 import { Nature, type Scene } from './nature';
 import { room, type Desk } from './synth';
@@ -108,6 +108,11 @@ export class Sound {
   /** `gap` is the shortest time in seconds between two of the same kind. */
   play(id: EffectId, gap = 0.045): void {
     this.make(id, gap, (d, t) => EFFECTS[id](d, t));
+  }
+
+  /** One more thing went well, `n` so far. */
+  climb(n: number): void {
+    this.make('climb', 0.02, (d, t) => climb(d, t, n));
   }
 
   /** An animal says something. */

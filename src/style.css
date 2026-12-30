@@ -258,11 +258,30 @@ input[type='text'] { width: min(260px, 100%); min-height: 44px; margin-bottom: 1
 #ui .job.more .price, .job.more small { font: 600 12px/1.2 'Nunito Sans Variable', sans-serif; gap: 2px; }
 @media (hover: hover) { .job.more:hover:not(:disabled) { background: #fffbea; } }
 .builders { align-items: center; }
-.timing { flex-wrap: nowrap; padding: 0; }
-.track { position: relative; flex: 1; height: 40px; background: var(--wood); border: 3px solid var(--wood); }
-.track i { position: absolute; top: 0; bottom: 0; }
-.zone { background: #74b544; box-shadow: inset 0 -6px 0 var(--leaf); }
-.mark { width: 8px; margin-left: -4px; background: #ffd84a; }
+.job .stars { position: absolute; left: 1px; top: 1px; gap: 0; }
+.by-hand { display: flex; gap: 6px; align-items: center; margin-left: auto; padding-inline: 8px 14px; background: #ffd84a; box-shadow: inset 0 -4px 0 #d49b1c; }
+@media (hover: hover) { .by-hand:hover:not(:disabled) { background: #ffe88a; } }
+
+/* One dish, made by hand */
+.hands { position: relative; display: grid; gap: 10px; }
+.stage { display: grid; place-items: center; height: min(460px, calc(100vh - 190px)); background: var(--wood); overflow: hidden; }
+.stage canvas { touch-action: none; outline-offset: -4px; }
+.score { display: flex; gap: 6px 10px; align-items: center; flex-wrap: wrap; min-height: 34px; }
+.pips { display: flex; gap: 4px; margin-right: 4px; }
+.pips i { width: 20px; height: 20px; background: var(--paper-2); border: 3px solid var(--edge); }
+.pips .now { border-color: var(--wood); background: #fff; }
+.pips .good { background: #74b544; border-color: var(--wood); box-shadow: inset 0 -4px 0 var(--leaf); }
+.pips .bad { background: #a08a78; border-color: var(--wood); box-shadow: inset 0 -4px 0 #7d6a5a; }
+.gain-of { display: flex; gap: 2px; align-items: center; opacity: 0.5; filter: grayscale(0.7); transition: 0.2s; font: 400 20px/1 'Jersey 20', sans-serif; }
+.gain-of.got { opacity: 1; filter: none; scale: 1.15; }
+.gain-of.gone { opacity: 0.2; filter: grayscale(1); }
+.served { position: absolute; left: 50%; top: calc(50% - 22px); translate: -50% -50%; display: grid; justify-items: center; gap: 8px; min-width: 210px; padding: 18px 26px; background: var(--paper); border: 4px solid var(--wood); box-shadow: 0 8px 0 rgba(43, 25, 15, 0.35); animation: serve 0.28s ease-out; }
+.served .price, .served > b { font: 400 24px/1.1 'Jersey 20', sans-serif; }
+.served .stars { gap: 6px; }
+.served .new { animation: star 0.5s 0.25s ease-out backwards; }
+@keyframes serve { from { transform: scale(0.7); opacity: 0; } }
+@keyframes star { from { transform: scale(2.6) rotate(-30deg); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .served, .served .new { animation: none; } }
 .recipes { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); max-height: 178px; grid-auto-rows: max-content; }
 .recipes .card { padding: 5px 4px 8px; }
 .recipes .card small { display: block; text-align: center; }
@@ -562,11 +581,19 @@ header { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-in
   .arrow.right { right: max(8px, env(safe-area-inset-right)); }
 
   /* Kitchen: stations on top, what cooks and the recipes on the left, the table on the right. */
-  [data-page='kitchen'] .content { flex: 1; grid-template: 'stations stations' auto 'queue table' auto 'recipes table' 1fr 'pantry pantry' auto / 1fr 1fr; grid-auto-rows: auto; gap: 8px; }
+  [data-page='kitchen'] .content { flex: 1; grid-template: 'stations stations' max-content 'queue table' max-content 'recipes table' 1fr 'pantry pantry' max-content / 1fr 1fr; grid-auto-rows: auto; gap: 8px; }
   .stations { grid-area: stations; }
-  .queue { grid-area: queue; flex-wrap: nowrap; overflow-x: auto; }
-  .queue:has(+ .timing) { display: none; }
-  .timing { grid-area: queue; }
+  .stations .station { width: auto; min-width: 74px; padding-inline: 5px; font-size: 14px; }
+  .station img, .touch .station img { height: 30px; }
+  .station span { min-height: 0; white-space: nowrap; }
+  .queue { grid-area: queue; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .queue > * { flex: none; }
+  .by-hand { position: sticky; right: 0; }
+  .hands { grid-template: 'stage score' auto / 1fr 132px; }
+  .hands .stage { height: calc(100vh - 84px); }
+  .hands > .row { flex-direction: column; align-items: stretch; justify-content: space-between; }
+  .hands .pips { flex-wrap: wrap; flex-basis: 100%; }
+  .served { left: calc(50% - 71px); top: 50%; }
   [data-page='kitchen'] .recipes { grid-area: recipes; max-height: none; min-height: 84px; overflow-y: auto; align-content: start; height: 0; }
   .table { grid-area: table; align-content: start; }
   .pantry { grid-area: pantry; }

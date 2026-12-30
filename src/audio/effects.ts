@@ -6,7 +6,8 @@ import { hertz, hiss, tone, type Desk } from './synth';
 type Extra =
   | 'tap' | 'open' | 'shut' | 'step' | 'grab' | 'no' | 'built' | 'season' | 'goal' | 'chop-hit' | 'part' | 'squirt' | 'snip' | 'dig' | 'swing' | 'plop' | 'dive' | 'strike' | 'reel' | 'tug' | 'escape' | 'rare'
   | 'creak' | 'timber' | 'pickaxe' | 'rasp' | 'nail' | 'dull' | 'brush' | 'brick' | 'shingle' | 'hoist' | 'light' | 'spark' | 'dim' | 'mould' | 'bellows' | 'blow' | 'clang' | 'pour' | 'steam'
-  | 'bark' | 'bristle' | 'heart' | 'caw' | 'flutter' | 'thud';
+  | 'bark' | 'bristle' | 'heart' | 'caw' | 'flutter' | 'thud'
+  | 'grind' | 'knead' | 'bubble' | 'stir' | 'flip' | 'sizzle' | 'slice' | 'plunge' | 'tick' | 'screw' | 'squeeze' | 'lid';
 export type EffectId = Act | Extra;
 
 type Effect = (d: Desk, t: number) => void;
@@ -91,6 +92,18 @@ export const EFFECTS: Record<EffectId, Effect> = {
   hit: (d, t) => { tone(d, t, { from: 1_320, len: 0.7, vol: 0.12 }); tone(d, t, { from: 3_640, len: 0.25, vol: 0.03 }); tone(d, t + 0.11, { from: 1_760, len: 0.8, vol: 0.12 }); },
   miss: (d, t) => { tone(d, t, { from: 300, to: 200, len: 0.22, vol: 0.12, type: 'triangle', soft: 1_000 }); },
   collect: (d, t) => { knock(d, t, 1_100, 0.07); notes(d, t + 0.04, [76, 81], 0.07, 0.08, 0.25); },
+  grind: (d, t) => { hiss(d, t, { len: 0.24, vol: 0.17, from: about(420, 0.15), to: 640, q: 0.8, attack: 0.07 }); tone(d, t, { from: about(96, 0.1), to: 80, len: 0.22, vol: 0.12, type: 'sawtooth', soft: 380, attack: 0.05 }); },
+  knead: (d, t) => { tone(d, t, { from: about(150, 0.1), to: 78, len: 0.15, vol: 0.24 }); hiss(d, t, { len: 0.12, vol: 0.09, from: 620, to: 420, q: 0.7, attack: 0.03 }); },
+  bubble: (d, t) => { pop(d, t, 230, 0.12); pop(d, t + 0.07, 300, 0.08); },
+  stir: (d, t) => { hiss(d, t, { len: 0.2, vol: 0.09, from: 700, to: 1_250, q: 1, attack: 0.06 }); pop(d, t + 0.03, 330, 0.12); },
+  flip: (d, t) => { hiss(d, t, { len: 0.12, vol: 0.12, from: 1_400, to: 3_000, q: 1, attack: 0.05 }); knock(d, t + 0.3, 230, 0.1); hiss(d, t + 0.31, { len: 0.38, vol: 0.13, from: 5_200, to: 3_400, q: 0.6, attack: 0.02 }); },
+  sizzle: (d, t) => hiss(d, t, { len: 0.62, vol: 0.05, from: about(5_200, 0.1), to: 4_100, q: 0.5, attack: 0.25 }),
+  slice: (d, t) => { hiss(d, t, { len: 0.05, vol: 0.17, from: 3_000, to: 1_800, q: 1.2, attack: 0.01 }); knock(d, t + 0.035, about(420, 0.05), 0.16); },
+  plunge: (d, t) => { tone(d, t, { from: about(190, 0.08), to: 92, len: 0.14, vol: 0.2 }); splash(d, t + 0.02, 0.09, 0.2); },
+  tick: (d, t) => tone(d, t, { from: 1_250, len: 0.035, vol: 0.08, type: 'triangle' }),
+  screw: (d, t) => { tone(d, t, { from: about(290, 0.15), to: 235, len: 0.09, vol: 0.08, type: 'sawtooth', soft: 900 }); hiss(d, t, { len: 0.02, vol: 0.08, from: about(2_200, 0.2), q: 3 }); },
+  squeeze: (d, t) => { hiss(d, t, { len: 0.3, vol: 0.13, from: 950, to: 400, q: 0.8, attack: 0.04 }); tone(d, t, { from: 160, to: 105, len: 0.16, vol: 0.18 }); },
+  lid: (d, t) => { tone(d, t, { from: about(980, 0.03), len: 0.12, vol: 0.08, type: 'triangle' }); tone(d, t + 0.05, { from: 1_470, len: 0.2, vol: 0.06 }); hiss(d, t, { len: 0.03, vol: 0.1, from: 2_600, q: 2 }); },
 
   // animals
   feed: (d, t) => { for (let k = 0; k < 9; k++) hiss(d, t + k * 0.035, { len: 0.04, vol: 0.16, from: about(2_600, 0.35), q: 1.4 }); },
@@ -186,6 +199,9 @@ export const SPECIAL: Record<string, Effect> = {
   'dig:stone': crumble, 'dig:fossil': crumble, 'dig:chest': (d, t) => { knock(d, t, 210, 0.2); knock(d, t + 0.07, 170, 0.16); },
   'dig:coal': ore([67]), 'dig:copper': ore([72, 76]), 'dig:iron': ore([74, 79]), 'dig:gold': ore([79, 83, 86]), 'dig:crystal': ore([84, 88, 91, 96]),
 };
+
+/** One thing after the other goes well, and the notes climb with it. */
+export const climb = (d: Desk, t: number, n: number): void => notes(d, t, [[72, 74, 76, 79, 81, 84, 86, 88][Math.min(7, Math.max(0, n - 1))]], 0, 0.11, 0.4);
 
 /** Animals talk while they eat, and now and then for no reason. Kept short and round, like everything else here. */
 export const VOICES: Record<PenId, Effect> = {
