@@ -201,7 +201,7 @@ export class Quarry implements Place {
       });
     });
     c.restore();
-    const full = 1 - farm.quarryLeft, cart = this.walls.length && this.walls[0].y === this.walls[1].y ? this.door.x - 15 : this.walls[1].x + 40;
+    const full = 1 - this.cols.reduce((n, k) => n + k.length, 0) / (QUARRY.cols * QUARRY.rows), cart = this.walls.length && this.walls[0].y === this.walls[1].y ? this.door.x - 15 : this.walls[1].x + 40;
     drawCart(c, cart, this.door.y + 21, full);
     if (!farm.hasMine) drawBarrier(c, this.door.x, this.door.y - 17, MINE.level);
     bits.draw(dt);

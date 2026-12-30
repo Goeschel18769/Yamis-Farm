@@ -2,7 +2,7 @@ import type { Game } from '../core/game';
 import { DAY_MS } from '../core/clock';
 import { GEAR, METALS, MORE_AT, gear, type GearId } from '../core/gear';
 import { BENCHES, CRAFTS, MATERIALS, bench, billPrice, craft, material, type BenchId, type Bill, type MaterialId, type WoodId } from '../core/materials';
-import { FINDS, FIND_GEMS, LAMP, LIFTS, MINE, OIL, QUARRY, find, metres, rowLevel, stopRow } from '../core/rock';
+import { FINDS, FIND_GEMS, LAMP, LIFTS, MINE, OIL, find, metres, rowLevel, stopRow } from '../core/rock';
 import { animalImage } from '../art/animals';
 import { checkIcon, dropIcon, findImage, gearIcon, gemIcon, itemIcon, lanternIcon, starIcon, toolPicture } from '../art/icons';
 import { kilnImage } from '../art/kiln';
@@ -139,7 +139,7 @@ export class Yard {
   }
 
   private quarryBar(): Bar {
-    const { game, ui } = this, all = QUARRY.cols * QUARRY.rows, left = Math.round(game.quarryLeft * all), ids = ['stone', 'clay', 'sand', 'coal'] as const;
+    const { game, ui } = this, { wall } = game, all = wall.length, left = wall.filter((k) => k).length, ids = ['stone', 'clay', 'sand', 'coal'] as const;
     return {
       key: ['quarry', left, ...ids.map((m) => game.state.yard[m]), this.gearKey('pickaxe')].join(),
       slots: () => [
@@ -193,7 +193,7 @@ export class Yard {
     if (!short.length) return [];
     const sold = short.every((m) => game.wares.includes(material(m.id))), price = billPrice(short), way = this.wayTo(short[0].id);
     return [
-      ...(sold ? [ui.button('lack', h('span', {}, 'Buy the rest ', ui.price(price)), () => { const r = game.buyMaterial(short); if (!r.ok) ui.toast(r.reason); }, game.state.coins < price + keep, 'second')] : []),
+      ...(sold ? [ui.button('lack', h('span', {}, 'Buy material ', ui.price(price)), () => { const r = game.buyMaterial(short); if (!r.ok) ui.toast(r.reason); }, game.state.coins < price + keep, 'second')] : []),
       ui.button('way', way.name, way.go),
     ];
   }
