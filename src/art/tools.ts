@@ -67,10 +67,10 @@ export function heldTool(id: HeldTool, color = id === 'brush' ? '' : METAL[0]): 
   return tool;
 }
 
-/** The watering can. Its window shows how much is left in it, up to six rows of water. */
-export function drawCan(level: number): HTMLCanvasElement {
+/** The watering can, green or in a better metal. Its window shows how much is left in it, up to six rows of water. */
+export function drawCan(level: number, metal = 0): HTMLCanvasElement {
   const { el, ctx } = canvas(24, 17), R = (x: number, y: number, w: number, h: number, paint: string): void => rect(ctx, x, y, w, h, paint);
-  const green = '#4f8f7a', hi = shade(green, 1.25), lo = shade(green, 0.62);
+  const green = metal ? shade(METAL[metal], 0.9) : '#4f8f7a', hi = shade(green, 1.25), lo = shade(green, 0.62);
   // spout and rose
   for (let k = 0; k < 7; k++) { R(3 + k, 6 + k * 0.9, 2, 3, green); R(3 + k, 6 + k * 0.9, 2, 1, hi); }
   R(1, 3, 3, 6, lo); R(1, 3, 1, 6, hi);

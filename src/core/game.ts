@@ -299,6 +299,8 @@ export class Game {
     this.pay(this.gearBill(id, metal));
     const old = this.state.gear[id], got = Math.min(MORE_AT, Math.max(1, Math.floor(stars))), best = metal === old.metal ? Math.max(got, old.stars) : got;
     this.state.gear[id] = { metal, stars: best };
+    // It went into the water at the end.
+    if (id === 'can') this.state.can = this.canHolds;
     this.state.counts.forged++;
     this.emit({ type: 'change' });
     this.did('gear', id);
@@ -1606,6 +1608,7 @@ export class Game {
     const t = this.state.tiles[i];
     if (!t || !this.isThirsty(i)) return fail('Nobody is thirsty here');
     if (!this.state.can) return fail('The can is empty');
+    // The one of crystal never runs dry.
     if (this.metal('can') < 4) this.state.can--;
     t.wet = (t.wet ?? 0) | (1 << this.phase(t));
     t.at -= Math.round(growMs(crop(t.crop)) * WATER.saves * (1 + this.more('can')));

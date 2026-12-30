@@ -7,10 +7,11 @@ import { cursor, type CursorId } from '../art/cursors';
 import { clockIcon, cropIcon, itemIcon } from '../art/icons';
 import { PUMP, drawDrop, drawPump, drawRichSoil, drawWeed, drawWetSoil, drawWildGround, drawWildThing } from '../art/land';
 import { dress } from '../art/seasons';
-import { drawCan, heldTool, type HeldTool } from '../art/tools';
+import { METAL, drawCan, heldTool, type HeldTool } from '../art/tools';
 import { GLASS_PLOTS, PLOT_COLS, PLOT_COUNT, PLOT_ROWS, TILES_PER_PLOT, TILE_COUNT, isGlassPlot } from '../core/balance';
 import { crop, growMs, type Crop } from '../core/crops';
 import type { Game, Harvest } from '../core/game';
+import type { GearId } from '../core/gear';
 import { HARVEST, type SweepTool } from '../core/harvest';
 import { WATER, WILD, type WildKind } from '../core/materials';
 import { SEASONS, type Season } from '../core/seasons';
@@ -31,7 +32,7 @@ const DIRS = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] } as cons
 type Dir = keyof typeof DIRS;
 
 /** What clears new land. Bushes are torn out by sweeping over them. */
-const CLEARS: Record<WildKind, HeldTool | undefined> = { stump: 'axe', rock: 'pickaxe', bush: undefined };
+const CLEARS: Record<WildKind, (HeldTool & GearId) | undefined> = { stump: 'axe', rock: 'pickaxe', bush: undefined };
 const CHIPS: Record<WildKind, string[]> = { stump: ['#f0d2a0', '#8a5a35', '#c99560'], rock: ['#dfe3dc', '#8f948d', '#b4b9b1'], bush: ['#8fce4e', '#3f822f', '#e8452a'] };
 /** How far to sweep through a bush before it gives way, in art pixels. */
 const TEAR = 9;
@@ -94,8 +95,6 @@ export class FieldScene extends Phaser.Scene {
     this.textures.addCanvas('c-drop', drawDrop());
     for (const k of [0, 1]) this.textures.addCanvas(`c-weed${k}`, drawWeed(k));
     for (const k of [0, 1]) this.textures.addCanvas(`c-pump${k}`, drawPump(k > 0));
-    for (let k = 0; k <= WATER.can; k++) this.textures.addCanvas(`c-can${k}`, drawCan(k));
-    for (const k of ['axe', 'pickaxe'] as const) this.textures.addCanvas(`c-${k}`, heldTool(k).el);
     this.meadow = this.add.image(0, 0, '__DEFAULT').setOrigin(0);
     this.glass = this.add.image(GLASS.x, GLASS.y, '__DEFAULT').setOrigin(0);
     this.wild = this.add.image(0, 0, '__DEFAULT').setOrigin(0);
@@ -113,7 +112,7 @@ export class FieldScene extends Phaser.Scene {
     }
     for (let i = 0; i < TILES_PER_PLOT; i++) this.drops.push(this.add.image(0, 0, 'c-drop').setOrigin(0).setDepth(7000).setVisible(false));
     for (let i = 0; i < TILE_COUNT / TILES_PER_PLOT; i++) this.pumps.push(this.add.image(0, 0, 'c-pump0').setOrigin(PUMP.x / PUMP.w, PUMP.y / PUMP.h).setVisible(false));
-    this.can = this.add.image(0, 0, 'c-can0').setOrigin(0).setVisible(false);
+    this.can = this.add.image(0, 0, this.canTexture(0)).setOrigin(0).setVisible(false);
     this.stream = this.add.rectangle(0, 0, 2, 10, 0xa9e2ea).setOrigin(0).setVisible(false);
     this.hover = this.add.rectangle(0, 0, CTILE, CTILE).setOrigin(0).setStrokeStyle(1, 0xfff4d6).setDepth(9).setVisible(false);
     this.light = this.add.rectangle(0, 0, 2000, GLASS.y + GLASS.h, 0xffffff).setOrigin(0).setDepth(9000).setBlendMode(Phaser.BlendModes.MULTIPLY);
@@ -399,11 +398,20 @@ export class FieldScene extends Phaser.Scene {
       return;
     }
     if (!farm.isThirsty(tile)) return;
-    const saved = growMs(crop(farm.state.tiles[tile]!.crop)) * WATER.saves, r = farm.water(tile);
-    if (!r.ok) return this.warn('The can is empty. Fill it at the pump.');
-    this.pouring = this.time.now + 240;
-    this.splash(x + CTILE / 2, y + CTILE - 12, ['#a9e2ea', '#5db6d3', '#ffffff'], 14);
-    this.ui.float(top.x, top.y, clockIcon(), `-${duration(saved)}`);
+    for (const i of farm.waterFrom(tile)) {
+      if (!farm.isThirsty(i)) continue;
+      const { x, y } = closeTilePos(i), at = this.toScreen(x + CTILE / 2, y), saved = growMs(crop(farm.state.tiles[i]!.crop)) * WATER.saves * (1 + farm.more('can'));
+      if (!farm.water(i).ok) return this.warn('The can is empty. Fill it at the pump.');
+      this.pouring = this.time.now + 240;
+      this.splash(x + CTILE / 2, y + CTILE - 12, ['#a9e2ea', '#5db6d3', '#ffffff'], 14);
+      this.ui.float(at.x, at.y, clockIcon(), `-${duration(saved)}`);
+    }
+  }
+
+  private canTexture(level: number): string {
+    const metal = this.farm.metal('can'), key = `c-can${metal}-${level}`;
+    if (!this.textures.exists(key)) this.textures.addCanvas(key, drawCan(level, metal));
+    return key;
   }
 
   private fill(): void {
@@ -415,7 +423,9 @@ export class FieldScene extends Phaser.Scene {
   private hack(tile: number, kind: WildKind): void {
     const key = `wild${tile}`, n = (this.hits.get(key) ?? 0) + 1, { x, y } = closeTilePos(tile), tool = CLEARS[kind];
     if (tool && !this.calm.matches) {
-      const held = heldTool(tool), img = this.add.image(x + CTILE - 1, y + CTILE + 1, `c-${tool}`).setOrigin((held.x + 0.5) / held.el.width, 1).setDepth(8002).setRotation(0.75);
+      const metal = this.farm.metal(tool), held = heldTool(tool, METAL[metal]), look = `c-${tool}${metal}`;
+      if (!this.textures.exists(look)) this.textures.addCanvas(look, held.el);
+      const img = this.add.image(x + CTILE - 1, y + CTILE + 1, look).setOrigin((held.x + 0.5) / held.el.width, 1).setDepth(8002).setRotation(0.75);
       this.tweens.add({ targets: img, rotation: -0.55, duration: 85, ease: 'Quad.in', onComplete: () => this.tweens.add({ targets: img, rotation: 0.1, alpha: 0, delay: 70, duration: 130, onComplete: () => img.destroy() }) });
     }
     const last = n >= WILD[kind].hits;
@@ -644,8 +654,9 @@ export class FieldScene extends Phaser.Scene {
     });
     // The can stands below the spout, or goes where the hand goes.
     const rest = this.pumpAt(this.plot), held = this.stroke?.kind === 'tend' && this.mouse && !busy ? this.toWorld(this.mouse.x, this.mouse.y) : undefined;
-    const level = this.filling ? Math.min(WATER.can, this.filling.from + Math.floor(since / 100)) : farm.state.can;
-    this.can.setVisible(true).setTexture(`c-can${level}`);
+    // A better can holds more, but its window has six rows as well.
+    const part = farm.state.can / farm.canHolds, level = this.filling ? Math.min(part, this.filling.from / farm.canHolds + since / 600) : part;
+    this.can.setVisible(true).setTexture(this.canTexture(Math.ceil(Math.min(1, level) * WATER.can)));
     if (held) this.can.setPosition(Math.round(held.x) - 2, Math.round(held.y) - (TOUCH ? 20 : 8)).setDepth(8100).setRotation(this.pouring > time ? -0.42 : 0);
     else this.can.setPosition(rest.x - 19, rest.y - 17).setDepth(11 + rest.y).setRotation(0);
     this.stream.setVisible(busy).setPosition(rest.x - 5, rest.y - 16).setDepth(12 + rest.y).setSize(2, 6);

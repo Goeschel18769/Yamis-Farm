@@ -326,8 +326,12 @@ describe('own tools', () => {
     expect(game.gearBlocker('axe', 2)).toBe('It could not be any better');
     expect(fromText(toText(game.state), clock).gear.axe).toEqual({ metal: 2, stars: 3 });
     expect(game.state.counts.forged).toBe(5);
+    // A new can comes out of the water, so it is full.
+    game.state.can = 0;
+    game.forgeGear('can', 2, 1);
+    expect(game.state.can).toBe(24);
     game.state.yard.coal = 0;
-    expect(game.forgeGear('can', 1, 2)).toEqual({ ok: false, reason: 'Not enough Coal' });
+    expect(game.forgeGear('can', 2, 2)).toEqual({ ok: false, reason: 'Not enough Coal' });
   });
 
   it('have something new for every metal, and can be paid for by the level that opens it', () => {

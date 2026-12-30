@@ -7,9 +7,9 @@ import {
   BOARD, LOOKS, ROW, STONE_H, UNIT, drawBeam, drawBoard, drawBuilder, drawCrane, drawPiece, drawRaft, drawRafters, drawSite, drawStone, number, pieces, roofY, span, wallH, type Look,
 } from '../art/site';
 import { drawScaffold } from '../art/buildings';
-import { heldTool, type HeldTool } from '../art/tools';
+import { METAL, heldTool, type HeldTool } from '../art/tools';
 import { isPenId } from '../core/animals';
-import { handJobs, type BuildingId, type SiteJob } from '../core/balance';
+import type { BuildingId, SiteJob } from '../core/balance';
 import type { Game } from '../core/game';
 import type { Guide, Ui } from '../ui/ui';
 import { Hoist } from './Hoist';
@@ -18,7 +18,7 @@ import { Bits, clamp, wield, type Place, type View } from './place';
 interface Stone { n: number; seed: number; /** First unit it lies on, or -1 beside the trench. */ at: number }
 interface Nail { x: number; y: number; /** Two, and it is all the way in. */ deep: number }
 const GRID = 4;
-const pick = (a: number, b: number): number => a + Math.floor(Math.random() * (b - a + 1));
+const pick = (a: number, b: number): number => Math.floor(a + Math.random() * (b - a + 1));
 
 /** Stones that fill the trench exactly, and two more to think about. */
 function quarry(units: number): Stone[] {
@@ -79,9 +79,8 @@ export class Site implements Place {
   constructor(private view: View, private farm: Game, private ui: Ui, readonly id: Exclude<BuildingId, 'oak'>) {
     this.look = LOOKS[id];
     this.bits = new Bits(view);
-    const work = farm.handWork(id), step = farm.nextStep(id);
-    this.jobs = step ? handJobs(id, step) : [];
-    this.now = work?.next ?? 0;
+    this.jobs = farm.jobsOf(id);
+    this.now = farm.handWork(id)?.next ?? 0;
     this.w = this.look.units * UNIT;
     this.color = farm.state.paint[id] ?? 0;
     this.gw = this.w / GRID;
@@ -207,17 +206,20 @@ export class Site implements Place {
 
   private nailAt = [0, 0];
 
+  /** With an iron hammer one nail holds a board. */
   private nextBoard(): void {
     this.drop = 1;
-    this.nailAt = [pick(8, 26), this.w - pick(8, 26)];
+    this.nailAt = this.farm.metal('hammer') > 1 ? [pick(this.w * 0.25, this.w * 0.75)] : [pick(8, 26), this.w - pick(8, 26)];
     this.nails = this.nailAt.map((x) => ({ x: this.x0 + x, y: this.boardY(this.boards) + 4, deep: 0 }));
   }
 
   private strike(x: number, y: number): void {
     this.hit = 0.14;
     const near = this.nails.filter((k) => k.deep < 2).map((k) => ({ k, far: Math.hypot(k.x - x, k.y - y) })).sort((a, b) => a.far - b.far)[0], { touch } = this.view;
-    if (!near || near.far > (touch ? 16 : 11)) return this.ui.sound.play('dull');
-    const good = near.far < (touch ? 7 : 3.5), { k } = near;
+    // Copper forgives more than old iron.
+    const wide = (this.farm.metal('hammer') ? 1.4 : 1) * this.farm.wide('hammer');
+    if (!near || near.far > (touch ? 16 : 11) * wide) return this.ui.sound.play('dull');
+    const good = near.far < (touch ? 7 : 3.5) * wide, { k } = near;
     if (!k.deep) { this.hits.all++; if (good) this.hits.good++; }
     k.deep = good ? 2 : k.deep + 1;
     this.ui.sound.play('nail', 0.02);
@@ -242,6 +244,7 @@ export class Site implements Place {
     return [mid + a, mid + b];
   }
 
+  /** A gold hammer also nails down the pieces next to the one below it. */
   private tile(x: number, y: number): void {
     this.roof.forEach((row, j) => row.forEach((on, i) => {
       const [a, b] = this.piece(j, i), top = roofY(this.look, this.ground, j);
@@ -251,9 +254,12 @@ export class Site implements Place {
         if (this.t - this.told > 1.2) { this.told = this.t; this.wrong++; this.ui.sound.play('dull'); }
         return;
       }
-      row[i] = true;
       this.ui.sound.play('shingle', 0.03);
-      this.bits.add(2, (a + b) / 2, top + 4, [this.look.tiles[0], shade(this.look.tiles[0], 0.7)], { speed: 20, up: 25, time: 0.4 });
+      for (const k of this.farm.metal('hammer') > 2 ? [i, i - 1, i + 1] : [i]) {
+        if (row[k] !== false || !this.canLay(j, k)) continue;
+        row[k] = true;
+        this.bits.add(2, this.piece(j, k)[0] + 6, top + 4, [this.look.tiles[0], shade(this.look.tiles[0], 0.7)], { speed: 20, up: 25, time: 0.4 });
+      }
     }));
     if (this.roof.every((row) => row.every(Boolean))) this.next(Math.max(0, 1 - this.wrong / 5));
   }
@@ -487,7 +493,7 @@ export class Site implements Place {
       if (!i) for (const j of [5, 10]) rect(c, s.x + 1, s.y + j, 14, 1, shade(col, 0.72));
     });
     if (mouse && this.pause <= 0) {
-      if (job === 'boards' && (!touch || this.hit)) this.tool('hammer', mouse.x + 18, mouse.y + 17, this.hit ? -0.6 : 0.14);
+      if (job === 'boards' && (!touch || this.hit)) this.tool('hammer', mouse.x + 18, mouse.y + 17, this.hit ? -0.6 : 0.14, METAL[this.farm.metal('hammer')]);
       if (job === 'paint' && mouse.y < this.shelf && (!touch || this.held)) this.tool('brush', mouse.x + 3, mouse.y + 21, -0.14, this.paint);
     }
     ui.guide(ui.busy || this.held || this.hit || this.pause > 0 ? undefined : this.hint());
