@@ -33,12 +33,15 @@ export const BODY: Record<PenId, PartBox> = {
 export const UDDER: PartBox = at(-6, -22, 26, 22);
 export const scaleOf = (size: Size): number => SCALE[size];
 
-/** Draws in a grid that can shrink, so that outlines of young animals stay whole. */
-class Brush {
-  constructor(private c: Ctx, private s: number, private dy = 0) {}
+/** Draws in a grid that can shrink, so that outlines of young animals stay whole. With a step from -1 to 1 the legs go two and two. */
+export class Brush {
+  private legs = 0;
+  constructor(private c: Ctx, private s: number, private dy = 0, private step = 0) {}
   private X = (x: number): number => AFRAME.x + (x - 32) * this.s;
   private Y = (y: number): number => AFRAME.base + (y + this.dy - 52) * this.s;
   shift(dy: number): Brush { return new Brush(this.c, this.s, dy); }
+  /** How far the feet of a hen are apart. */
+  get stride(): number { return this.step * 2.5; }
   box(x: number, y: number, w: number, h: number, color: string): void {
     rect(this.c, this.X(x), this.Y(y), Math.max(1, w * this.s), Math.max(1, h * this.s), color);
   }
@@ -58,6 +61,7 @@ class Brush {
     return (x, y) => inside(x - X - 1, y - Y) && inside(x - X + 1, y - Y) && inside(x - X, y - Y - 1) && inside(x - X, y - Y + 1);
   }
   leg(x: number, y: number, w: number, color: string, hoof: string): void {
+    x += this.step * [-3.4, 3.4, 3.4, -3.4][this.legs++ % 4];
     this.box(x, y, w, 52 - y, shade(color, 0.5));
     this.box(x + 1, y, w - 2, 50 - y, color);
     this.box(x, 50, w, 2, hoof);
@@ -175,7 +179,7 @@ const HEN = [['#fbf6ea', '#d9cdb8'], ['#b8703a', '#7d4522'], ['#4a4348', '#2d282
 function chicken(b: Brush, p: Pose): void {
   const chick = p.size === 'young';
   const [coat, tail] = chick ? ['#ffd84a', '#e9b528'] : HEN[p.look];
-  for (const x of [30, 35]) { b.box(x, 45, 2, 7, '#e39a1f'); b.box(x - 2, 51, 4, 1, '#e39a1f'); }
+  for (const x of [30 - b.stride, 35 + b.stride]) { b.box(x, 45, 2, 7, '#e39a1f'); b.box(x - 2, 51, 4, 1, '#e39a1f'); }
   if (!chick) { b.oval(43, 32, 4, 6, tail); b.oval(40, 30, 4, 6, tail); }
   b.oval(33, 39, 10, 8, coat);
   b.oval(36, 39, 6, 4.5, tail);
@@ -214,6 +218,16 @@ const PAINT: Record<PenId, (b: Brush, p: Pose) => void> = { coop: chicken, cowba
 export function drawAnimal(id: PenId, p: Pose): HTMLCanvasElement {
   const { el, ctx } = canvas(AFRAME.w, AFRAME.h);
   PAINT[id](new Brush(ctx, SCALE[p.size]), p);
+  return el;
+}
+
+/** Half as big and on its way, for the pasture. */
+export const MID = { w: 34, h: 28, x: 17, base: 27, scale: 0.5 };
+export function drawMid(id: PenId, look: number, young: boolean, step: number, head = 0): HTMLCanvasElement {
+  const big = canvas(AFRAME.w, AFRAME.h), { el, ctx } = canvas(MID.w, MID.h), s = MID.scale * (young ? 0.74 : 1);
+  PAINT[id](new Brush(big.ctx, s, 0, step), { size: young ? 'young' : 'grown', look, head, ready: false });
+  if (id === 'fold') WOOL.forEach(({ x, y, w, h }) => puff(new Brush(big.ctx, s), 32 + x + w / 2, 52 + y + h / 2 + 1, 7.4, SHEEP[look][0]));
+  ctx.drawImage(big.el, MID.x - AFRAME.x, MID.base - AFRAME.base);
   return el;
 }
 

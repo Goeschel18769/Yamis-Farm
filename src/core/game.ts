@@ -2,7 +2,7 @@ import {
   BONE_MEAL, BUILDERS, BUILDING_NAMES, BUY_FACTOR, DISH_BONUS, DISH_BONUS_AT, FASTER, GIFT, GLUT, LEFTOVER, ORDERS_AT, PAINTS, PRESENT_EVERY, RICH_SOIL, SWAP_MS, HELPER_AT, PLACES, PLOTS_AT, PLOT_ORDER, RESTOCK_MS, STORE_AT, SUPPLY_AT,
   TILES_PER_PLOT, TIMING_BONUS, UPGRADES, YIELD, handJobs, handSteps, isGlassPlot, plotPrice, type BuildingId, type SiteJob, type Step,
 } from './balance';
-import { BREEDING, COLLARS, DOG_AT, LOVE, MAX_LOVE, MAX_NAME, PENS, anyLook, herdStars, isGrazerId, pen, penSpeed, swing, worth, type GrazerId, type Pen, type PenId } from './animals';
+import { BREEDING, COLLARS, DOG_AT, LOVE, MAX_LOVE, MAX_NAME, PENS, PUP, anyLook, herdStars, isGrazerId, pen, penSpeed, swing, worth, type GrazerId, type Pen, type PenId } from './animals';
 import { DAY_MS, dayAt, hourAt, isDark } from './clock';
 import { CROPS, crop, growMs, isCropId, type Crop } from './crops';
 import { STRONG_TRAPS_AT, TANK, TANKS_AT, TRAPS_AT, TRAP_MS, TRAP_PRICE, WATERS, anyBite, canBreed, fish, tankMs, trapCatch, water, type Water, type WaterId } from './fish';
@@ -1148,6 +1148,11 @@ export class Game {
   /** A puppy waits on the farm until somebody takes it in. */
   get puppy(): boolean {
     return this.level >= DOG_AT && !this.state.dog;
+  }
+
+  /** Whether the dog is still small. */
+  get isPup(): boolean {
+    return this.state.counts.grazed < PUP;
   }
 
   get dogName(): string {

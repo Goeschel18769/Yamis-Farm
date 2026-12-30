@@ -6,6 +6,7 @@ import { good, isRawId, type Good, type GoodShape } from '../core/goods';
 import { isMaterialId, type MaterialId } from '../core/materials';
 import { isFree, recipe } from '../core/recipes';
 import type { Season } from '../core/seasons';
+import type { WeatherId } from '../core/weather';
 import { dishIcon } from './kitchen';
 import { canvas, rect, shade } from './pixel';
 import { METAL } from './tools';
@@ -107,6 +108,10 @@ const BOOK = '..........|1111..1111|1332112331|1322112231|1332112331|1322112231|
 const BUILDER = '..33333...|.3333333..|.33333333.|....11....|....11....|....11....|....11....|....11....|....11....|....22....';
 
 const STAR = '....11....|....11....|...1331...|1111331112|.13333312.|..133312..|..133312..|.13311212.|.112..212.|..........';
+const HEART = '..........|.222..222.|2331221112|2311111112|2311111112|2111111112|.21111112.|..211112..|...2112...|....22....';
+const WHISTLE = '......22..|.....2..2.|..22222222|.233333331|2331111112|2311221222|231122112.|211111112.|.2111112..|..22222...';
+const BRISTLE = '..........|..222222..|.25555552.|2554444442|2444444442|2222222222|.31313131.|.31313131.|.13131313.|..........';
+const CLOUD = '...2222...|..233112..|.23111122.|2311111112|2111111112|.22222222.';
 const HAT = '..111111..|.13333312.|1333333312|1333313312|.13131312.|..133312..|..133312..|..222222..|..133312..|..........';
 const ANY = '...2222...|..2....2..|.......2..|......2...|.....2....|....2.....|....2.....|..........|....2.....|..........';
 
@@ -182,6 +187,21 @@ export const placeIcon = (): string => draw(PLACE, { 1: '#8a5a35', 2: '#f07a1c' 
 export const landIcon = (): string => draw(LAND, { 1: '#5b8a35', 2: '#7a4b2c', 3: '#8f5b38', g: '#8fce4e', G: '#5fae3c' });
 export const bookIcon = (): string => draw(BOOK, { 1: '#7a4b2c', 2: '#dcbf8b', 3: '#fff4d6' });
 export const seasonIcon = (s: Season): string => draw(SEASON[s], [{ 1: '#e08fb2', 2: '#ffd84a', 3: '#f8bcd3' }, { 1: '#ffc52e', 2: '#e07a10', 3: '#fff0a8' }, { 1: '#dc7a2c', 2: '#8a3f1c', 3: '#f3a640' }, { 1: '#4d8fc4', 3: '#a9d8f0' }][s]);
+/** A full heart, half of one, or an empty place for one. */
+export const heartIcon = (halves = 2): string => draw(halves === 1 ? HEART.split('|').map((row) => row.slice(0, 5) + row.slice(5).replace(/[13]/g, '4').replace(/2/g, '5')).join('|') : HEART, halves ? { 1: '#e0402f', 2: '#8f1f1a', 3: '#ff9a86', 4: '#e6cf9f', 5: '#c9ab78' } : { 1: '#e6cf9f', 2: '#c9ab78', 3: '#e6cf9f' });
+export const whistleIcon = (): string => draw(WHISTLE, { 1: '#f0b52a', 2: '#7a4a12', 3: '#ffe9a0' });
+export const bristleIcon = (): string => draw(BRISTLE, { 1: '#e8d8b0', 2: '#5a3420', 3: '#b99a62', 4: '#a8713f', 5: '#dba970' });
+/** What the sky looks like. */
+export const weatherIcon = (id: WeatherId): string => draw(...SKY[id]);
+const PALE = { 1: '#e4ecf2', 2: '#6f8296', 3: '#ffffff' };
+const SKY: Record<WeatherId, [shape: string, colors: Record<string, string>]> = {
+  sun: [SEASON[1], { 1: '#ffc52e', 2: '#e07a10', 3: '#fff0a8' }],
+  rain: [`${CLOUD}|..4..4..4.|.4..4..4..|....4..4..|..4..4....`, { 1: '#a9bccb', 2: '#4f6479', 3: '#dbe7ef', 4: '#2f8fd0' }],
+  fog: [`${CLOUD}|..........|.44444444.|..........|..4444444.`, { ...PALE, 4: '#8ea3b5' }],
+  storm: [`${CLOUD.slice(0, -10)}.22255222.|...55.....|..55555...|....55....|...5......`, { 1: '#77839a', 2: '#39435a', 3: '#a9b4c8', 5: '#f7b51f' }],
+  heat: ['..2.22.2..|...1111...|.21333312.|.21333312.|...1111...|..........|.4..4..4..|4..4..4...|.4..4..4..|4..4..4...', { 1: '#f07a1c', 2: '#d8402f', 3: '#ffc52e', 4: '#e0641c' }],
+  snow: [`${CLOUD}|..4...4...|....4...4.|..4...4...|....4...4.`, { ...PALE, 4: '#5fa8d8' }],
+};
 export const noteIcon = (): string => draw(NOTE, { 1: '#fffbea', 2: '#8a5a35', 3: '#c9a26a' });
 export const presentIcon = (): string => draw(PRESENT, { 1: '#d8432f', 2: '#9c2a1a', 3: '#ffd84a' });
 export const gemIcon = (): string => draw(GEM, { 1: '#2fbf9f', 2: '#0f5f58', 3: '#b9f5e2', 4: '#1c9482' });

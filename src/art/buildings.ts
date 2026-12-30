@@ -380,7 +380,7 @@ function butcher(c: Ctx, level: number, open: boolean): Paint {
 }
 
 /** The stables. Every kind has its own colours and shape, and grows a little with every level. */
-const STABLE: Record<Exclude<PenId, 'hives'>, { wall: string; line: string; roof: [string, string, string]; h: number }> = {
+export const STABLE: Record<Exclude<PenId, 'hives'>, { wall: string; line: string; roof: [string, string, string]; h: number }> = {
   coop: { wall: '#d99a4e', line: '#b97a35', roof: ['#c8503a', '#a83c2c', '#7d2820'], h: 13 },
   cowbarn: { wall: '#f3ead6', line: '#d9c9a8', roof: ['#8a5a3a', '#744830', '#553220'], h: 17 },
   goatshed: { wall: '#a9b0a6', line: '#868d84', roof: ['#6f9f4a', '#5a863b', '#3f6428'], h: 15 },

@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { DOG_AT } from '../core/animals';
 import type { BuildingId } from '../core/balance';
 import type { Game } from '../core/game';
 import { bench, wood } from '../core/materials';
@@ -10,6 +11,7 @@ import { Forge } from './Forge';
 import { Kiln } from './Kiln';
 import { Mine } from './Mine';
 import { Oak } from './Oak';
+import { Pasture } from './Pasture';
 import { Quarry } from './Quarry';
 import { Saw } from './Saw';
 import { Site } from './Site';
@@ -98,6 +100,7 @@ export class CraftScene extends Phaser.Scene {
       case 'forge': this.level = bench(id).level; return new Forge(view, farm, ui);
       case 'quarry': this.level = QUARRY.level; return new Quarry(view, farm, ui);
       case 'mine': this.level = MINE.level; return new Mine(view, farm, ui);
+      case 'pasture': this.level = DOG_AT; return new Pasture(view, farm, ui);
       case 'site-oak': return new Oak(view, farm, ui);
       default: return new Site(view, farm, ui, id.slice(5) as Exclude<BuildingId, 'oak'>);
     }

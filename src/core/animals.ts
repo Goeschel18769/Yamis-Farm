@@ -75,10 +75,12 @@ export const GRAZERS: readonly GrazerId[] = ['coop', 'cowbarn', 'goatshed', 'fol
 export const isGrazerId = (id: unknown): id is GrazerId => (GRAZERS as readonly unknown[]).includes(id);
 /** The puppy comes with this farm level. */
 export const DOG_AT = 3;
+/** It is grown up after it has brought so many animals out. */
+export const PUP = 20;
 /** Colours to choose from for its collar. */
 export const COLLARS = 6;
 /** Seconds for three stars: some to begin with, and some for every animal. Twice as many are still good for two. Every star leaves a bit of compost behind. */
-export const HERDING: Record<GrazerId, readonly [start: number, each: number]> = { coop: [14, 1.6], cowbarn: [18, 4], goatshed: [18, 3.4], fold: [16, 2.6] };
+export const HERDING: Record<GrazerId, readonly [start: number, each: number]> = { coop: [9, 1.4], cowbarn: [8, 2], goatshed: [8, 1.6], fold: [8, 1.2] };
 export const herdTime = (id: GrazerId, n: number): number => HERDING[id][0] + HERDING[id][1] * n;
 export const herdStars = (id: GrazerId, n: number, seconds: number): number => (seconds <= herdTime(id, n) ? 3 : seconds <= herdTime(id, n) * 2 ? 2 : 1);
 

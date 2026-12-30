@@ -13,6 +13,7 @@ const SHAPES = {
   net: ['...kkkkkk...|..krrrrrrk..|.krkwkwkwrk.|.krwkwkwkrk.|.krkwkwkwrk.|.krwkwkwkrk.|..krwkwkrk..|...krrrrk...|....kbbk....|....kbbk....|....kbbk....|....kkkk....', 6, 4],
   shovel: ['.........kk.|........kbbk|........kbbk|.......kbkk.|......kbk...|..kk.kbk....|.ksskbk.....|ksssskk.....|kssssk......|kssssk......|.ksssk......|..kkk.......', 2, 9],
   can: ['............|.....kkkk...|kk..k....k..|kekkkkkkkkk.|.keeeewwek..|..kkeeeeekk.|...keuuudk.k|...keuuudk.k|...keuuudkk.|...kddddddk.|...kkkkkkkk.|............', 1, 3],
+  brush: ['............|..kkkkkkkk..|.kbbbbbbbbk.|kbccccccccbk|kbccccccccbk|kkkkkkkkkkkk|.kwskwskwsk.|.kwskwskwsk.|.kswkswkswk.|..k.kk.kk.k.|............|............', 5, 8],
   axe: ['..kkkk......|.kwssskk....|kwssssbbk...|kwsssbbck...|kwsskbbck...|.kwsk.kbbck.|..kk...kbbck|........kbbk|.........kkk|............|............|............', 1, 4],
   pickaxe: ['....kkkkk...|..kkssssk...|.kssskkk....|.ksskbbk....|ksskkbbck...|kssk.kbbck..|kwk...kbbck.|kwk....kbbck|kk......kbbk|.........kkk|............|............', 1, 6],
 } as const;

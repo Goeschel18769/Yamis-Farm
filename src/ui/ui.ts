@@ -1,4 +1,4 @@
-import { BREEDING, MAX_NAME, PENS, SWING_MS, ageOf, isPenId, pen, penSpeed, sizeOf, type PenId } from '../core/animals';
+import { BREEDING, DOG_AT, MAX_NAME, PENS, SWING_MS, ageOf, isGrazerId, isPenId, pen, penSpeed, sizeOf, type GrazerId, type PenId } from '../core/animals';
 import { BUILDERS, BUILDING_NAMES, CHEST_COLS, DISH_BONUS, DISH_BONUS_AT, FASTER, FORECAST_AT, HELPER_AT, ORDERS_AT, ORDERS_FARM, PLACES, PLOTS_AT, PLOT_COUNT, PRESENT_EVERY, SWAP_MS, TILES_PER_PLOT, STORE_AT, SUPPLY_AT, UPGRADES, isGlassPlot, type BuildingId, type SiteJob } from '../core/balance';
 import { CROPS, crop, growMs, type Crop } from '../core/crops';
 import { FISH, HOURS_TEXT, LEGENDS_AT, isFishId, STRONG_TRAPS_AT, TANK, TANKS_AT, TRAPS_AT, TRAP_MS, TRAP_PRICE, WATERS, canBreed, fish, isWaterId, water, weightText, type WaterId } from '../core/fish';
@@ -17,23 +17,27 @@ import { freshState, type AutoSave, fromText, toText } from '../core/save';
 import { BENCHES, CRAFTS, WATER, WOODS, WOODS_AT, bench, isMaterialId, material, wood, type BenchId, type MaterialId, type WoodId } from '../core/materials';
 import { FINDS, MINE, QUARRY, metres, mineRows } from '../core/rock';
 import { isOrder, type Animal, type Tile, type Trap } from '../core/state';
+import type { WeatherId } from '../core/weather';
 import { animalImage } from '../art/animals';
 import { buildingImage } from '../art/buildings';
 import { cursorImage } from '../art/cursors';
+import { dogFace } from '../art/dog';
 import { FISH_PIC, fishImage } from '../art/fish';
 import { trapImage } from '../art/water';
 import { forgeImage } from '../art/forge';
-import { bookIcon, checkIcon, clockIcon, coinIcon, cropIcon, dropIcon, findImage, gearIcon, gemIcon, hammerIcon, hatIcon, itemIcon, jobIcon, landIcon, lanternIcon, menuIcon, noteIcon, placeIcon, presentIcon, seasonIcon, shovelIcon, speakerIcon, starIcon, toolPicture, type ToolPicture } from '../art/icons';
+import { bookIcon, bristleIcon, checkIcon, clockIcon, coinIcon, cropIcon, dropIcon, findImage, gearIcon, gemIcon, hammerIcon, hatIcon, heartIcon, itemIcon, jobIcon, landIcon, lanternIcon, menuIcon, noteIcon, placeIcon, presentIcon, seasonIcon, shovelIcon, speakerIcon, starIcon, toolPicture, weatherIcon, whistleIcon, type ToolPicture } from '../art/icons';
 import { kilnImage } from '../art/kiln';
 import { dishIcon, stationImage } from '../art/kitchen';
 import { personImage } from '../art/people';
 import { mineImage, quarryImage } from '../art/rock';
 import { roomImage, type RoomId } from '../art/rooms';
+import { crowImage, giantImage } from '../art/surprise';
 import { woodsImage } from '../art/woods';
 import { crateImage } from '../art/workshop';
 import { TOUCH, hinted, duration, h, icon, num } from './dom';
 import { HOW, howTo, type HowGroup } from './howto';
 import { Kitchen, starRow } from './kitchen';
+import { Care } from './care';
 import { Yard } from './yard';
 
 /** The name of a good or of a material. */
@@ -48,10 +52,10 @@ export type SiteId = `site-${BuildingId}`;
 /** What is dug out: a wall in the daylight, and a shaft below ground. */
 export type PitId = 'quarry' | 'mine';
 /** Places for work that is done by hand. */
-export type CraftId = WoodId | BenchId | PitId | SiteId;
+export type CraftId = WoodId | BenchId | PitId | SiteId | 'pasture';
 const isWoodId = (v: unknown): v is WoodId => WOODS.some((w) => w.id === v), isBenchId = (v: unknown): v is BenchId => BENCHES.some((b) => b.id === v), isPitId = (v: unknown): v is PitId => v === 'quarry' || v === 'mine';
 const isSiteId = (v: unknown): v is SiteId => typeof v === 'string' && v.startsWith('site-');
-export const isCraftId = (v: unknown): v is CraftId => isWoodId(v) || isBenchId(v) || isPitId(v) || isSiteId(v);
+export const isCraftId = (v: unknown): v is CraftId => isWoodId(v) || isBenchId(v) || isPitId(v) || isSiteId(v) || v === 'pasture';
 /** Where the player stands: over the farm, in one plot of the field, in a pen, at the water, at the fish ponds, or somewhere to work by hand. */
 export type View = number | PenId | WaterId | CraftId | 'tanks' | null;
 export type Child = Node | string | false | null | undefined;
@@ -151,12 +155,15 @@ export class Ui {
   private kitchen: Kitchen;
   /** Everything about material, tools and the mine. */
   readonly yard: Yard;
+  /** Everything about the dog, the pasture and hearts. */
+  readonly care: Care;
 
   constructor(private game: Game, root: HTMLElement, private saveNow: () => void) {
     this.purse.append(icon(this.coin, 20), this.coins);
     this.kitchen = new Kitchen(game, this, 'farmhouse');
     this.workshop = new Kitchen(game, this, 'butcher');
     this.yard = new Yard(game, this);
+    this.care = new Care(game, this);
     this.header = h('header', {},
       this.back,
       h('div', { className: 'money' }, this.purse, this.gemChip),
@@ -212,10 +219,10 @@ export class Ui {
   private scene(): Scene {
     const { game, view } = this, inside = this.inside;
     return {
-      spot: this.room === 'farmhouse' ? 'kitchen' : view === null ? 'farm' : typeof view === 'number' ? (inside ? 'glass' : 'field') : isWoodId(view) ? 'woods' : view === 'saw' || view === 'quarry' || isSiteId(view) ? 'farm' : view,
+      spot: this.room === 'farmhouse' ? 'kitchen' : view === null ? 'farm' : view === 'pasture' ? this.care.herd ?? 'farm' : typeof view === 'number' ? (inside ? 'glass' : 'field') : isWoodId(view) ? 'woods' : view === 'saw' || view === 'quarry' || isSiteId(view) ? 'farm' : view,
       hour: hourAt(game.now()),
       season: game.season ?? 0,
-      herd: isPenId(view) ? game.state.pens[view].animals.length : 0,
+      herd: isPenId(view) ? game.state.pens[view].animals.length : view === 'pasture' && this.care.herd ? game.state.pens[this.care.herd].animals.length : 0,
     };
   }
 
@@ -250,6 +257,14 @@ export class Ui {
 
   enterPit(id = this.last.pit): void {
     if (this.open((id === 'mine' ? MINE : QUARRY).level)) this.go(this.last.pit = id);
+  }
+
+  /** Out to the pasture, with one herd or with the next one that has not been there today. */
+  enterPasture(id?: GrazerId): void {
+    if (!this.open(DOG_AT)) return;
+    if (this.game.puppy) return this.care.openDog();
+    this.care.choose(id);
+    this.go('pasture');
   }
 
   private open(level: number): boolean {
@@ -568,16 +583,19 @@ export class Ui {
     const all = game.feedsOf(p), have = all.filter((f) => game.amount(f) > 0);
     const foods = have.length ? have : all.slice(0, 1);
     const free = game.freePlaces(id), price = game.animalPrice(id), herd = game.state.pens[id].animals.length;
+    // How many could go out to the pasture today.
+    const out = isGrazerId(id) && herd && game.level >= DOG_AT ? game.inside(id).length : undefined;
     const { slot } = this;
     // Feed on the left, then a new animal and the stable.
-    this.fill([id, game.state.buildings[id], herd, free, price, +(game.state.coins >= price), ...foods.map((f) => f + game.amount(f))].join(), () => [
+    this.fill([id, game.state.buildings[id], herd, free, price, +(game.state.coins >= price), out, game.state.dog?.collar, ...foods.map((f) => f + game.amount(f))].join(), () => [
       ...foods.map((f, i) => {
         const b = this.dragSlot(i ? `feed${i}` : 'feed', f, cropIcon(crop(f)), nameOf(f), num(game.amount(f)), 'Drag it into the trough', game.amount(f) < feed!.n);
         b.title = `One meal is ${feed!.n} ${nameOf(f)}`;
         return b;
       }),
       ...(feed ? [slot('buy', buildingImage('market', 1), 'Buy feed', '', () => this.shop(have[0] ?? all[0]))] : []),
-      slot('animal', animalImage(id, 'young'), p.animal, free ? this.price(price, 12) : 'Full', () => { this.marketTab = 'animals'; this.marketPen = id; this.openMarket(); }, free > 0 && game.state.coins < price),
+      slot('animal', animalImage(id, 'young'), p.animal, free ? this.price(price, 12) : 'Full', () => this.openLivestock(id), free > 0 && game.state.coins < price),
+      ...(out === undefined ? [] : [slot('pasture', dogFace(game.state.dog?.collar, game.isPup), 'Pasture', out ? `${out} inside` : this.barText(() => `in ${this.care.tomorrow()}`), () => this.enterPasture(id as GrazerId))]),
       slot('stable', this.house(id), 'Upgrade', `${herd}/${game.places(id)}`, () => this.openPen(id))]);
   }
 
@@ -625,8 +643,9 @@ export class Ui {
 
   private updateCraftBar(view: CraftId): void {
     if (isSiteId(view)) return this.updateSiteBar(view.slice(5) as BuildingId);
-    const { game } = this, { key, slots } = this.yard.bar(view);
+    const { game } = this, { key, slots } = view === 'pasture' ? this.care.bar() : this.yard.bar(view);
     this.fill(key, slots);
+    if (view === 'pasture') return;
     this.updateSigns(isWoodId(view) ? game.woods.map((w) => [w.id, w.name, () => this.enterWoods(w.id)] as const)
       : isBenchId(view) ? BENCHES.filter((b) => game.hasBench(b.id)).map((b) => [b.id, b.name, () => this.enterWorkshop(b.id)] as const)
         : [['quarry', 'Quarry', () => this.enterPit('quarry')], ...(game.hasMine ? [['mine', 'Mine', () => this.enterPit('mine')] as const] : []), ...(game.reaches('cave') ? [['cave', 'Cave Lake', () => this.enterWater('cave')] as const] : [])]);
@@ -717,6 +736,7 @@ export class Ui {
     else if (key === 'l') this.enterWoods();
     else if (key === 'p') this.enterWorkshop();
     else if (key === 'q') this.enterPit();
+    else if (key === 'k') this.enterPasture();
     else if (key === 'r') this.openOrders();
     else if (key === 'h') this.openBook();
     else if (key === 't') this.openBook('goals');
@@ -833,7 +853,8 @@ export class Ui {
     if (kind === 'lantern') return lanternIcon();
     if (kind === 'animal') return animalImage(id as PenId);
     if (kind === 'fish') return fishImage(id);
-    const signs: Record<string, () => string> = { land: landIcon, hat: hatIcon, book: bookIcon, star: starIcon, clock: () => this.time, trap: trapImage, coin: () => this.coin, note: noteIcon, present: presentIcon, season: () => seasonIcon(2) };
+    if (kind === 'weather') return weatherIcon(id as WeatherId);
+    const signs: Record<string, () => string> = { dog: () => dogFace(this.game.state.dog?.collar, this.game.isPup), whistle: whistleIcon, brush: bristleIcon, heart: heartIcon, crow: crowImage, giant: giantImage, land: landIcon, hat: hatIcon, book: bookIcon, star: starIcon, clock: () => this.time, trap: trapImage, coin: () => this.coin, note: noteIcon, present: presentIcon, season: () => seasonIcon(2) };
     return (signs[kind] ?? (() => itemIcon(kind)))();
   }
 
@@ -1402,6 +1423,13 @@ export class Ui {
   }
 
   /** Opens the market with one crop picked. */
+  /** Young animals of one kind at the market. */
+  openLivestock(id: PenId): void {
+    this.marketTab = 'animals';
+    this.marketPen = id;
+    this.openMarket();
+  }
+
   shop(id: string): void {
     this.marketTab = 'buy';
     this.shelf = shelfOf(id);

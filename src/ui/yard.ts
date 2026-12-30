@@ -32,7 +32,7 @@ export const newTrip = (go: Trip['go']): Trip => ({ lamp: LAMP, full: LAMP, oile
 
 /** What the bar at the bottom shows. It is only drawn again when the key changes. */
 export interface Bar { key: string; slots: () => HTMLElement[] }
-type Work = Exclude<CraftId, SiteId>;
+type Work = Exclude<CraftId, SiteId | 'pasture'>;
 
 /** What the bench does when it is told to go on alone. */
 const VERB: Partial<Record<MaterialId, string>> = { plank: 'Saw all', beam: 'Saw all', brick: 'Bake all', glass: 'Melt all', nails: 'Forge all', fittings: 'Forge all', 'gold-bar': 'Cast all' };

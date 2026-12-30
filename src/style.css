@@ -304,6 +304,16 @@ input[type='text'] { width: min(260px, 100%); min-height: 44px; margin-bottom: 1
 .forged > img { zoom: 1; }
 .forged p { max-width: 340px; text-align: center; }
 .stops button { min-width: 58px; }
+
+/* The dog, and hearts */
+.built.out { background: var(--paper); }
+.out > div { display: grid; gap: 4px; }
+.page.dog { grid-template-columns: auto 1fr; }
+.dog .who { display: flex; align-items: end; gap: 12px; }
+.dog .who > img:first-child { width: auto; height: 96px; }
+.collars { gap: 6px; }
+.collar { width: 44px; min-height: 44px; padding: 0; }
+.collar[aria-pressed='true'] { outline: 4px solid var(--wood); outline-offset: -8px; }
 .basket { justify-content: center; padding: 4px 0; }
 .basket b { font: 400 24px/1 'Jersey 20', sans-serif; }
 button.entry { min-height: 0; background: none; box-shadow: none; text-align: left; font: inherit; }
