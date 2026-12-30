@@ -233,6 +233,8 @@ input[type='text'] { width: min(260px, 100%); min-height: 44px; margin-bottom: 1
 @media (min-width: 1000px) { .signs { position: static; margin: 0 auto; } .signs:not([hidden]) + .grow { display: none; } }
 .catch { gap: 4px; min-width: 260px; background: var(--paper); }
 .catch > img { zoom: 1; }
+/* News that is up already stays in sight. */
+:has(> .goal) > .catch { top: 186px; }
 .catch b { font: 400 24px/1 'Jersey 20', sans-serif; }
 .catch .news { margin-top: 6px; padding: 2px 12px 4px; background: #ffd84a; border: 3px solid var(--wood); font: 400 21px/1.1 'Jersey 20', sans-serif; }
 
@@ -445,6 +447,7 @@ header { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-in
   .toasts { bottom: 90px; }
   .toast { font-size: 19px; padding: 6px 14px; }
   .built { top: max(58px, calc(env(safe-area-inset-top) + 50px)); max-width: calc(100% - 16px); width: max-content; padding: 10px 14px 12px; }
+  :has(> .goal) > .catch { top: calc(max(58px, env(safe-area-inset-top) + 50px) + 86px); }
   .goal > img:nth-of-type(n + 3) { display: none; }
   .dev { top: auto; right: 6px; left: 6px; bottom: 6px; display: flex; overflow-x: auto; padding: 5px; touch-action: pan-x; pointer-events: auto; }
   .dev b { display: none; }
@@ -566,4 +569,6 @@ header { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-in
   /* What is new lies next to the house, not below it. */
   .built:has(> .gains):not(.season) { grid-template-columns: auto minmax(0, max-content); gap: 6px 22px; align-items: center; }
   .built:not(.season) > .gains { grid-area: 1 / 2 / span 3 / 3; max-width: min(520px, 62vw); gap: 6px 12px; }
+  .catch { grid-template-columns: auto auto; gap: 2px 18px; align-items: center; justify-items: start; }
+  .catch > img { grid-row: 1 / span 3; }
 }

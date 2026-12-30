@@ -849,11 +849,12 @@ export class Ui {
   /** What to tell once the building site is left. */
   private later: (() => void) | undefined;
 
-  /** Shows a big card. When one is up already, the next waits for its turn. */
+  /** Shows a big card. When one is up already, the next waits for its turn, and a catch is looked at first. */
   present(box: HTMLElement, ms: number, heard?: 'built' | 'season' | 'goal'): void {
     const next = (): void => {
       const card = this.news[0];
       if (!card) return;
+      if (this.card?.isConnected) { setTimeout(next, 300); return; }
       (this.dialog.open ? this.dialog : this.dialog.parentElement!).append(card);
       // A lot of news on a small screen: everything a bit closer together.
       void Promise.all([...card.querySelectorAll('img')].map((img) => img.decode().catch(() => {}))).then(() => card.classList.toggle('tight', card.offsetTop + card.offsetHeight > window.innerHeight - 8));
@@ -1185,9 +1186,9 @@ export class Ui {
     };
     const buttons = !reason
       ? [this.button('up', 'Send the builders', () => start(false), false, 'second'), this.button('hand', id === 'oak' ? 'Hang the lanterns' : 'Build it yourself', () => start(true))]
-      // Only the yard is short: go and get it, or pay for it.
-      : lack.length && reason === `Not enough ${material(lack[0].id).name}`
-        ? this.yard.lack(step.material)
+      // The yard is short: go and get it, or pay for it with coins that are not needed for the upgrade itself.
+      : lack.length && reason.startsWith('Not enough')
+        ? this.yard.lack(step.material, step.coins)
         // Costs already say what is missing. Only other reasons need words.
         : [this.button('up', !reason.startsWith('Not enough') ? reason : step.level === 1 ? 'Build' : 'Upgrade', () => {}, true)];
     return h('div', { className: 'upgrade' }, head, gains,

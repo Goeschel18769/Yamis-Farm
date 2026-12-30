@@ -1,7 +1,7 @@
 import type { Game } from '../core/game';
 import { DAY_MS } from '../core/clock';
 import { GEAR, METALS, MORE_AT, gear, type GearId } from '../core/gear';
-import { BENCHES, CRAFTS, MATERIALS, bench, billPrice, craft, material, wood, type BenchId, type Bill, type MaterialId, type WoodId } from '../core/materials';
+import { BENCHES, CRAFTS, MATERIALS, bench, billPrice, craft, material, type BenchId, type Bill, type MaterialId, type WoodId } from '../core/materials';
 import { FINDS, FIND_GEMS, LAMP, LIFTS, MINE, OIL, QUARRY, find, metres, rowLevel, stopRow } from '../core/rock';
 import { animalImage } from '../art/animals';
 import { checkIcon, dropIcon, findImage, gearIcon, gemIcon, itemIcon, lanternIcon, starIcon, toolPicture } from '../art/icons';
@@ -187,13 +187,13 @@ export class Yard {
     return list.map(({ id, n }) => h('span', { className: yard[id] >= n ? 'cost' : 'cost short', title: material(id).name, aria: { label: `${material(id).name}: ${num(yard[id])} of ${num(n)}` } }, icon(itemIcon(id), 26), h('span', {}, `${num(Math.min(yard[id], n))}/${num(n)}`)));
   }
 
-  /** What to do about a bill that is short of something: pay for the rest, or go and get it. */
-  lack(list: Bill): HTMLButtonElement[] {
+  /** What to do about a bill that is short of something: pay for the rest, or go and get it. So many coins are kept for something else. */
+  lack(list: Bill, keep = 0): HTMLButtonElement[] {
     const { game, ui } = this, short = list.map((m) => ({ id: m.id, n: m.n - game.state.yard[m.id] })).filter((m) => m.n > 0);
     if (!short.length) return [];
     const sold = short.every((m) => game.wares.includes(material(m.id))), price = billPrice(short), way = this.wayTo(short[0].id);
     return [
-      ...(sold ? [ui.button('lack', h('span', {}, 'Buy the rest ', ui.price(price)), () => { const r = game.buyMaterial(short); if (!r.ok) ui.toast(r.reason); }, game.state.coins < price, 'second')] : []),
+      ...(sold ? [ui.button('lack', h('span', {}, 'Buy the rest ', ui.price(price)), () => { const r = game.buyMaterial(short); if (!r.ok) ui.toast(r.reason); }, game.state.coins < price + keep, 'second')] : []),
       ui.button('way', way.name, way.go),
     ];
   }
@@ -376,7 +376,4 @@ export class Yard {
       })),
     ];
   }
-
-  /** The name of a clearing and what it takes, for the signs. */
-  static woodName = (id: WoodId): string => wood(id).name;
 }
