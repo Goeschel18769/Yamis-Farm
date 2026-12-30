@@ -6,12 +6,14 @@ import { BREEDING, LOOKS, MAX_NAME, PENS, type PenId } from './animals';
 import { CROPS, crop, isCropId } from './crops';
 import { FISH, MAX_TANKS, TANKS_AT, TRAPS_AT, TRAP_MS, canBreed, fish, isWaterId, tankMs, water, type WaterId } from './fish';
 import { COUNTS, GOALS, goal, type Count } from './goals';
+import { CAN_FIELDS, GEAR, METALS, type Gear, type GearId } from './gear';
 import { ACTIONS, HARVEST, type Action } from './harvest';
-import { BOULDERS, MATERIALS, REGROW_MS, TREES, WATER, WEED_MS, isWildKind, type MaterialId, type WildKind } from './materials';
+import { BENCHES, BOULDERS, MATERIALS, REGROW_MS, WATER, WEED_MS, WOODS, craft, isMaterialId, isWildKind, type BenchId, type MaterialId, type WildKind, type WoodId } from './materials';
 import { DISHES, STATIONS, baseOf, isDishId, isGoodId, recipe, type StationId } from './recipes';
+import { FINDS, LIFTS, MINE, QUARRY, metres } from './rock';
 import { SEASON_MS, YEAR_MS, seasonCount } from './seasons';
 
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 11;
 
 export interface Tile {
   crop: string;
@@ -107,6 +109,26 @@ export interface Regrow {
   planted?: true;
 }
 
+/** What a bench does on its own, one batch after the other, and since when it is at the first of them. */
+export interface Bench {
+  queue: { id: MaterialId; n: number }[];
+  from: number;
+}
+
+/** Blocks that were dug out on a farm day. On another day all of them are there again. */
+export interface Pit {
+  day: number;
+  gone: number[];
+}
+export interface Mine extends Pit {
+  /** Lifts that were built, one every ten metres. */
+  lifts: number;
+  /** The deepest anybody has been, in metres. */
+  depth: number;
+  /** Somebody found the lake, so now there is fishing below ground. */
+  lake?: true;
+}
+
 export interface Job {
   /** What comes out, with stars. */
   dish: string;
@@ -169,16 +191,21 @@ export interface State {
   /** Water left in the can, and when the next weed comes up. */
   can: number;
   weedAt: number;
-  /** Logs, planks, stones and compost. */
+  /** Everything from logs to gold bars. */
   yard: Record<MaterialId, number>;
   /** What stands in the woods is null. */
-  trees: (Regrow | null)[];
+  trees: Record<WoodId, (Regrow | null)[]>;
   boulders: (Regrow | null)[];
-  /** Logs the saw cuts on its own, and since when it is at the first of them. */
-  saw: { logs: number; from: number };
+  quarry: Pit;
+  mine: Mine;
+  /** Fossils and old things from below ground, and how many of each. */
+  finds: Record<string, number>;
+  bench: Record<BenchId, Bench>;
+  /** Tools from the forge. */
+  gear: Record<GearId, Gear>;
   /** Colours chosen after building by hand. */
   paint: Partial<Record<BuildingId, number>>;
-  /** A crate of material for a farm that is older than the woods. It waits to be opened. */
+  /** A crate of material for a farm that is older than some of it. It waits to be opened. */
   crate: { id: MaterialId; n: number }[];
   /** Gestures the player has done before. */
   learned: Action[];
@@ -240,9 +267,13 @@ export function newState(now: number): State {
     can: WATER.can,
     weedAt: now + WEED_MS,
     yard: Object.fromEntries(MATERIALS.map((m) => [m.id, 0])) as State['yard'],
-    trees: Array.from({ length: TREES }, () => null),
+    trees: Object.fromEntries(WOODS.map((w) => [w.id, Array.from({ length: w.trees }, () => null)])) as unknown as State['trees'],
     boulders: Array.from({ length: BOULDERS }, () => null),
-    saw: { logs: 0, from: now },
+    quarry: { day: 0, gone: [] },
+    mine: { day: 0, gone: [], lifts: 0, depth: 0 },
+    finds: {},
+    bench: Object.fromEntries(BENCHES.map((b) => [b.id, { queue: [], from: now }])) as unknown as State['bench'],
+    gear: Object.fromEntries(GEAR.map((g) => [g.id, { metal: 0, stars: 0 }])) as State['gear'],
     paint: {},
     crate: [],
     learned: [],
@@ -314,9 +345,15 @@ function upgrade(input: Record<string, unknown>): Record<string, unknown> {
     const jobs = isRecord(raw.kitchen) ? Object.values(raw.kitchen).flatMap((k) => (isRecord(k) ? ids(k.jobs, 'dish') : [])) : [];
     raw = { ...raw, grown: ids(raw.silo, 'id'), dishes: [...ids(raw.barn, 'id'), ...jobs].map((id) => (typeof id === 'string' ? baseOf(id) : id)) };
   }
-  if (typeof raw.version === 'number' && raw.version < 10) {
-    // Version 10 brought material. Whoever built without it so far gets some to begin with.
-    raw = { ...raw, crate: crateFor(Math.min(count(isRecord(raw.buildings) ? raw.buildings.oak : 1), UPGRADES.oak.at(-1)!.level)) };
+  if (typeof raw.version === 'number' && raw.version < 11) {
+    // Version 10 brought the woods, version 11 the mine and the forge. Whoever built without all that so far gets some material to begin with.
+    const level = Math.min(Math.max(1, count(isRecord(raw.buildings) ? raw.buildings.oak : 1)), UPGRADES.oak.at(-1)!.level), saw = isRecord(raw.saw) ? raw.saw : {};
+    raw = {
+      ...raw,
+      crate: [...(Array.isArray(raw.crate) ? raw.crate as unknown[] : []), ...crateFor(level, raw.version as number)],
+      trees: { birch: raw.trees },
+      bench: { saw: { queue: [{ id: 'plank', n: saw.logs }], from: saw.from } },
+    };
   }
   // Version 6 brought animals, version 7 fish, version 8 seasons and orders. Older saves simply have none.
   return raw;
@@ -376,23 +413,42 @@ export function parseState(input: unknown, now: number): State {
   }
   if (isRecord(raw.yard)) for (const m of MATERIALS) state.yard[m.id] = count(raw.yard[m.id]);
   if (Array.isArray(raw.crate)) for (const m of MATERIALS) {
-    const n = Math.min(raw.crate.reduce<number>((sum, k: unknown) => sum + (isRecord(k) && k.id === m.id ? count(k.n) : 0), 0), 500);
+    const n = Math.min((raw.crate as unknown[]).reduce<number>((sum, k) => sum + (isRecord(k) && k.id === m.id ? count(k.n) : 0), 0), 500);
     if (n) state.crate.push({ id: m.id, n });
   }
-  const regrow = (list: unknown, size: number): State['trees'] => Array.from({ length: size }, (_, i) => {
+  const regrow = (list: unknown, size: number): (Regrow | null)[] => Array.from({ length: size }, (_, i) => {
     const t: unknown = Array.isArray(list) ? list[i] : null;
     if (!isRecord(t)) return null;
     const from = Math.min(count(t.from, now), now);
     return { from, done: Math.min(count(t.done), from + REGROW_MS), ...(t.planted === true && { planted: true as const }) };
   });
-  state.trees = regrow(raw.trees, TREES);
+  for (const w of WOODS) state.trees[w.id] = regrow(isRecord(raw.trees) ? raw.trees[w.id] : null, w.trees);
   state.boulders = regrow(raw.boulders, BOULDERS);
-  if (isRecord(raw.saw)) state.saw = { logs: count(raw.saw.logs), from: Math.min(count(raw.saw.from, now), now) };
+  const pit = (k: unknown, size: number): Pit => (isRecord(k) ? { day: count(k.day), gone: Array.isArray(k.gone) ? [...new Set((k.gone as unknown[]).filter((i): i is number => Number.isInteger(i) && (i as number) >= 0 && (i as number) < size))] : [] } : { day: 0, gone: [] });
+  state.quarry = pit(raw.quarry, QUARRY.cols * QUARRY.rows);
+  state.mine = { ...pit(raw.mine, MINE.cols * MINE.rows), lifts: 0, depth: 0 };
+  if (isRecord(raw.mine)) {
+    state.mine.lifts = Math.min(count(raw.mine.lifts), LIFTS);
+    state.mine.depth = Math.min(count(raw.mine.depth), metres(MINE.rows - 1));
+    if (raw.mine.lake === true) state.mine.lake = true;
+  }
+  if (isRecord(raw.finds)) for (const f of FINDS) if (count(raw.finds[f.id]) > 0) state.finds[f.id] = count(raw.finds[f.id]);
+  if (isRecord(raw.bench)) for (const { id } of BENCHES) {
+    const b = raw.bench[id];
+    if (!isRecord(b)) continue;
+    state.bench[id].from = Math.min(count(b.from, now), now);
+    for (const k of Array.isArray(b.queue) ? b.queue.slice(0, 20) as unknown[] : []) if (isRecord(k) && isMaterialId(k.id) && craft(k.id)?.bench === id && count(k.n) > 0) state.bench[id].queue.push({ id: k.id, n: count(k.n) });
+  }
+  if (isRecord(raw.gear)) for (const { id } of GEAR) {
+    const g = raw.gear[id], metal = isRecord(g) ? Math.min(count(g.metal), METALS.length - 1) : 0;
+    if (metal > 0) state.gear[id] = { metal, stars: Math.min(3, Math.max(1, count((g as Record<string, unknown>).stars))) };
+  }
   if (isRecord(raw.paint)) for (const id of Object.keys(UPGRADES) as BuildingId[]) {
     const k = count(raw.paint[id]);
     if (k > 0 && k < PAINTS) state.paint[id] = k;
   }
-  state.can = Math.min(count(raw.can, WATER.can), WATER.can);
+  const holds = WATER.can * CAN_FIELDS[state.gear.can.metal];
+  state.can = Math.min(count(raw.can, holds), holds);
   state.weedAt = Math.min(count(raw.weedAt, now + WEED_MS), now + WEED_MS);
   state.silo = readChest(raw.silo, isCropId);
   state.barn = readChest(raw.barn, isGoodId);

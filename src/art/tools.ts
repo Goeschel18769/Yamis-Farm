@@ -2,14 +2,16 @@ import { canvas, rect, shade } from './pixel';
 
 /** Tools as big as they look in somebody's hand. They stand upright and turn around the end of their handle, at (x, y). */
 export interface Held { el: HTMLCanvasElement; x: number; y: number }
-export type HeldTool = 'axe' | 'pickaxe' | 'hammer' | 'brush';
+export type HeldTool = 'axe' | 'pickaxe' | 'shovel' | 'hammer' | 'brush';
 
-const IRON = '#a3a9a6', WOOD = '#a8713f';
+/** What tools are made of: old iron, copper, iron, gold and crystal. */
+export const METAL: readonly string[] = ['#9c968d', '#d8763a', '#b8c4cc', '#f7c93a', '#7fe0e8'];
+const WOOD = '#a8713f';
 const made = new Map<string, Held>();
 
-/** `color` is the paint on the brush. */
-export function heldTool(id: HeldTool, color = ''): Held {
-  const key = id + color;
+/** `color` is the paint on the brush, or the metal of everything else. */
+export function heldTool(id: HeldTool, color = id === 'brush' ? '' : METAL[0]): Held {
+  const key = id + color, IRON = id === 'brush' ? '#a3a9a6' : color;
   let tool = made.get(key);
   if (tool) return tool;
   const w = 25, h = 26, x = 12, { el, ctx } = canvas(w, h);
@@ -21,7 +23,7 @@ export function heldTool(id: HeldTool, color = ''): Held {
   if (id === 'axe') {
     for (let k = 0; k < 9; k++) {
       const a = x - 2 - k, top = 5 - Math.round(k * 0.45), bottom = 11 + Math.round(k * 0.55);
-      R(a, top, 1, bottom - top, k > 6 ? '#eef3f1' : k > 4 ? shade(IRON, 1.12) : IRON);
+      R(a, top, 1, bottom - top, k > 6 ? shade(IRON, 1.5) : k > 4 ? shade(IRON, 1.12) : IRON);
       R(a, bottom - 1, 1, 1, shade(IRON, 0.6));
       R(a, top, 1, 1, shade(IRON, 1.25));
     }
@@ -31,18 +33,22 @@ export function heldTool(id: HeldTool, color = ''): Held {
   } else if (id === 'pickaxe') {
     for (let k = -11; k <= 11; k++) {
       const top = 2 + Math.round((k / 11) ** 2 * 6), thick = Math.max(2, 5 - Math.floor(Math.abs(k) / 3));
-      R(x + k, top, 1, thick, Math.abs(k) > 8 ? '#dfe6e3' : IRON);
+      R(x + k, top, 1, thick, Math.abs(k) > 8 ? shade(IRON, 1.4) : IRON);
       R(x + k, top, 1, 1, shade(IRON, 1.25));
       R(x + k, top + thick - 1, 1, 1, shade(IRON, 0.6));
     }
     R(x - 2, 1, 5, 7, shade(IRON, 0.72));
     R(x - 2, 1, 5, 1, IRON);
+  } else if (id === 'shovel') {
+    for (let k = 0; k < 11; k++) { const half = k < 7 ? 4 : 4 - (k - 6); R(x - half, 9 - k, half * 2 + 1, 1, k > 7 ? shade(IRON, 1.4) : IRON); R(x - half, 9 - k, 1, 1, shade(IRON, 1.3)); R(x + half, 9 - k, 1, 1, shade(IRON, 0.62)); }
+    R(x - 1, 4, 3, 7, shade(IRON, 0.72));
+    R(x - 1, 4, 1, 7, shade(IRON, 1.05));
   } else if (id === 'hammer') {
     R(x - 8, 2, 15, 8, IRON);
     R(x - 8, 2, 15, 2, shade(IRON, 1.25));
     R(x - 8, 8, 15, 2, shade(IRON, 0.62));
     R(x - 9, 1, 3, 10, shade(IRON, 0.85));
-    R(x - 9, 1, 1, 10, '#eef3f1');
+    R(x - 9, 1, 1, 10, shade(IRON, 1.5));
     R(x + 5, 3, 3, 6, shade(IRON, 0.75));
     R(x - 2, 2, 5, 8, shade(IRON, 0.8));
   } else {

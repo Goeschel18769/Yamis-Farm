@@ -1,20 +1,25 @@
 import {
   BONE_MEAL, BUILDERS, BUILDING_NAMES, BUY_FACTOR, DISH_BONUS, DISH_BONUS_AT, FASTER, GIFT, GLUT, LEFTOVER, ORDERS_AT, PAINTS, PRESENT_EVERY, RICH_SOIL, SWAP_MS, HELPER_AT, PLACES, PLOTS_AT, PLOT_ORDER, RESTOCK_MS, STORE_AT, SUPPLY_AT,
-  TILES_PER_PLOT, TIMING_BONUS, UPGRADES, YIELD, handSteps, isGlassPlot, plotPrice, type BuildingId, type Step,
+  TILES_PER_PLOT, TIMING_BONUS, UPGRADES, YIELD, handJobs, handSteps, isGlassPlot, plotPrice, type BuildingId, type SiteJob, type Step,
 } from './balance';
 import { BREEDING, MAX_NAME, PENS, anyLook, pen, penSpeed, swing, worth, type Pen, type PenId } from './animals';
-import { hourAt } from './clock';
+import { dayAt, hourAt } from './clock';
 import { CROPS, crop, growMs, isCropId, type Crop } from './crops';
 import { STRONG_TRAPS_AT, TANK, TANKS_AT, TRAPS_AT, TRAP_MS, TRAP_PRICE, WATERS, anyBite, canBreed, fish, tankMs, trapCatch, water, type Water, type WaterId } from './fish';
+import { AGAIN, CAN_FIELDS, METALS, MORE, MORE_AT, WIDE, gear, type GearId } from './gear';
 import { GOALS, type Goal } from './goals';
 import { GOODS } from './goods';
 import {
-  CHAIN_LOGS, LEGUMES, LOGS, PLANKS_PER_LOG, REGROW_MS, SAPLING_MS, SAW_MS, STONES, WATER, WEED_MS, WILD, WOODS_AT, billPrice, material, overgrown, type Bill, type MaterialId, type WildKind,
+  BENCHES, CRAFTS, LEGUMES, MATERIALS, REGROW_MS, SAPLING_MS, STONES, WATER, WEED_MS, WILD, WOODS, WOODS_AT, bench, billPrice, craft, material, overgrown, wood, type BenchId, type Bill, type Craft, type Material, type MaterialId,
+  type WildKind, type Wood, type WoodId,
 } from './materials';
 import { hasBoard, newOrder } from './orders';
 import { OFF_SEASON, SEASONS_AT, SEASON_MS, seasonCount, seasonsText, type Season } from './seasons';
 import { HARVEST, TOOLS, type Action, type ToolId } from './harvest';
 import { DISHES, FREE, baseOf, basePrice, isDishId, isFree, nameOf, rate, recipe, station, withStars, yieldOf, type Recipe, type StationId } from './recipes';
+import {
+  CHEST, DOUBLE, FINDS, FIND_GEMS, LAKE, LIFTS, MID, MINE, OIL, QUARRY, ROCKS, around, inCave, liftBill, metres, mineOf, mineRows, openings, quarryOf, rowLevel, stopRow, type Find, type RockId,
+} from './rock';
 import { emptyChest, isOrder, ownsPlot, store, type Animal, type Build, type Job, type Order, type Regrow, type State, type Tank, type Tile, type Trap } from './state';
 
 export type Result<T = object> = ({ ok: true } & T) | { ok: false; reason: string };
@@ -22,7 +27,7 @@ export type Result<T = object> = ({ ok: true } & T) | { ok: false; reason: strin
 export type Act =
   | 'sow' | 'meal' | 'uproot' | 'cut' | 'pick' | 'pull' | 'chop' | 'harvest' | 'plot' | 'buy' | 'sell' | 'deliver' | 'send' | 'present' | 'build' | 'hire' | 'place' | 'move'
   | 'cook' | 'hit' | 'miss' | 'collect' | 'feed' | 'gather' | 'animal' | 'butcher' | 'breed' | 'bite' | 'land' | 'trap' | 'haul' | 'stock' | 'net' | 'claim'
-  | 'water' | 'fill' | 'weed' | 'clear' | 'fell' | 'replant' | 'crack' | 'load' | 'plank' | 'craft' | 'crate';
+  | 'water' | 'fill' | 'weed' | 'clear' | 'fell' | 'replant' | 'crack' | 'load' | 'made' | 'craft' | 'crate' | 'dig' | 'find' | 'oil' | 'lift' | 'gear';
 /** Upgrades finish by themselves or by hand. Then some of the material may be left over. */
 export interface Built { id: BuildingId; level: number; hand: boolean; back: Bill }
 export type GameEvent = { type: 'change' } | { type: 'did'; act: Act; id?: string } | { type: 'goals'; ids: string[] } | ({ type: 'built' } & Built) | { type: 'season'; season: Season; first: boolean };
@@ -32,11 +37,17 @@ export interface Harvest {
   amount: number;
 }
 
+/** What a block gave. `oil` is light for so many more strokes, and `lake` is true for the block that opened the way there. */
+export interface Dug { rock: RockId; got: Bill; find?: { id: string; first: boolean }; oil?: number; lake?: true }
+
 /** Where goods are kept. */
 export type ChestId = 'silo' | 'barn';
 const chestOf = (id: string): ChestId => (isCropId(id) ? 'silo' : 'barn');
 const FULL: Record<ChestId, string> = { silo: 'Your silo is full', barn: 'Your barn is full' };
 const fail = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });
+/** How much further out a good rod casts. */
+const LONG_CAST = 1.3;
+const CRAFTS_OF = Object.fromEntries(BENCHES.map((b) => [b.id, CRAFTS.filter((c) => c.bench === b.id)])) as unknown as Record<BenchId, readonly Craft[]>;
 
 /** All rules of the game. Knows nothing about graphics, storage or the DOM. */
 export class Game {
@@ -139,7 +150,18 @@ export class Game {
   /** How many steps the work on a building has, and which one comes next, from 0. */
   handWork(id: BuildingId): { steps: number; next: number } | undefined {
     const b = this.buildOf(id), step = this.nextStep(id);
-    return b && step && { steps: handSteps(step), next: b.hand?.length ?? 0 };
+    return b && step && { steps: this.stepsOf(b, step), next: b.hand?.length ?? 0 };
+  }
+
+  /** A crystal hammer saves a step, but none that was done already. */
+  private stepsOf(b: Build, step: Step): number {
+    return Math.max((b.hand?.length ?? 0) + 1, handSteps(step) - +(this.metal('hammer') >= 4));
+  }
+
+  /** What there is to do on a building site, one job after the other. */
+  jobsOf(id: BuildingId): readonly SiteJob[] {
+    const step = this.nextStep(id);
+    return step ? handJobs(id, step, this.handWork(id)?.steps) : [];
   }
 
   /**
@@ -149,7 +171,7 @@ export class Game {
   craft(id: BuildingId, clean: number): Result<{ built?: Built }> {
     const b = this.buildOf(id), step = this.nextStep(id);
     if (!b || !step) return fail('Nothing is being built here');
-    const steps = handSteps(step);
+    const steps = this.stepsOf(b, step);
     b.hand = [...(b.hand ?? []), Math.min(1, Math.max(0, clean))];
     b.done = b.hand.length < steps ? b.done - (step.minutes * 60_000) / steps : this.now();
     if (id === 'oak') this.state.counts.lanterns++;
@@ -164,9 +186,9 @@ export class Game {
 
   /** The building stands. What was not needed goes back to the yard. */
   private finish(b: Build, hand: boolean): Built {
-    const { state } = this, step = this.nextStep(b.id)!, clean = (b.hand ?? []).reduce((sum, k) => sum + k, 0) / handSteps(step);
+    const { state } = this, step = this.nextStep(b.id)!, done = b.hand ?? [], clean = done.reduce((sum, k) => sum + k, 0) / (hand ? done.length : handSteps(step));
     // A tiny bit more, so that three times a third is a whole again.
-    const back = step.material.map((m) => ({ id: m.id, n: Math.floor(m.n * LEFTOVER * clean + 1e-6) })).filter((m) => m.n > 0);
+    const back = step.material.map((m) => ({ id: m.id, n: Math.floor(m.n * LEFTOVER * (1 + this.more('hammer')) * clean + 1e-6) })).filter((m) => m.n > 0);
     for (const m of back) state.yard[m.id] += m.n;
     state.builds = state.builds.filter((o) => o !== b);
     const built: Built = { id: b.id, level: ++state.buildings[b.id], hand, back };
@@ -189,10 +211,24 @@ export class Game {
     return (this.nextStep(id)?.material ?? []).map((m) => ({ id: m.id, n: m.n - this.state.yard[m.id] })).filter((m) => m.n > 0);
   }
 
+  /** What the merchant has on his shelf by now. */
+  get wares(): readonly Material[] {
+    return this.hasWoods ? MATERIALS.filter((m) => m.price && m.level <= this.level) : [];
+  }
+
+  private lacks(bill: Bill): string | undefined {
+    const short = bill.find((m) => this.state.yard[m.id] < m.n);
+    return short && `Not enough ${material(short.id).name}`;
+  }
+
+  private pay(bill: Bill, sign = -1): void {
+    for (const m of bill) this.state.yard[m.id] += sign * m.n;
+  }
+
   /** The merchant sells as much as anybody likes, for as long as the woods are open. */
   buyMaterial(bill: Bill): Result<{ coins: number }> {
     if (!this.hasWoods) return fail(`Needs farm level ${WOODS_AT}`);
-    if (!bill.length || bill.some((m) => !material(m.id).price || !(m.n >= 1))) return fail('The merchant does not have this');
+    if (!bill.length || bill.some((m) => !this.wares.includes(material(m.id)) || !(m.n >= 1))) return fail('The merchant does not have this');
     const coins = billPrice(bill);
     if (this.state.coins < coins) return fail('Not enough coins');
     this.state.coins -= coins;
@@ -213,10 +249,77 @@ export class Game {
     return { ok: true, bill };
   }
 
-  // ---- woods and saw
+  // ---- own tools
+
+  /** What a tool is made of, from 0 for the old one to 4 for crystal. */
+  metal(id: GearId): number {
+    return this.state.gear[id].metal;
+  }
+
+  /** Good tools forgive more: every green zone grows by this much. */
+  wide(id: GearId): number {
+    return WIDE[this.state.gear[id].stars];
+  }
+
+  /** The part that comes on top with three stars. */
+  more(id: GearId): number {
+    return this.state.gear[id].stars >= MORE_AT ? MORE : 0;
+  }
+
+  /** Something extra now and then, so that it is a tenth more on the whole. */
+  private extra(id: GearId, n: number): number {
+    const more = n * this.more(id);
+    return more > 0 && this.random() < more ? n + 1 : n;
+  }
+
+  /** "Needs an iron axe", if the one there is does not do. */
+  private tooWeak(id: GearId, metal: number): string | undefined {
+    const name = METALS[metal].name.toLowerCase();
+    return this.metal(id) < metal ? `Needs ${name === 'iron' ? 'an' : 'a'} ${name} ${gear(id).name.toLowerCase()}` : undefined;
+  }
+
+  /** What it takes to forge a tool, or to go over the same one again. */
+  gearBill(id: GearId, metal: number): Bill {
+    return metal === this.metal(id) ? AGAIN : METALS[metal].bill;
+  }
+
+  /** Why a tool cannot be forged right now, if so. */
+  gearBlocker(id: GearId, metal: number): string | undefined {
+    if (!this.hasBench('forge')) return `Needs farm level ${bench('forge').level}`;
+    if (metal < 1 || metal >= METALS.length || metal < this.metal(id)) return 'You have a better one';
+    if (this.level < METALS[metal].level) return `Needs farm level ${METALS[metal].level}`;
+    if (metal === this.metal(id) && this.state.gear[id].stars >= MORE_AT) return 'It could not be any better';
+    return this.lacks(this.gearBill(id, metal));
+  }
+
+  /** The tool is finished. Going over one again never makes it worse. */
+  forgeGear(id: GearId, metal: number, stars: number): Result<{ stars: number; better: boolean }> {
+    const reason = this.gearBlocker(id, metal);
+    if (reason) return fail(reason);
+    this.pay(this.gearBill(id, metal));
+    const old = this.state.gear[id], got = Math.min(MORE_AT, Math.max(1, Math.floor(stars))), best = metal === old.metal ? Math.max(got, old.stars) : got;
+    this.state.gear[id] = { metal, stars: best };
+    this.state.counts.forged++;
+    this.emit({ type: 'change' });
+    this.did('gear', id);
+    return { ok: true, stars: best, better: metal > old.metal || best > old.stars };
+  }
+
+  // ---- woods
 
   get hasWoods(): boolean {
     return this.level >= WOODS_AT;
+  }
+
+  /** Clearings the farm is big enough for. */
+  get woods(): readonly Wood[] {
+    return WOODS.filter((w) => w.level <= this.level);
+  }
+
+  /** Why no tree can be felled in a clearing yet, if so. */
+  woodBlocker(id: WoodId): string | undefined {
+    const w = wood(id);
+    return this.level < w.level ? `Needs farm level ${w.level}` : this.tooWeak('axe', w.axe);
   }
 
   /** How far a tree or a boulder is on its way back. 1 means it stands there. */
@@ -225,27 +328,28 @@ export class Game {
     return !r || r.done <= now ? 1 : Math.max(0, (now - r.from) / (r.done - r.from));
   }
 
-  /** A felled birch without its boughs goes to the yard as logs. `row` is how many came down together. */
-  fell(i: number, row = 1): Result<{ logs: number }> {
-    const { trees, yard, counts } = this.state;
-    if (!this.hasWoods || i < 0 || i >= trees.length || this.grownBack(trees[i]) < 1) return fail('There is no tree here');
-    const now = this.now(), logs = row > 1 ? CHAIN_LOGS : LOGS;
+  /** A felled tree without its boughs goes to the yard. `row` is how many came down together. */
+  fell(id: WoodId, i: number, row = 1): Result<{ got: Bill }> {
+    const { yard, counts } = this.state, trees = this.state.trees[id], w = wood(id), reason = this.woodBlocker(id);
+    if (reason) return fail(reason);
+    if (i < 0 || i >= trees.length || this.grownBack(trees[i]) < 1) return fail('There is no tree here');
+    const now = this.now(), got: Bill = [{ id: w.gives, n: this.extra('axe', row > 1 ? w.chain : w.n) }, ...(w.resin ? [{ id: 'resin' as const, n: w.resin }] : [])];
     trees[i] = { from: now, done: now + REGROW_MS };
-    yard.log += logs;
+    for (const m of got) yard[m.id] += m.n;
     counts.felled++;
     counts.row = Math.max(counts.row, row);
     this.learn('trim');
     this.emit({ type: 'change' });
     this.did('fell');
-    return { ok: true, logs };
+    return { ok: true, got };
   }
 
   /** A sapling next to the stump grows five times as fast. */
-  replant(i: number): Result {
-    const t = this.state.trees[i];
+  replant(id: WoodId, i: number): Result {
+    const trees = this.state.trees[id], t = trees[i];
     if (!t || t.planted || this.grownBack(t) >= 1) return fail('There is no stump here');
     const left = 1 - this.grownBack(t), now = this.now();
-    this.state.trees[i] = { from: now - (1 - left) * SAPLING_MS, done: now + left * SAPLING_MS, planted: true };
+    trees[i] = { from: now - (1 - left) * SAPLING_MS, done: now + left * SAPLING_MS, planted: true };
     this.learn('replant');
     this.emit({ type: 'change' });
     this.did('replant');
@@ -256,65 +360,238 @@ export class Game {
   crack(i: number): Result<{ stones: number }> {
     const { boulders, yard } = this.state;
     if (!this.hasWoods || i < 0 || i >= boulders.length || this.grownBack(boulders[i]) < 1) return fail('There is no boulder here');
-    const now = this.now();
+    const now = this.now(), stones = this.extra('pickaxe', STONES);
     boulders[i] = { from: now, done: now + SAPLING_MS };
-    yard.stone += STONES;
+    yard.stone += stones;
     this.learn('crack');
     this.emit({ type: 'change' });
     this.did('crack');
-    return { ok: true, stones: STONES };
+    return { ok: true, stones };
   }
 
-  /** Trees that could be felled right now. */
-  get standing(): number {
-    return this.hasWoods ? this.state.trees.filter((t) => this.grownBack(t) >= 1).length : 0;
+  /** Trees that could be felled right now, in one clearing or in all of them. */
+  standing(id?: WoodId): number {
+    return WOODS.filter((w) => (!id || w.id === id) && !this.woodBlocker(w.id)).reduce((n, w) => n + this.state.trees[w.id].filter((t) => this.grownBack(t) >= 1).length, 0);
   }
 
-  /** Puts logs on the saw, which then works alone, one minute for each. */
-  loadSaw(n: number): Result<{ logs: number }> {
-    const { saw, yard } = this.state, logs = Math.min(Math.floor(n), yard.log);
-    if (!this.hasWoods) return fail(`Needs farm level ${WOODS_AT}`);
-    if (!(logs > 0)) return fail('No logs left');
-    if (!saw.logs) saw.from = this.now();
-    saw.logs += logs;
-    yard.log -= logs;
+  // ---- workshop
+
+  hasBench(id: BenchId): boolean {
+    return this.level >= bench(id).level;
+  }
+
+  /** What a bench can make by now. */
+  crafts(id: BenchId): readonly Craft[] {
+    return CRAFTS_OF[id].filter((c) => c.level <= this.level);
+  }
+
+  /** How many batches the yard has enough for. */
+  batches(id: MaterialId): number {
+    return Math.min(...craft(id)!.needs.map((m) => Math.floor(this.state.yard[m.id] / m.n)));
+  }
+
+  /** Batches of something that lie on their bench already. */
+  queued(id: MaterialId): number {
+    return this.state.bench[craft(id)!.bench].queue.reduce((n, k) => n + (k.id === id ? k.n : 0), 0);
+  }
+
+  private craftBlocker(id: MaterialId): string | undefined {
+    const c = craft(id);
+    return !c ? 'Nobody can make this' : this.level < c.level ? `Needs farm level ${c.level}` : undefined;
+  }
+
+  /** Puts so many batches on a bench, which then works alone. */
+  load(id: MaterialId, n: number): Result<{ n: number }> {
+    const reason = this.craftBlocker(id);
+    if (reason) return fail(reason);
+    const { needs, bench: at } = craft(id)!, b = this.state.bench[at], some = Math.min(Math.floor(n), this.batches(id));
+    if (!(some > 0)) return fail(this.lacks(needs) ?? 'Nothing to do');
+    if (!b.queue.length) b.from = this.now();
+    if (b.queue.at(-1)?.id === id) b.queue.at(-1)!.n += some;
+    else b.queue.push({ id, n: some });
+    this.pay(needs.map((m) => ({ id: m.id, n: m.n * some })));
     this.emit({ type: 'change' });
-    this.did('load');
-    return { ok: true, logs };
+    this.did('load', at);
+    return { ok: true, n: some };
   }
 
-  /** Saws one log by hand, from the yard or from what lies on the saw. */
-  sawLog(): Result<{ planks: number }> {
-    const { saw, yard, counts } = this.state;
-    if (!this.hasWoods) return fail(`Needs farm level ${WOODS_AT}`);
-    if (yard.log) yard.log--;
-    else if (saw.logs) saw.logs--;
-    else return fail('No logs left');
-    yard.plank += PLANKS_PER_LOG;
-    counts.sawn += PLANKS_PER_LOG;
-    this.learn('saw');
+  /** Makes one batch by hand, out of the yard or with what lies on the bench. A good fire leaves its coal for the next one. */
+  make(id: MaterialId, clean = false): Result<{ n: number; coal: number }> {
+    const reason = this.craftBlocker(id);
+    if (reason) return fail(reason);
+    const { needs, n, bench: at } = craft(id)!, { yard, counts, bench: all } = this.state, b = all[at], job = b.queue.findLast((k) => k.id === id);
+    if (this.batches(id) > 0) this.pay(needs);
+    else if (job) {
+      if (!--job.n) b.queue = b.queue.filter((k) => k !== job);
+    } else return fail(this.lacks(needs)!);
+    const coal = clean ? needs.find((m) => m.id === 'coal')?.n ?? 0 : 0;
+    yard[id] += n;
+    yard.coal += coal;
+    if (at === 'saw') { counts.sawn += n; this.learn('saw'); }
+    if (at === 'kiln') counts.fired += n;
     this.emit({ type: 'change' });
-    this.did('plank');
-    return { ok: true, planks: PLANKS_PER_LOG };
+    this.did('made', id);
+    return { ok: true, n, coal };
   }
 
-  /** Time until the saw has cut everything. */
-  get sawLeft(): number {
-    const { saw } = this.state;
-    return saw.logs ? Math.max(0, saw.from + saw.logs * SAW_MS - this.now()) : 0;
+  /** Time until a bench has done everything that lies on it. */
+  benchLeft(id: BenchId): number {
+    const { queue, from } = this.state.bench[id];
+    return queue.length ? Math.max(0, from + queue.reduce((ms, k) => ms + k.n * craft(k.id)!.ms, 0) - this.now()) : 0;
+  }
+
+  /** What a bench is at, and how much of this batch is done, from 0 to 1. */
+  benchWork(id: BenchId): { id: MaterialId; n: number; part: number } | undefined {
+    const { queue: [job], from } = this.state.bench[id];
+    return job && { ...job, part: Math.min(1, Math.max(0, (this.now() - from) / craft(job.id)!.ms)) };
   }
 
   private settleYard(): void {
-    const { state } = this, { saw } = state;
-    const cut = Math.min(saw.logs, Math.floor((this.now() - saw.from) / SAW_MS));
-    if (cut > 0) {
-      saw.logs -= cut;
-      saw.from += cut * SAW_MS;
-      state.yard.plank += cut * PLANKS_PER_LOG;
+    const { state } = this;
+    let news = false;
+    for (const { id } of BENCHES) {
+      const b = state.bench[id];
+      while (b.queue.length) {
+        const job = b.queue[0], c = craft(job.id)!, n = Math.min(job.n, Math.floor((this.now() - b.from) / c.ms));
+        if (n < 1) break;
+        job.n -= n;
+        b.from += n * c.ms;
+        state.yard[c.id] += n * c.n;
+        news = true;
+        if (!job.n) b.queue.shift();
+      }
     }
-    let back = false;
-    for (const list of [state.trees, state.boulders]) list.forEach((t, i) => { if (t && this.grownBack(t) >= 1) { list[i] = null; back = true; } });
-    if (cut > 0 || back) this.emit({ type: 'change' });
+    for (const list of [...Object.values(state.trees), state.boulders]) list.forEach((t, i) => { if (t && this.grownBack(t) >= 1) { list[i] = null; news = true; } });
+    if (news) this.emit({ type: 'change' });
+  }
+
+  // ---- quarry and mine
+
+  get hasQuarry(): boolean {
+    return this.level >= QUARRY.level;
+  }
+
+  get hasMine(): boolean {
+    return this.level >= MINE.level;
+  }
+
+  /** On a new farm day all the rock is there again. It is asked for when somebody walks in, so nobody is ever shut in below ground. */
+  renew(id: 'quarry' | 'mine'): boolean {
+    const pit = this.state[id], day = dayAt(this.now()), dug = pit.gone.length > 0;
+    if (pit.day === day) return false;
+    pit.day = day;
+    pit.gone = [];
+    if (dug) this.emit({ type: 'change' });
+    return dug;
+  }
+
+  /** The blocks of the quarry, with those that are gone already as undefined. */
+  get wall(): readonly (RockId | undefined)[] {
+    const { day, gone } = this.state.quarry, out = new Set(gone);
+    return quarryOf(day).map((k, i) => (out.has(i) ? undefined : k));
+  }
+
+  /** How much of the quarry is still there, from 0 to 1. It counts as full when a new day has begun. */
+  get quarryLeft(): number {
+    const { day, gone } = this.state.quarry;
+    return this.hasQuarry ? (day === dayAt(this.now()) ? 1 - gone.length / (QUARRY.cols * QUARRY.rows) : 1) : 0;
+  }
+
+  /** A block of the quarry breaks. `slide` is how many came down with one stroke. */
+  quarry(i: number, slide = 1): Result<Dug> {
+    const rock = this.wall[i];
+    if (!this.hasQuarry) return fail(`Needs farm level ${QUARRY.level}`);
+    if (!rock) return fail('Nothing left here');
+    this.state.quarry.gone.push(i);
+    this.state.counts.slide = Math.max(this.state.counts.slide, slide);
+    this.learn('quarry');
+    return this.broken(rock);
+  }
+
+  private broken(rock: RockId): { ok: true } & Dug {
+    const { gives, n } = ROCKS[rock], got: Bill = gives ? [{ id: gives, n: this.extra('pickaxe', n) }] : [];
+    this.pay(got, 1);
+    this.state.counts.dug++;
+    this.emit({ type: 'change' });
+    this.did('dig', rock);
+    return { ok: true, rock, got };
+  }
+
+  private shaft: { key: string; open: Uint8Array } | undefined;
+  /** What is open in the mine today: 2 for every place somebody can reach, 1 for a cave without a way in. */
+  get openings(): Uint8Array {
+    const { day, gone, lifts } = this.state.mine, key = `${day} ${gone.length} ${gone.at(-1)} ${lifts}`;
+    if (this.shaft?.key !== key) this.shaft = { key, open: openings(gone, lifts) };
+    return this.shaft.open;
+  }
+
+  /** Why a block in the mine cannot be dug out, if so. */
+  mineBlocker(i: number): string | undefined {
+    const { openings: open } = this, row = Math.floor(i / MINE.cols);
+    if (!this.hasMine) return `Needs farm level ${MINE.level}`;
+    if (i < 0 || i >= open.length || open[i] || !around(i).some((k) => open[k] === 2)) return 'There is no way to get there';
+    if (row >= mineRows(this.level)) return `Needs farm level ${rowLevel(row)}`;
+    return this.tooWeak('pickaxe', ROCKS[mineOf(this.state.mine.day)[i]].pick);
+  }
+
+  /** A block in the mine breaks. */
+  mine(i: number): Result<Dug> {
+    const reason = this.mineBlocker(i);
+    if (reason) return fail(reason);
+    const { state } = this, { mine } = state, rock = mineOf(mine.day)[i], row = Math.floor(i / MINE.cols), zone = Math.floor(row / MINE.zone);
+    mine.gone.push(i);
+    mine.depth = Math.max(mine.depth, metres(row));
+    this.learn('mine');
+    const lake = !mine.lake && this.openings.some((k, at) => k === 2 && inCave(LAKE, at));
+    if (lake) mine.lake = true;
+    const found = rock === 'fossil' || rock === 'chest' ? this.found(rock, zone) : undefined;
+    return { ...this.broken(rock), ...found, ...(lake && { lake }) };
+  }
+
+  /** A fossil or an old chest. The first one of each kind is worth gems, and what is there twice gets ground up. */
+  private found(from: Find['in'], zone: number): Pick<Dug, 'got' | 'find' | 'oil'> {
+    const { state } = this, list = FINDS.filter((f) => f.in === from && f.zone === zone), fresh = list.filter((f) => !state.finds[f.id]);
+    const got: Bill[number][] = from === 'chest' ? [...CHEST.bills[zone]] : [], from1 = fresh.length ? fresh : list, one = from1[Math.min(from1.length - 1, Math.floor(this.random() * from1.length))];
+    if (fresh.length) state.gems += FIND_GEMS;
+    else if (from === 'fossil') got.push(...DOUBLE);
+    state.finds[one.id] = (state.finds[one.id] ?? 0) + 1;
+    this.pay(got, 1);
+    this.did('find', one.id);
+    return { got, find: { id: one.id, first: fresh.length > 0 }, ...(from === 'chest' && { oil: CHEST.oil }) };
+  }
+
+  /** Resin is as good as lamp oil. */
+  oil(): Result<{ light: number }> {
+    if (!this.state.yard.resin) return fail('No resin left');
+    this.state.yard.resin--;
+    this.emit({ type: 'change' });
+    this.did('oil');
+    return { ok: true, light: OIL };
+  }
+
+  /** The next lift, and how deep it would stop. */
+  get nextLift(): { n: number; row: number; bill: Bill } | undefined {
+    const n = this.state.mine.lifts + 1;
+    return n > LIFTS || stopRow(n) >= mineRows(this.level) ? undefined : { n, row: stopRow(n), bill: liftBill(n) };
+  }
+
+  /** Why the next lift cannot be built right now, if so. */
+  liftBlocker(): string | undefined {
+    const next = this.nextLift;
+    if (!next) return 'No more lifts to build';
+    if (this.openings[next.row * MINE.cols + MID] !== 2) return `Dig down to ${metres(next.row)} m first`;
+    return this.lacks(next.bill);
+  }
+
+  buildLift(): Result<{ lifts: number }> {
+    const reason = this.liftBlocker();
+    if (reason) return fail(reason);
+    this.pay(this.nextLift!.bill);
+    this.state.mine.lifts++;
+    this.learn('lift');
+    this.emit({ type: 'change' });
+    this.did('lift');
+    return { ok: true, lifts: this.state.mine.lifts };
   }
 
   /** Finishes every upgrade whose time has come, brings young animals into the world, turns the seasons, hangs up orders and checks the goals. Call it regularly. */
@@ -866,30 +1143,35 @@ export class Game {
 
   /** Waters the jetty leads to. */
   get waters(): readonly Water[] {
-    return WATERS.filter((w) => this.state.buildings.jetty >= w.jetty);
+    return WATERS.filter((w) => this.reaches(w.id));
+  }
+
+  /** The lake below ground has to be found first. */
+  reaches(w: WaterId): boolean {
+    return this.state.buildings.jetty >= water(w).jetty && (w !== 'cave' || this.state.mine.lake === true);
   }
 
   /** Something takes the hook. That costs the bait, if there is any on it. */
   bite(w: WaterId, far: number, bait: boolean, random?: () => number): Result<{ id: string; grams: number; bait: boolean }> {
-    if (this.state.buildings.jetty < water(w).jetty) return fail('Your jetty does not reach there yet');
+    if (!this.reaches(w)) return fail('Your jetty does not reach there yet');
     if (this.room('barn') < 1) return fail(FULL.barn);
-    const used = bait && this.amount('bait') > 0;
+    const used = bait && this.amount('bait') > 0, rod = this.metal('rod');
     if (used) this.take('bait', 1);
-    const got = anyBite(w, hourAt(this.now()), this.state.buildings.jetty, far, used, random, this.season);
+    const got = anyBite(w, hourAt(this.now()), this.state.buildings.jetty, far * (rod > 0 ? LONG_CAST : 1), used, random, this.season, rod >= 4 ? 2 : 1);
     this.emit({ type: 'change' });
     this.did('bite');
     return { ok: true, ...got, bait: used };
   }
 
-  /** A fish that was wound in goes to the barn and into the fish book. */
-  land(id: string, grams: number): Result<{ first: boolean; record: boolean }> {
+  /** A fish that was wound in goes to the barn and into the fish book. With a very good rod there are two on the line now and then. */
+  land(id: string, grams: number): Result<{ first: boolean; record: boolean; n: number }> {
     if (this.room('barn') < 1) return fail(FULL.barn);
-    const old = this.state.caught[id];
-    store(this.state.barn, id, 1);
-    this.state.caught[id] = { n: (old?.n ?? 0) + 1, best: Math.max(old?.best ?? 0, grams) };
+    const old = this.state.caught[id], n = Math.min(this.room('barn'), this.extra('rod', 1));
+    store(this.state.barn, id, n);
+    this.state.caught[id] = { n: (old?.n ?? 0) + n, best: Math.max(old?.best ?? 0, grams) };
     this.emit({ type: 'change' });
     this.did('land', id);
-    return { ok: true, first: !old, record: old !== undefined && grams > old.best };
+    return { ok: true, first: !old, record: old !== undefined && grams > old.best, n };
   }
 
   get trapsMax(): number {
@@ -897,7 +1179,7 @@ export class Game {
   }
 
   setTrap(w: WaterId, x: number, y: number): Result<{ trap: Trap }> {
-    if (this.state.buildings.jetty < water(w).jetty) return fail('Your jetty does not reach there yet');
+    if (!this.reaches(w)) return fail('Your jetty does not reach there yet');
     if (this.state.traps.length >= this.trapsMax) return fail(this.trapsMax ? 'All your traps are out' : 'Needs jetty 2');
     if (this.state.coins < TRAP_PRICE) return fail('Not enough coins');
     this.state.coins -= TRAP_PRICE;
@@ -938,7 +1220,7 @@ export class Game {
   /** Two of a kind move into a fish pond. Others that lived there leave for the wild. */
   stockTank(i: number, id: string): Result<{ tank: Tank }> {
     if (i < 0 || i >= this.tankCount) return fail('There is no pond here');
-    if (!canBreed(id)) return fail('This one needs the open water');
+    if (!canBreed(id)) return fail(fish(id).water === 'cave' ? 'This one only lives below ground' : 'This one needs the open water');
     if (this.state.tanks[i]?.fish === id) return fail(`${fish(id).name} already lives here`);
     if (this.amount(id) < TANK.stock) return fail(`Needs ${TANK.stock} ${fish(id).name}`);
     this.take(id, TANK.stock);
@@ -1324,9 +1606,9 @@ export class Game {
     const t = this.state.tiles[i];
     if (!t || !this.isThirsty(i)) return fail('Nobody is thirsty here');
     if (!this.state.can) return fail('The can is empty');
-    this.state.can--;
+    if (this.metal('can') < 4) this.state.can--;
     t.wet = (t.wet ?? 0) | (1 << this.phase(t));
-    t.at -= Math.round(growMs(crop(t.crop)) * WATER.saves);
+    t.at -= Math.round(growMs(crop(t.crop)) * WATER.saves * (1 + this.more('can')));
     this.state.counts.watered++;
     this.learn('water');
     this.emit({ type: 'change' });
@@ -1334,9 +1616,20 @@ export class Game {
     return { ok: true };
   }
 
+  /** What one click waters: a plant, or everything on its piece of land with a gold can. */
+  waterFrom(i: number): readonly number[] {
+    const plot = Math.floor(i / TILES_PER_PLOT) * TILES_PER_PLOT;
+    return this.metal('can') < 3 ? [i] : Array.from({ length: TILES_PER_PLOT }, (_, k) => plot + k);
+  }
+
+  /** How much water the can holds. */
+  get canHolds(): number {
+    return WATER.can * CAN_FIELDS[this.metal('can')];
+  }
+
   fillCan(): Result {
-    if (this.state.can >= WATER.can) return fail('The can is full');
-    this.state.can = WATER.can;
+    if (this.state.can >= this.canHolds) return fail('The can is full');
+    this.state.can = this.canHolds;
     this.learn('fill');
     this.emit({ type: 'change' });
     this.did('fill');

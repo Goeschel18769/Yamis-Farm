@@ -2,11 +2,15 @@ import { PENS } from './animals';
 import { CROPS } from './crops';
 import { FISH, fish } from './fish';
 import type { Game } from './game';
-import { ROW } from './materials';
+import { GEAR, METALS, MORE_AT } from './gear';
+import { WOODS } from './materials';
 import { DISHES, starsOf } from './recipes';
+import { FINDS, MINE, metres } from './rock';
 
-export type GoalGroup = 'field' | 'kitchen' | 'animals' | 'water' | 'village' | 'craft';
-export const GOAL_GROUPS: readonly (readonly [GoalGroup, string])[] = [['field', 'Field'], ['kitchen', 'Kitchen'], ['animals', 'Animals'], ['water', 'Water'], ['village', 'Village'], ['craft', 'Handiwork']];
+export type GoalGroup = 'field' | 'kitchen' | 'animals' | 'water' | 'village' | 'craft' | 'deep';
+export const GOAL_GROUPS: readonly (readonly [GoalGroup, string])[] = [
+  ['field', 'Field'], ['kitchen', 'Kitchen'], ['animals', 'Animals'], ['water', 'Water'], ['village', 'Village'], ['craft', 'Handiwork'], ['deep', 'Below Ground'],
+];
 
 /** Something to reach once. It pays gems, the second currency. */
 export interface Goal {
@@ -14,7 +18,7 @@ export interface Goal {
   group: GoalGroup;
   name: string;
   text: string;
-  /** Picture: an item or a material, or "building:oak", "animal:coop", "fish:trout", "tool:axe", or one of a few symbols. */
+  /** Picture: an item or a material, or "building:oak", "animal:coop", "fish:trout", "tool:axe", "find:trilobite", or one of a few symbols. */
   icon: string;
   target: number;
   gems: number;
@@ -89,10 +93,21 @@ const ROWS: Record<GoalGroup, Row[]> = {
     ['New Ground', 'Clear away # stumps, rocks and bushes', 'stone', 30, 10, (g) => g.state.counts.cleared],
     ['First Swing', 'Fell a tree', 'log', 1, 5, (g) => g.state.counts.felled],
     ['Timber', 'Fell # trees', 'tool:axe', 250, 20, (g) => g.state.counts.felled],
-    ['Domino', 'Bring down a whole row of # trees with one of them', 'building:woods', ROW, 20, (g) => g.state.counts.row],
+    ['Domino', 'Bring down a whole row of # trees with one of them', 'building:woods', WOODS[0].row, 20, (g) => g.state.counts.row],
     ['Do It Yourself', 'Finish a building by hand', 'tool:hammer', 1, 5, (g) => g.state.counts.handmade],
     ['Master Builder', 'Finish # buildings by hand', 'plank', 30, 50, (g) => g.state.counts.handmade],
     ['Light It Up', 'Hang # lanterns in the old oak', 'lantern', 10, 10, (g) => g.state.counts.lanterns],
+  ],
+  deep: [
+    ['First Block', 'Dig out a block of rock', 'tool:pickaxe', 1, 5, (g) => g.state.counts.dug],
+    ['Through Thick Rock', 'Dig out # blocks of rock', 'stone', 1_000, 20, (g) => g.state.counts.dug],
+    ['Rockslide', 'Bring down # blocks of the quarry in one go', 'sand', 5, 10, (g) => g.state.counts.slide],
+    ['Going Down', 'Get # m deep', 'copper-ore', 40, 10, (g) => g.state.mine.depth],
+    ['Rock Bottom', 'Get # m deep', 'crystal', metres(MINE.rows - 1), 50, (g) => g.state.mine.depth],
+    ['Old Bones', 'Find # different things in the mine', 'find:trilobite', 6, 20, (g) => Object.keys(g.state.finds).length],
+    ['Museum Piece', 'Find everything that is lost in the mine', 'find:lost-crown', FINDS.length, 100, (g) => Object.keys(g.state.finds).length],
+    ['Masterpiece', 'Forge a tool with three stars', 'tool:hammer', 1, 20, (g) => +Object.values(g.state.gear).some((k) => k.stars >= MORE_AT)],
+    ['Clear as Crystal', 'Own all # tools in crystal', 'tool:axe:4', GEAR.length, 100, (g) => Object.values(g.state.gear).filter((k) => k.metal === METALS.length - 1).length],
   ],
 };
 
@@ -101,6 +116,6 @@ export const GOALS: readonly Goal[] = GOAL_GROUPS.flatMap(([group]) => ROWS[grou
 })));
 export const goal = (id: string): Goal => GOALS.find((g) => g.id === id)!;
 
-/** What is counted only for goals. "row" is the longest row of trees that came down in one go. */
-export const COUNTS = ['hits', 'gathered', 'spread', 'traps', 'netted', 'watered', 'weeded', 'cleared', 'felled', 'row', 'sawn', 'handmade', 'lanterns'] as const;
+/** What is counted only for goals. "row" is the longest row of trees that came down in one go, "slide" the same for blocks in the quarry. */
+export const COUNTS = ['hits', 'gathered', 'spread', 'traps', 'netted', 'watered', 'weeded', 'cleared', 'felled', 'row', 'sawn', 'handmade', 'lanterns', 'dug', 'slide', 'fired', 'forged'] as const;
 export type Count = (typeof COUNTS)[number];

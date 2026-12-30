@@ -1,5 +1,5 @@
 import type { PenId } from './animals';
-import { billPrice, type Bill } from './materials';
+import { MATERIALS, billPrice, material, type Bill, type MaterialId } from './materials';
 
 /** The field is a grid of plots, each plot is a small grid of tiles. */
 export const PLOT_COLS = 4;
@@ -134,21 +134,51 @@ const WORTH: Record<BuildingId, readonly Step[]> = {
   hives: penSteps(7, 1_200),
 };
 
-/** Planks and stones of an upgrade that is worth so many coins, by farm level. Others need more or less, depending on their price. */
-const TYPICAL: readonly { coins: number; plank: number; stone: number }[] = [
-  { coins: 90, plank: 12, stone: 3 }, { coins: 90, plank: 12, stone: 3 }, { coins: 90, plank: 12, stone: 3 }, { coins: 275, plank: 22, stone: 20 }, { coins: 650, plank: 26, stone: 22 }, { coins: 1_400, plank: 30, stone: 24 },
-  { coins: 3_000, plank: 34, stone: 26 }, { coins: 6_000, plank: 38, stone: 28 }, { coins: 11_000, plank: 42, stone: 30 }, { coins: 18_000, plank: 46, stone: 32 }, { coins: 30_000, plank: 50, stone: 34 },
+type Parts = Partial<Record<MaterialId, number>>;
+/** An upgrade that is worth so many coins takes this much, by farm level. Things come in as soon as there is a place to get them. */
+const TYPICAL: readonly { coins: number; bill: Parts }[] = [
+  { coins: 90, bill: {} }, { coins: 90, bill: {} },
+  { coins: 90, bill: { plank: 12, stone: 3 } },
+  { coins: 275, bill: { plank: 22, stone: 24 } },
+  { coins: 650, bill: { plank: 20, stone: 16, brick: 8, nails: 4 } },
+  { coins: 1_400, bill: { plank: 24, stone: 8, brick: 18, nails: 8, glass: 3 } },
+  { coins: 3_000, bill: { plank: 16, stone: 12, beam: 10, brick: 20, fittings: 3, glass: 3 } },
+  { coins: 6_000, bill: { plank: 20, stone: 14, beam: 14, brick: 22, fittings: 9, glass: 10 } },
+  { coins: 11_000, bill: { plank: 24, stone: 16, beam: 16, brick: 24, fittings: 22, glass: 18 } },
+  { coins: 18_000, bill: { plank: 28, stone: 18, beam: 20, brick: 26, fittings: 14, 'gold-bar': 6 } },
+  { coins: 30_000, bill: { plank: 32, stone: 20, beam: 24, brick: 30, fittings: 12, 'gold-bar': 6, crystal: 4 } },
 ];
-/** Planks for the oak on top of its price, by level. */
-const OAK_PLANKS: readonly number[] = [0, 0, 0, 12, 16, 20, 24, 28, 32, 36, 40];
+/** Every building takes more of what it is made of, for the same price. */
+const WOODEN: Parts = { plank: 1.5, stone: 0, beam: 1.6, brick: 0.5, glass: 0, nails: 1.3 }, WALLED: Parts = { plank: 0, stone: 1.6, beam: 0.6, brick: 1.5, nails: 0.6 };
+const TASTE: Partial<Record<BuildingId, Parts>> = {
+  farmhouse: WALLED, silo: WALLED, butcher: WALLED, barn: WOODEN, jetty: WOODEN, coop: WOODEN, cowbarn: WOODEN, goatshed: WOODEN, fold: WOODEN, pigpen: WOODEN, hives: WOODEN,
+  greenhouse: { plank: 0, stone: 0, beam: 0.7, brick: 0.7, glass: 4 },
+  market: { stone: 0, plank: 1.2, beam: 1.3 }, toolshed: { plank: 0, fittings: 1.3, nails: 1.5 },
+};
+/** Material makes up this part of a typical upgrade. */
+const SHARE = 1 / 3;
+/** What the oak wants on top of its price, by level. Always something that the farm level before has brought. */
+const OAK: readonly Bill[] = [
+  [], [], [], [{ id: 'plank', n: 12 }], [{ id: 'brick', n: 10 }], [{ id: 'nails', n: 8 }], [{ id: 'glass', n: 8 }], [{ id: 'fittings', n: 6 }], [{ id: 'glass', n: 12 }], [{ id: 'beam', n: 20 }], [{ id: 'gold-bar', n: 3 }],
+];
 
 /** Part of the worth is paid in material. The coins fall by what the merchant asks for it, so buying everything costs the same. */
 function withMaterial(id: BuildingId, s: Step): Step {
-  if (id === 'oak') return { ...s, material: OAK_PLANKS[s.level] ? [{ id: 'plank', n: OAK_PLANKS[s.level] }] : [] };
-  // Dear ones take more, but not so much more that the woods could not keep up.
-  const t = TYPICAL[s.farm], k = (s.coins / t.coins) ** 0.6;
-  const material: Bill = [{ id: 'plank', n: Math.max(4, Math.round(t.plank * k)) }, { id: 'stone', n: Math.max(2, Math.round(t.stone * k)) }];
-  return { ...s, material, coins: niceRound(s.coins - billPrice(material)) };
+  if (id === 'oak') return { ...s, material: OAK[s.level] };
+  // At first there are only planks and stones, so every building takes both.
+  const typical = TYPICAL[s.farm], taste = s.farm > 2 ? TASTE[id] : undefined, few = s.farm < 4 ? 0.4 : 0;
+  const parts = MATERIALS.map((m) => ({ id: m.id, worth: (typical.bill[m.id] ?? 0) * Math.max(few, taste?.[m.id] ?? 1) * (m.price ?? 0) })).filter((p) => p.worth > 0);
+  // Dear upgrades take more, but not so much more that nobody could keep up.
+  const size = s.coins / typical.coins, k = (typical.coins * SHARE * (size > 1 ? size ** 0.6 : size)) / parts.reduce((sum, p) => sum + p.worth, 0), counted = new Map<MaterialId, number>();
+  // The dear ones are counted first. What is too much or too little of them is made up for by the cheaper ones.
+  let rest = 0;
+  for (const p of [...parts].sort((a, b) => material(b.id).price! - material(a.id).price!)) {
+    const price = material(p.id).price!, n = Math.max(0, Math.round((p.worth * k + rest) / price));
+    rest += p.worth * k - n * price;
+    counted.set(p.id, n);
+  }
+  const bill: Bill = parts.map((p) => ({ id: p.id, n: counted.get(p.id)! })).filter((m) => m.n > 0);
+  return { ...s, material: bill, coins: niceRound(s.coins - billPrice(bill)) };
 }
 /** What upgrades cost. */
 export const UPGRADES = Object.fromEntries(Object.entries(WORTH).map(([id, list]) => [id, list.map((s) => withMaterial(id as BuildingId, s))])) as unknown as Record<BuildingId, readonly Step[]>;
@@ -156,18 +186,23 @@ export const UPGRADES = Object.fromEntries(Object.entries(WORTH).map(([id, list]
 /** Whoever builds by hand does it in a few steps: small jobs have three, new buildings four, big ones five. */
 export const handSteps = (s: Step): number => (s.minutes > 120 ? 5 : s.minutes > 15 || s.level === 1 ? 4 : 3);
 export type SiteJob = 'stones' | 'beams' | 'boards' | 'roof' | 'paint' | 'lantern';
-/** What these steps are. Small jobs keep their foundation, only big ones need new beams, and the oak gets lanterns. */
-export function handJobs(id: BuildingId, s: Step): readonly SiteJob[] {
+/** What these steps are. Small jobs keep their foundation, only big ones need new beams, and the oak gets lanterns. With a very good hammer the first one is not needed. */
+export function handJobs(id: BuildingId, s: Step, steps = handSteps(s)): readonly SiteJob[] {
   const n = handSteps(s);
-  return id === 'oak' ? Array.from({ length: n }, () => 'lantern') : (['stones', 'beams', 'boards', 'roof', 'paint'] as const).filter((k) => (k !== 'stones' || n > 3) && (k !== 'beams' || n > 4));
+  if (id === 'oak') return Array.from({ length: steps }, () => 'lantern');
+  return (['stones', 'beams', 'boards', 'roof', 'paint'] as const).filter((k) => (k !== 'stones' || n > 3) && (k !== 'beams' || n > 4)).slice(-steps);
 }
 /** Up to this part of the material is left over when every step was done cleanly. */
 export const LEFTOVER = 0.2;
 /** Colours to choose from after building by hand. The first one leaves everything as it is. */
 export const PAINTS = 8;
 
-/** Material for the next two buildings, for farms from before there was any. */
-export const crateFor = (level: number): Bill => (level < 2 ? [] : [{ id: 'plank', n: TYPICAL[level].plank * 2 }, { id: 'stone', n: TYPICAL[level].stone * 2 }]);
+/** A crate for farms that are older than some of the material. It has enough for two buildings, and ore for the first tools. */
+export function crateFor(level: number, version: number): Bill {
+  const first: Bill = version < 11 ? [...(level > 2 ? [{ id: 'clay' as const, n: 8 }, { id: 'coal' as const, n: 2 }] : []), ...(level > 3 ? [{ id: 'copper-ore' as const, n: 12 }, { id: 'coal' as const, n: 6 }] : [])] : [];
+  const bill = [...Object.entries(TYPICAL[level].bill).map(([id, n]) => ({ id: id as MaterialId, n: n * 2 })), ...first].filter((m) => version < 10 || (m.id !== 'plank' && m.id !== 'stone'));
+  return MATERIALS.map((m) => ({ id: m.id, n: bill.reduce((sum, b) => sum + (b.id === m.id ? b.n : 0), 0) })).filter((m) => m.n > 0);
+}
 
 export const BUILDING_NAMES: Record<BuildingId, string> = { oak: 'Old Oak', farmhouse: 'Farmhouse', silo: 'Silo', barn: 'Barn', market: 'Market', toolshed: 'Toolshed', butcher: 'Butcher', jetty: 'Jetty', greenhouse: 'Greenhouse', coop: 'Chicken Coop', cowbarn: 'Cow Barn', goatshed: 'Goat Shed', fold: 'Sheep Fold', pigpen: 'Pig Pen', hives: 'Beehives' };
 

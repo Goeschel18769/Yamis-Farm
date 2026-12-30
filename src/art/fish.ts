@@ -14,11 +14,12 @@ const LOOK: Record<string, { tall: number; skin: 'plain' | 'stripes' | 'spots' |
   koi: { tall: 9, skin: 'patches', fin: '#ffc48f' }, 'moon-carp': { tall: 11, skin: 'plates', fin: '#aebfe8' }, trout: { tall: 7, skin: 'spots' }, grayling: { tall: 7, skin: 'waves', fin: '#a05a8a' },
   salmon: { tall: 8, skin: 'spots' }, herring: { tall: 5, skin: 'plain' }, mackerel: { tall: 6, skin: 'waves' }, cod: { tall: 9, skin: 'spots' }, 'sea-bass': { tall: 8, skin: 'plain' }, tuna: { tall: 11, skin: 'plain', fin: '#f2c230' },
   catfish: { tall: 6, skin: 'plain' }, pike: { tall: 5, skin: 'spots' }, eel: { tall: 2.4, skin: 'plain' }, sturgeon: { tall: 5, skin: 'plates' }, 'old-whiskers': { tall: 8, skin: 'spots' }, 'silver-marlin': { tall: 7, skin: 'waves', fin: '#3f5f8f' },
+  blindfish: { tall: 6, skin: 'plain', fin: '#e8968e' }, 'stone-loach': { tall: 4.4, skin: 'spots' }, 'glow-eel': { tall: 2.4, skin: 'plain' }, 'crystal-carp': { tall: 11, skin: 'plates', fin: '#d8f8fc' },
 };
 
 function finned(c: Ctx, f: Fish): void {
   const { tall, skin, fin = shade(f.color, 0.72) } = LOOK[f.id];
-  const eel = f.id === 'eel', nose = f.body === 'long' ? 4 : 11, root = f.body === 'long' ? 49 : 45, len = root - nose;
+  const eel = f.id === 'eel' || f.id === 'glow-eel', nose = f.body === 'long' ? 4 : 11, root = f.body === 'long' ? 49 : 45, len = root - nose;
   const back = shade(f.color, 0.72), belly = shade(f.color, 1.28), edge = shade(f.color, 0.42), r = random(f.id.length * 31 + f.price);
   const bend = (x: number): number => (eel ? Math.sin((x - nose) / 8) * 6 : 0);
   const half = (x: number): number => outline((x - nose) / len, tall, f.body === 'long' ? 0.62 : 0.78);
@@ -50,11 +51,16 @@ function finned(c: Ctx, f: Fish): void {
   const gill = nose + len * (f.body === 'long' ? 0.2 : 0.25), gh = half(gill) * 0.7;
   rect(c, gill, MIDY + bend(gill) - gh, 1, gh * 2, edge);
   const ex = nose + (f.body === 'long' ? 6 : 5), ey = MIDY + bend(ex) - 2;
-  rect(c, ex, ey, 3, 3, '#fffbea');
-  rect(c, ex, ey + 1, 2, 2, '#1c1410');
+  // Some never needed eyes.
+  if (f.id === 'blindfish') rect(c, ex, ey + 1, 3, 1, shade(f.color, 0.8));
+  else {
+    rect(c, ex, ey, 3, 3, '#fffbea');
+    rect(c, ex, ey + 1, 2, 2, '#1c1410');
+  }
+  if (f.id === 'glow-eel') for (let i = 0; i < 9; i++) { const [x, y] = at(0.2 + i * 0.085, 0); rect(c, x - 1, y - 1, 3, 2, '#d8fff6'); rect(c, x, y - 2, 1, 4, '#eafffb'); }
   rect(c, nose, MIDY + bend(nose) + 1, 4, 1, edge);
   if (!eel) for (let i = 0; i < 7; i++) rect(c, gill + 3 + i, MIDY + 2 + i * 0.5, 1, 4 - i * 0.4, fin);
-  if (f.id === 'catfish' || f.id === 'old-whiskers' || f.id === 'sturgeon') for (let i = 0; i < 8; i++) { rect(c, nose + 3 - i * 0.4, MIDY + 3 + i, 1, 1, edge); rect(c, nose + 6 - i * 0.2, MIDY + 4 + i, 1, 1, edge); }
+  if (f.id === 'catfish' || f.id === 'old-whiskers' || f.id === 'sturgeon' || f.id === 'stone-loach') for (let i = 0; i < 8; i++) { rect(c, nose + 3 - i * 0.4, MIDY + 3 + i, 1, 1, edge); rect(c, nose + 6 - i * 0.2, MIDY + 4 + i, 1, 1, edge); }
   if (f.id === 'silver-marlin') rect(c, 0, MIDY - 1, 6, 1, edge);
   if (f.rarity === 'legendary') for (const [x, y] of [[8, 4], [30, 2], [52, 6], [18, 30], [44, 29]]) { rect(c, x - 1, y, 3, 1, '#ffe88a'); rect(c, x, y - 1, 1, 3, '#ffe88a'); }
 }

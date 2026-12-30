@@ -1,6 +1,7 @@
 import { MAX_PLACES, type BuildingId } from './balance';
 import { CROPS, crop, growMs } from './crops';
 import type { Game } from './game';
+import { METALS } from './gear';
 import { GOODS } from './goods';
 import { PENS, anyLook, pen } from './animals';
 import { MATERIALS } from './materials';
@@ -32,8 +33,9 @@ export const CHEATS: readonly { name: string; run: (game: Game) => void }[] = [
       for (const t of [...s.traps, ...s.tanks]) if (t?.done !== undefined) t.done = Math.min(t.done, g.now());
       for (const o of s.orders) if ('until' in o) o.until = Math.min(o.until, g.now());
       for (const k of Object.values(s.kitchen)) for (const j of k.jobs) j.start = j.done = Math.min(j.done, g.now());
-      for (const t of [...s.trees, ...s.boulders]) if (t) t.done = Math.min(t.done, g.now());
-      s.saw.from = 0;
+      for (const t of [...Object.values(s.trees).flat(), ...s.boulders]) if (t) t.done = Math.min(t.done, g.now());
+      for (const b of Object.values(s.bench)) b.from = 0;
+      s.quarry.day = s.mine.day = -1;
     });
     g.settle();
   } },
@@ -49,6 +51,7 @@ export const CHEATS: readonly { name: string; run: (game: Game) => void }[] = [
   } },
   { name: '+10,000 coins', run: (g) => g.edit((s) => { s.coins += 10_000; }) },
   { name: '+100 material', run: (g) => g.edit((s) => { for (const m of MATERIALS) s.yard[m.id] += 100; }) },
+  { name: 'Better tools', run: (g) => g.edit((s) => { for (const k of Object.values(s.gear)) { k.metal = Math.min(k.metal + 1, METALS.length - 1); k.stars = 3; } }) },
   { name: 'Weeds', run: (g) => g.edit((s) => { for (const t of s.tiles) if (t && Math.random() < 0.4) t.weed = true; }) },
   { name: 'Ripen all', run: (g) => g.edit((s) => { for (const t of s.tiles) if (t) t.at = Math.min(t.at, g.now() - growMs(crop(t.crop))); }) },
   { name: 'All land', run: (g) => g.edit((s) => { while (g.nextPlot !== undefined) s.plots[g.nextPlot] = true; }) },

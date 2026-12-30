@@ -113,10 +113,71 @@ function sea(c: Ctx): void {
   for (let i = 0; i < 40; i++) { const y = HORIZON + 8 + r() * 100, w = 5 + (y - HORIZON) / 5; rect(c, r() * VIEW.w, y, w, 1, '#eaf8fa'); }
 }
 
+/** Light that fades out in steps. */
+function glow(c: Ctx, x: number, y: number, r: number, color: string): void {
+  for (const k of [1, 0.72, 0.46, 0.24]) for (let j = -Math.round(r * k); j <= r * k; j++) { const w = Math.sqrt(Math.max(0, (r * k) ** 2 - j * j)); rect(c, x - w, y + j, w * 2, 1, color); }
+}
+
+/** The lake below ground. No sky, no sun: a second hall far back, mushrooms and crystals give all the light there is. */
+function cave(c: Ctx): void {
+  const r = random(47), MID = VIEW.w / 2, lit = '#5fd8cf';
+  for (let y = 0; y < HORIZON; y++) rect(c, 0, y, VIEW.w, 1, y < 26 ? '#1c1826' : y < 52 ? '#221d2e' : y < 78 ? '#292337' : '#312a40');
+  // rough rock, lit from the hall in the middle
+  for (let i = 0; i < 420; i++) { const x = r() * VIEW.w, y = r() * HORIZON, near = 1 - Math.min(1, Math.abs(x - MID) / 190); rect(c, x, y, 3 + r() * 9, 1 + (i % 3 === 0 ? 1 : 0), r() < 0.3 + near * 0.4 ? '#3d3550' : '#181420'); }
+  // the hall behind, with a waterline of its own
+  const arch = (w: number, top: number, col: string): void => { for (let x = -w; x <= w; x++) { const h = (HORIZON - top) * Math.sqrt(1 - (x / w) ** 2) ** 0.8 + Math.sin(x / 5) * 1.6; rect(c, MID + 8 + x, HORIZON - h, 1, h, col); } };
+  arch(104, 26, '#16323e');
+  arch(92, 34, '#1b4452');
+  arch(74, 46, '#235a69');
+  arch(52, 60, '#2f7886');
+  arch(28, 76, '#469aa4');
+  for (let i = 0; i < 9; i++) { const x = MID - 70 + i * 19 + r() * 6, n = 8 + r() * 18; for (let j = 0; j < n; j++) rect(c, x - (1 - j / n) * 3, 40 + Math.abs(x - MID) * 0.16 + j, (1 - j / n) * 6 + 1, 1, '#16323e'); }
+  // stone hangs from the roof and stands on the shore
+  const spike = (x: number, y: number, w: number, n: number, up: boolean, col: string, edge: string): void => {
+    for (let j = 0; j < n; j++) { const k = w * (1 - j / n) ** 0.8 + Math.sin(j / 3 + x) * 0.6, a = up ? y - j : y + j; rect(c, x - k, a, k * 2, 1, col); rect(c, x < MID ? x + k * 0.35 : x - k, a, k * 0.65, 1, edge); }
+  };
+  for (let i = 0; i < 34; i++) { const x = i * 14.6 + r() * 7, side = Math.abs(x - MID) / 240; spike(x, 0, 4 + r() * 4 + side * 6, 12 + r() * 20 + side * 40, false, i % 3 ? '#2b2539' : '#241f30', i % 3 ? '#463d5a' : '#3a324b'); }
+  for (const [x, w, n] of [[14, 24, 92], [62, 13, 50], [98, 8, 26], [384, 9, 30], [420, 14, 58], [468, 22, 96]]) spike(x, HORIZON + 2, w, n, true, '#2e283d', '#4a4160');
+  for (let x = 0; x < VIEW.w; x++) { const h = 3 + Math.sin(x / 9) * 1.5 + Math.sin(x / 23) * 1.5; if (Math.abs(x - MID - 8) > 86) { rect(c, x, HORIZON - h, 1, h + 2, '#3a3249'); rect(c, x, HORIZON - h, 1, 1, '#5a4f70'); } }
+  surface(c, '#12404f', '#2c7f8c', '#6fcfd2', 21);
+  // the light of the hall lies on the water
+  for (let i = 0; i < 230; i++) { const y = HORIZON + r() ** 1.4 * 74, w = 5 + r() * 12, x = MID + 8 + (r() - 0.5) * (58 + (y - HORIZON) * 0.5); rect(c, x, y, w, 1, r() < 0.4 ? '#7fdcdc' : '#3f9aa4'); }
+  // crystals on both shores
+  for (const [x, y, n, col] of [[132, HORIZON + 1, 22, '#8a7fe0'], [142, HORIZON + 2, 30, '#3fc9c8'], [151, HORIZON + 2, 17, '#8a7fe0'], [352, HORIZON + 2, 25, '#3fc9c8'], [361, HORIZON + 1, 15, '#8a7fe0'], [343, HORIZON + 2, 13, '#8a7fe0']] as const) {
+    glow(c, x, y - n * 0.6, n * 0.9, 'rgba(95,216,207,.05)');
+    for (let j = 0; j < n; j++) { const k = Math.min(3.4, (n - j) * 0.6), a = x + ((x % 5) - 2) * 0.12 * j; rect(c, a - k, y - j, k * 2 + 1, 1, col); rect(c, a - k, y - j, Math.max(1, k * 0.7), 1, shade(col, 1.35)); rect(c, a + k * 0.5, y - j, Math.max(1, k * 0.5), 1, shade(col, 0.72)); }
+    for (let i = 0; i < 9; i++) rect(c, x - 4 + r() * 7, y + 3 + i * 2, 3 + r() * 4, 1, shade(col, 0.8));
+  }
+  // mushrooms that shine
+  for (const [x, y, s, col] of [[30, 112, 9, lit], [52, 107, 6, '#7fb8f0'], [84, 106, 5, lit], [108, 105, 4, '#7fb8f0'], [178, 105, 3, lit], [326, 105, 3, '#7fb8f0'], [388, 105, 5, lit], [404, 107, 7, '#7fb8f0'], [446, 111, 9, lit]] as const) {
+    glow(c, x, y - s * 1.4, s * 3.2, 'rgba(127,232,224,.06)');
+    rect(c, x - s * 0.2, y - s * 1.3, Math.max(1, s * 0.4), s * 1.3, '#cfe8e0');
+    for (let j = 0; j < s; j++) { const k = s * Math.sqrt(1 - (1 - j / s) ** 2); rect(c, x - k, y - s * 2.2 + j, k * 2, 1, j < s * 0.35 ? '#d8fff6' : col); }
+    rect(c, x - s * 0.8, y - s * 1.25, s * 1.6, 1, shade(col, 0.7));
+    for (let i = 0; i < 6; i++) rect(c, x - s * 0.7 + r() * s, y + 2 + i * 2, s * (0.4 + r() * 0.5), 1, shade(col, 0.75));
+  }
+  // stones in the water
+  for (const [x, y, w] of [[82, 142, 14], [116, 126, 8], [386, 134, 11], [410, 154, 18], [166, 118, 5], [330, 119, 6]]) for (let j = 0; j < w * 0.7; j++) { const k = w * Math.sqrt(1 - (1 - j / (w * 0.7)) ** 2); rect(c, x - k, y - w * 0.7 + j, k * 2, 1, j < w * 0.2 ? '#6a5f80' : '#463d5a'); rect(c, x + k * 0.3, y - w * 0.7 + j, k * 0.7, 1, '#352e46'); }
+  for (let i = 0; i < 40; i++) { const y = HORIZON + 12 + r() * 100; rect(c, r() * VIEW.w, y, 4 + (y - HORIZON) / 7, 1, '#3a8f9c'); }
+}
+
+/** A lantern on a post beside the jetty. It is the only warm light down there. */
+function lamp(c: Ctx, x: number): void {
+  const y = JETTY_Y - 62;
+  glow(c, x + 9, y + 12, 44, 'rgba(255,196,96,.07)');
+  rect(c, x - 2, y, 5, 74, '#3a2314'); rect(c, x - 1, y + 1, 3, 72, '#8a5a35'); rect(c, x - 1, y + 1, 1, 72, '#b87d4a');
+  rect(c, x - 1, y + 2, 13, 3, '#3a2314'); rect(c, x, y + 2, 11, 1, '#a8713f');
+  rect(c, x + 9, y + 5, 1, 3, '#3a2314');
+  rect(c, x + 5, y + 8, 9, 13, '#3a2314'); rect(c, x + 6, y + 10, 7, 9, '#ffc85a'); rect(c, x + 8, y + 12, 3, 6, '#fff4c8');
+  rect(c, x + 4, y + 7, 11, 2, '#6b4226'); rect(c, x + 4, y + 20, 11, 2, '#6b4226');
+  for (let i = 0; i < 16; i++) rect(c, x - 14 + ((i * 17) % 40), y + 40 + i * 1.4, 6 + (i % 4) * 2, 1, i % 2 ? 'rgba(255,214,130,.55)' : 'rgba(255,190,90,.35)');
+}
+
 /** Everything that does not move: sky, shore, water and the end of the jetty. */
 export function drawView(id: WaterId): HTMLCanvasElement {
   const { el, ctx: c } = canvas(VIEW.w, VIEW.h);
-  ({ pond, river, sea })[id](c);
+  ({ pond, river, sea, cave })[id](c);
+  if (id === 'cave') lamp(c, 168);
   // the planks under your feet
   const y0 = JETTY_Y;
   for (let y = y0; y < VIEW.h; y++) rect(c, 0, y, VIEW.w, 1, '#a8713f');

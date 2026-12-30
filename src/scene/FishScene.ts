@@ -2,9 +2,11 @@ import * as Phaser from 'phaser';
 import { cursor } from '../art/cursors';
 import { FISH_PIC, SWIMMER, drawFish, drawSwimmer } from '../art/fish';
 import { itemIcon } from '../art/icons';
+import { shade } from '../art/pixel';
 import { dress } from '../art/seasons';
+import { METAL } from '../art/tools';
 import { FAR_Y, HORIZON, JETTY_Y, NEAR_Y, VIEW, drawBuoy, drawFloat, drawHands, drawOrb, drawView } from '../art/water';
-import { Fight, GREEN, biteMs, fish, isWaterId, water, type WaterId } from '../core/fish';
+import { Fight, biteMs, fish, isWaterId, type WaterId } from '../core/fish';
 import type { Game } from '../core/game';
 import type { Trap } from '../core/state';
 import type { Ui } from '../ui/ui';
@@ -22,6 +24,10 @@ const GRIP = { x: 316, y: 234 };
 const SKY = 600;
 const MIN_X = 100, MAX_X = 380;
 const GAUGE = { x: 356, y: 128, w: 10, h: 84 };
+/** What a rod of this metal can do: cast over the marks, keep the line loose for longer, and show what is biting. */
+const COPPER = 1, IRON = 2, GOLD = 3;
+/** The bubble with the fish in it. */
+const BUBBLE = { w: FISH_PIC.w + 8, h: FISH_PIC.h + 6 };
 
 type State =
   | { is: 'idle' }
@@ -43,6 +49,8 @@ export class FishScene extends Phaser.Scene {
   private shadows: Phaser.GameObjects.Image[] = [];
   private buoys: Phaser.GameObjects.Image[] = [];
   private float!: Phaser.GameObjects.Image;
+  /** What is biting, for whoever has a rod that tells. */
+  private guest!: Phaser.GameObjects.Image;
   private hands!: Phaser.GameObjects.Image;
   /** Everything on the water that moves with every frame, and the rod in front of it. */
   private under!: Phaser.GameObjects.Graphics;
@@ -72,12 +80,13 @@ export class FishScene extends Phaser.Scene {
     this.textures.addCanvas('float', drawFloat());
     this.textures.addCanvas('rod-hands', drawHands());
     for (const k of [0, 1]) this.textures.addCanvas(`buoy${k}`, drawBuoy(k === 1));
-    for (let k = 0; k < 4; k++) {
+    // Dark ones in the daylight, and a faint shine below ground.
+    for (const [name, color] of [['shadow', '#0d3346'], ['shine', '#8ff0e6']]) for (let k = 0; k < 4; k++) {
       const el = drawSwimmer('carp', k), c = el.getContext('2d')!;
       c.globalCompositeOperation = 'source-in';
-      c.fillStyle = '#0d3346';
+      c.fillStyle = color;
       c.fillRect(0, 0, SWIMMER.w, SWIMMER.h);
-      this.textures.addCanvas(`fish-shadow${k}`, el);
+      this.textures.addCanvas(`fish-${name}${k}`, el);
     }
     const rnd = new Phaser.Math.RandomDataGenerator(['water']);
     for (let i = 0; i < 46; i++) {
@@ -97,6 +106,7 @@ export class FishScene extends Phaser.Scene {
     this.rod = this.add.graphics().setDepth(610);
     this.hands = this.add.image(GRIP.x - 14, GRIP.y - 18, 'rod-hands').setOrigin(0).setDepth(611);
     this.gauge = this.add.graphics().setDepth(620);
+    this.guest = this.add.image(0, 0, 'float').setDepth(621).setVisible(false);
 
     this.scale.on('resize', () => this.fit());
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
@@ -221,7 +231,7 @@ export class FishScene extends Phaser.Scene {
       this.holding = true;
       this.splash(this.at.x, this.at.y, 14);
       this.ui.sound.play('strike');
-      this.now = { is: 'fight', t: 0, id: s.id, grams: s.grams, fight: new Fight(fish(s.id).power), from: { ...this.at } };
+      this.now = { is: 'fight', t: 0, id: s.id, grams: s.grams, fight: new Fight(fish(s.id).power, Math.random, { wide: this.farm.wide('rod'), tight: this.metal >= IRON ? 0.75 : 1 }), from: { ...this.at } };
     } else if (s.is === 'fight') this.holding = true;
   }
 
@@ -244,7 +254,18 @@ export class FishScene extends Phaser.Scene {
   /** Where the float lands with this much power. */
   private target(far: number): Point {
     const aim = this.mouse ? this.toWorld(this.mouse.x, this.mouse.y).x : 240;
-    return { x: Phaser.Math.Clamp(aim, this.reach.from, this.reach.to), y: NEAR_Y - far * (NEAR_Y - FAR_Y) };
+    return { x: Phaser.Math.Clamp(aim, this.reach.from, this.reach.to), y: NEAR_Y - far * (NEAR_Y - FAR_Y + (this.metal >= COPPER ? 9 : 0)) };
+  }
+
+  /** What the rod is made of. */
+  private get metal(): number {
+    return this.farm.metal('rod');
+  }
+
+  private texture(id: string): string {
+    const key = `fish-${id}`;
+    if (!this.textures.exists(key)) this.textures.addCanvas(key, drawFish(id));
+    return key;
   }
 
   /** The end of the rod. It leans to where the mouse is, back for a cast, and down to a fighting fish. */
@@ -309,13 +330,11 @@ export class FishScene extends Phaser.Scene {
     }
     this.farm.learn('wind');
     this.now = { is: 'landed', t: 0 };
-    const key = `fish-${id}`;
-    if (!this.textures.exists(key)) this.textures.addCanvas(key, drawFish(id));
-    const img = this.add.image(this.at.x, this.at.y, key).setDepth(615).setSize(FISH_PIC.w, FISH_PIC.h);
+    const img = this.add.image(this.at.x, this.at.y, this.texture(id)).setDepth(615).setSize(FISH_PIC.w, FISH_PIC.h);
     const v = this.cameras.main.worldView, up = v.y + v.height * 0.36;
     this.tweens.add({ targets: img, x: VIEW.w / 2, y: up, angle: this.calm.matches ? 0 : 360, duration: 520, ease: 'Quad.out', onComplete: () => {
       img.destroy();
-      if (this.scene.isActive()) this.ui.showCatch(id, grams, r.first, r.record);
+      if (this.scene.isActive()) this.ui.showCatch(id, grams, r.first, r.record, r.n);
     } });
   }
 
@@ -331,19 +350,20 @@ export class FishScene extends Phaser.Scene {
   // ---- drawing
 
   update(time: number, delta: number): void {
-    if (this.farm.state.buildings.jetty < water(this.id).jetty || !isWaterId(this.id)) {
+    if (!isWaterId(this.id) || !this.farm.reaches(this.id)) {
       this.ui.leave(); // another save was loaded
       return;
     }
     this.time0 = time;
-    const key = `water-${this.id}-${this.farm.season ?? 'x'}`;
-    if (!this.textures.exists(key)) this.textures.addCanvas(key, dress(drawView(this.id), this.farm.season));
+    // No season ever gets below ground.
+    const season = this.below ? undefined : this.farm.season, key = `water-${this.id}-${season ?? 'x'}`;
+    if (!this.textures.exists(key)) this.textures.addCanvas(key, dress(drawView(this.id), season));
     if (this.view.texture.key !== key) {
       this.view.setTexture(key);
       const top = this.textures.getPixel(1, 0, key);
       if (top) this.sky.setFillStyle(top.color);
     }
-    this.drift.update(time, this.farm.season);
+    this.drift.update(time, season);
     this.step(Math.min(delta, 250) / 1000);
     this.drawSky(time);
     this.drawWater(time, delta);
@@ -353,9 +373,20 @@ export class FishScene extends Phaser.Scene {
     this.drawGuide();
   }
 
+  private get below(): boolean {
+    return this.id === 'cave';
+  }
+
   private drawSky(time: number): void {
-    const hour = hourAt(this.farm.now());
+    const hour = hourAt(this.farm.now()), { below } = this;
     this.ui.setClock(clockText(hour));
+    this.orb.setVisible(!below);
+    for (const s of this.stars) s.setVisible(!below);
+    if (below) {
+      this.light.setFillStyle(0xffffff);
+      this.dark.setAlpha(0);
+      return;
+    }
     this.light.setFillStyle(tintAt(hour));
     const night = hour < 12 ? Phaser.Math.Clamp((6.5 - hour) / 2, 0, 1) : Phaser.Math.Clamp((hour - 19) / 2.5, 0, 1);
     this.dark.setAlpha(night * 0.42);
@@ -371,10 +402,10 @@ export class FishScene extends Phaser.Scene {
   }
 
   private drawWater(time: number, delta: number): void {
-    const still = this.calm.matches, s = this.now, g = this.under.clear();
+    const still = this.calm.matches, s = this.now, g = this.under.clear(), { below } = this;
     this.glints.forEach((w) => {
       const t = w.getData('t') as number;
-      w.setAlpha(still ? 0.3 : 0.32 + 0.32 * Math.sin(time / 800 + t));
+      w.setFillStyle(below ? 0x8ff0e6 : 0xffffff).setAlpha((still ? 0.3 : 0.32 + 0.32 * Math.sin(time / 800 + t)) * (below ? 0.6 : 1));
       if (this.id === 'river' && !still) w.x = (w.x - (delta / 1000) * (4 + (w.y - HORIZON) / 4) + VIEW.w) % VIEW.w;
     });
     // One shadow comes closer while the float waits.
@@ -390,7 +421,7 @@ export class FishScene extends Phaser.Scene {
         if (f.x < 60 || f.x > 420) f.setData('dir', -dir);
         f.setFlipX(dir > 0).setAlpha(0.24);
       }
-      f.setTexture(`fish-shadow${Math.floor(time / 160 + i) % 4}`);
+      f.setTexture(`fish-${below ? 'shine' : 'shadow'}${Math.floor(time / 160 + i) % 4}`);
     });
     const { traps } = this, now = this.farm.now();
     const hot = this.mouse && s.is === 'idle' && !this.ui.busy ? this.trapAt(this.toWorld(this.mouse.x, this.mouse.y)) : undefined;
@@ -437,19 +468,21 @@ export class FishScene extends Phaser.Scene {
       const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 1.3);
       for (let i = 0; i <= n; i++) { const k = i / n, m = 1 - k; draw({ x: m * m * a.x + 2 * m * k * bend.x + k * k * b.x, y: m * m * a.y + 2 * m * k * bend.y + k * k * b.y }, k); }
     };
-    const strain = s.is === 'fight' ? s.fight.tension : 0;
+    const strain = s.is === 'fight' ? s.fight.tension : 0, tight = s.is === 'fight' && strain > s.fight.green.to;
     const bend = { x: GRIP.x + (tip.x - GRIP.x) * 0.45 + 10 + strain * 12, y: GRIP.y + (tip.y - GRIP.y) * 0.75 - 6 - strain * 26 };
     const wide = (k: number): number => (k < 0.2 ? 4 : k < 0.55 ? 3 : k < 0.85 ? 2 : 1);
+    // The old one is made of wood, all others show their metal.
+    const { metal } = this, tone = (f: number): number => parseInt(shade(METAL[metal], f).slice(1), 16), [blank, lit, band] = metal ? [tone(0.9), tone(1.2), 0xfff4e0] : [0xb35a30, 0xe08a50, 0xffd84a];
     g.fillStyle(0x2b190f);
     dots(GRIP, tip, bend, (p, k) => g.fillRect(Math.round(p.x) - 1, Math.round(p.y) - 1, wide(k) + 2, 3));
     dots(GRIP, tip, bend, (p, k) => {
       const ring = k > 0.2 && Math.round(k * 50) % 10 === 0, x = Math.round(p.x), y = Math.round(p.y);
-      g.fillStyle(k < 0.2 ? 0xc99560 : ring ? 0xffd84a : 0xb35a30).fillRect(x, y, wide(k), 1);
-      if (!ring && k < 0.85) g.fillStyle(k < 0.2 ? 0xe8bd86 : 0xe08a50).fillRect(x, y, 1, 1);
+      g.fillStyle(k < 0.2 ? 0xc99560 : ring ? band : blank).fillRect(x, y, wide(k), 1);
+      if (!ring && k < 0.85) g.fillStyle(k < 0.2 ? 0xe8bd86 : lit).fillRect(x, y, 1, 1);
     });
     if (end) {
       const len = Math.hypot(end.x - tip.x, end.y - tip.y), sag = s.is === 'fight' ? (1 - strain) * 14 : s.is === 'wait' ? len * 0.22 : 2;
-      dots(tip, end, { x: (tip.x + end.x) / 2, y: (tip.y + end.y) / 2 + sag }, (p) => g.fillStyle(strain > GREEN.to ? 0xff8a70 : 0xffffff, 0.85).fillRect(Math.round(p.x), Math.round(p.y), 1, 1));
+      dots(tip, end, { x: (tip.x + end.x) / 2, y: (tip.y + end.y) / 2 + sag }, (p) => g.fillStyle(tight ? 0xff8a70 : 0xffffff, 0.85).fillRect(Math.round(p.x), Math.round(p.y), 1, 1));
     }
     this.float.setVisible(show && !!end).setPosition(Math.round(end?.x ?? 0), Math.round(end?.y ?? 0));
     const shake = s.is === 'fight' && this.holding && !this.calm.matches ? Math.round(Math.sin(time / 40)) : 0;
@@ -459,7 +492,14 @@ export class FishScene extends Phaser.Scene {
   /** While swinging: how far it will fly. In a fight: how tight the line is, and beside it how much is wound in. */
   private drawGauge(time: number): void {
     const g = this.gauge.clear(), s = this.now, { x, y, w, h } = GAUGE;
+    this.guest.setVisible(s.is === 'dive' && this.metal >= GOLD);
     if (s.is === 'dive') {
+      if (this.metal >= GOLD) {
+        const { from, to } = this.reach, X = Math.round(Phaser.Math.Clamp(this.at.x, from + 20, to - 20)) - BUBBLE.w / 2, Y = Math.round(this.at.y) - 38 - BUBBLE.h;
+        g.fillStyle(0x2b190f).fillRect(X - 1, Y, BUBBLE.w + 2, BUBBLE.h).fillRect(X, Y - 1, BUBBLE.w, BUBBLE.h + 2);
+        g.fillStyle(0xfff4e0).fillRect(X, Y, BUBBLE.w, BUBBLE.h);
+        this.guest.setTexture(this.texture(s.id)).setPosition(X + BUBBLE.w / 2, Y + BUBBLE.h / 2);
+      }
       const X = Math.round(this.at.x), Y = Math.round(this.at.y) - 30 - (Math.floor(time / 90) % 2);
       g.fillStyle(0x2b190f).fillRect(X - 4, Y - 1, 8, 25);
       g.fillStyle(0xffd84a).fillRect(X - 3, Y, 6, 15).fillRect(X - 3, Y + 18, 6, 5);
@@ -473,10 +513,10 @@ export class FishScene extends Phaser.Scene {
       g.fillStyle(k > 0.85 ? 0xffd84a : 0xf07a1c).fillRect(x, Math.round(y + h * (1 - k)), w, Math.round(h * k));
       return;
     }
-    const { tension, line, pulling } = s.fight, jolt = pulling && !this.calm.matches ? Math.round(Math.sin(time / 30)) : 0;
+    const { tension, line, pulling, green } = s.fight, jolt = pulling && !this.calm.matches ? Math.round(Math.sin(time / 30)) : 0;
     g.fillStyle(0xd8432f).fillRect(x, y, w, h);
-    g.fillStyle(0x74b544).fillRect(x, Math.round(y + h * (1 - GREEN.to)), w, Math.round(h * (GREEN.to - GREEN.from)));
-    g.fillStyle(0x7fb4c8).fillRect(x, Math.round(y + h * (1 - GREEN.from)), w, Math.round(h * GREEN.from));
+    g.fillStyle(0x74b544).fillRect(x, Math.round(y + h * (1 - green.to)), w, Math.round(h * (green.to - green.from)));
+    g.fillStyle(0x7fb4c8).fillRect(x, Math.round(y + h * (1 - green.from)), w, Math.round(h * green.from));
     const m = Math.round(y + h * (1 - tension));
     g.fillStyle(0x2b190f).fillRect(x - 4 + jolt, m - 3, w + 8, 7);
     g.fillStyle(pulling ? 0xffd84a : 0xffffff).fillRect(x - 3 + jolt, m - 2, w + 6, 5);
@@ -498,7 +538,7 @@ export class FishScene extends Phaser.Scene {
     if (s.is === 'idle' && !learned.includes('cast')) return ui.guide({ kind: 'hold', ...this.toScreen(240, 168) });
     if (s.is === 'dive' && !learned.includes('strike')) return ui.guide({ kind: 'tap', ...this.toScreen(this.at.x + 8, this.at.y) });
     // The hand holds while the line may be wound in, and is gone while the fish pulls.
-    if (s.is === 'fight' && !learned.includes('wind')) return ui.guide(s.fight.pulling || s.fight.tension > GREEN.to - 0.15 ? undefined : { kind: 'hold', ...this.toScreen(300, 176) });
+    if (s.is === 'fight' && !learned.includes('wind')) return ui.guide(s.fight.pulling || s.fight.tension > s.fight.green.to - 0.15 ? undefined : { kind: 'hold', ...this.toScreen(300, 176) });
     const from = ui.barPoint('trap');
     if (s.is === 'idle' && from && learned.includes('wind') && !learned.includes('trap')) {
       const to = this.toScreen(170, 172);

@@ -9,12 +9,15 @@ export type PlantAction = 'cut' | 'pick' | 'pull' | 'chop';
 export type AnimalAction = 'feed' | 'gather' | 'milk' | 'shear' | 'dig' | 'draw';
 /** At the water: hold to swing and let go, click when the float dives, then hold and let go to wind in. */
 export type WaterAction = 'cast' | 'strike' | 'wind' | 'trap' | 'stock' | 'net';
-/** Work with tools: water and weed the field, clear land, fell and saw birches, and everything on a building site. */
+/** Work with tools: water and weed the field, clear land, fell and saw trees, and everything on a building site. */
 export type WorkAction = 'water' | 'fill' | 'weed' | 'clear' | 'fell' | 'trim' | 'replant' | 'crack' | 'saw' | 'stones' | 'beams' | 'boards' | 'roof' | 'paint' | 'lantern';
-export type Action = PlantAction | AnimalAction | WaterAction | WorkAction;
+/** Rock and fire: break blocks and build lifts, then mould, fire, blow, hammer, pour and quench what came out of them. */
+export type ForgeAction = 'quarry' | 'mine' | 'lift' | 'mould' | 'fire' | 'blow' | 'hammer' | 'pour' | 'quench';
+export type Action = PlantAction | AnimalAction | WaterAction | WorkAction | ForgeAction;
 export const ACTIONS: readonly Action[] = [
   'cut', 'pick', 'pull', 'chop', 'feed', 'gather', 'milk', 'shear', 'dig', 'draw', 'cast', 'strike', 'wind', 'trap', 'stock', 'net',
   'water', 'fill', 'weed', 'clear', 'fell', 'trim', 'replant', 'crack', 'saw', 'stones', 'beams', 'boards', 'roof', 'paint', 'lantern',
+  'quarry', 'mine', 'lift', 'mould', 'fire', 'blow', 'hammer', 'pour', 'quench',
 ];
 
 /** Tools that harvest. The seed drill sows. */

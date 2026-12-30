@@ -5,7 +5,7 @@ import { hertz, hiss, tone, type Desk } from './synth';
 /** Sounds that do not belong to a rule of the game. */
 type Extra =
   | 'tap' | 'open' | 'shut' | 'step' | 'grab' | 'no' | 'built' | 'season' | 'goal' | 'chop-hit' | 'part' | 'squirt' | 'snip' | 'dig' | 'swing' | 'plop' | 'dive' | 'strike' | 'reel' | 'tug' | 'escape' | 'rare'
-  | 'creak' | 'timber' | 'pickaxe' | 'rasp' | 'nail' | 'dull' | 'brush' | 'brick' | 'shingle' | 'hoist' | 'light';
+  | 'creak' | 'timber' | 'pickaxe' | 'rasp' | 'nail' | 'dull' | 'brush' | 'brick' | 'shingle' | 'hoist' | 'light' | 'spark' | 'dim' | 'mould' | 'bellows' | 'blow' | 'clang' | 'pour' | 'steam';
 export type EffectId = Act | Extra;
 
 type Effect = (d: Desk, t: number) => void;
@@ -120,7 +120,7 @@ export const EFFECTS: Record<EffectId, Effect> = {
   crack: (d, t) => { tone(d, t, { from: 150, to: 60, len: 0.22, vol: 0.34 }); for (let k = 0; k < 5; k++) hiss(d, t + k * 0.05, { len: 0.06, vol: 0.18 - k * 0.025, from: about(1_100, 0.35), q: 0.9 }); notes(d, t + 0.22, [67, 74], 0.07, 0.06, 0.25); },
   load: (d, t) => { for (const k of [0, 1, 2]) knock(d, t + k * 0.09, 240 + k * 30, 0.15); },
   rasp: (d, t) => { hiss(d, t, { len: 0.17, vol: 0.17, from: about(1_500, 0.1), to: about(2_300, 0.1), q: 1.4, attack: 0.04 }); tone(d, t, { from: about(190, 0.08), to: 230, len: 0.15, vol: 0.05, type: 'sawtooth', soft: 700, attack: 0.03 }); },
-  plank: (d, t) => { knock(d, t, 420, 0.13); knock(d, t + 0.08, 520, 0.12); notes(d, t + 0.12, [79], 0, 0.05, 0.2); },
+  made: (d, t) => wood(d, t),
   nail: (d, t) => { tone(d, t, { from: about(900), to: 620, len: 0.05, vol: 0.12, type: 'triangle' }); tone(d, t, { from: 210, to: 130, len: 0.07, vol: 0.18 }); hiss(d, t, { len: 0.025, vol: 0.2, from: 2_600, q: 1 }); },
   dull: (d, t) => { tone(d, t, { from: 420, to: 300, len: 0.1, vol: 0.12, type: 'triangle', soft: 900 }); hiss(d, t, { len: 0.03, vol: 0.12, from: 1_800, q: 1 }); },
   brush: (d, t) => hiss(d, t, { len: 0.16, vol: 0.08, from: about(2_400, 0.2), to: 3_200, q: 0.8, attack: 0.05 }),
@@ -130,6 +130,35 @@ export const EFFECTS: Record<EffectId, Effect> = {
   light: (d, t) => { hiss(d, t, { len: 0.12, vol: 0.1, from: 3_200, to: 5_500, q: 0.8, attack: 0.02 }); notes(d, t + 0.06, [79, 86, 91], 0.07, 0.08, 0.7); },
   craft: (d, t) => { knock(d, t, 260, 0.14); notes(d, t + 0.06, [72, 76, 79], 0.07, 0.1, 0.35); },
   crate: (d, t) => { tone(d, t, { from: about(220, 0.1), to: 150, len: 0.12, vol: 0.12, type: 'sawtooth', soft: 900 }); knock(d, t + 0.1, 240, 0.16); notes(d, t + 0.18, [67, 72, 76], 0.08, 0.1, 0.4); },
+
+  // rock and fire
+  spark: (d, t) => { tone(d, t, { from: about(2_400, 0.08), len: 0.16, vol: 0.05, type: 'triangle' }); tone(d, t + 0.03, { from: about(3_600, 0.08), len: 0.12, vol: 0.025 }); },
+  find: (d, t) => { for (const [i, m] of [62, 69, 74, 77, 81].entries()) { tone(d, t + 0.1 + i * 0.11, { from: hertz(m), len: 0.9, vol: 0.08, type: 'triangle', soft: 2_600, attack: 0.01 }); tone(d, t + 0.1 + i * 0.11, { from: hertz(m + 12), len: 0.5, vol: 0.025 }); } },
+  oil: (d, t) => { for (let k = 0; k < 4; k++) tone(d, t + k * 0.09, { from: 300 + k * 45, to: 210 + k * 40, len: 0.08, vol: 0.11 }); hiss(d, t + 0.4, { len: 0.2, vol: 0.09, from: 1_400, to: 3_600, q: 0.8, attack: 0.05 }); notes(d, t + 0.44, [74, 81], 0.08, 0.06, 0.5); },
+  lift: (d, t) => { for (let k = 0; k < 7; k++) { hiss(d, t + k * 0.075, { len: 0.02, vol: 0.12, from: about(2_600, 0.2), q: 3 }); tone(d, t + k * 0.075, { from: 260 + k * 22, len: 0.05, vol: 0.06, type: 'sawtooth', soft: 900 }); } tone(d, t + 0.62, { from: 1_568, len: 1.1, vol: 0.1 }); tone(d, t + 0.62, { from: 1_568 * 2.76, len: 0.3, vol: 0.025 }); },
+  dim: (d, t) => { for (const [i, m] of [69, 65, 62].entries()) tone(d, t + i * 0.16, { from: hertz(m), len: 0.5, vol: 0.08, type: 'triangle', soft: 1_400, attack: 0.02 }); },
+  mould: (d, t) => { hiss(d, t, { len: 0.12, vol: 0.15, from: about(520, 0.2), to: 330, q: 1.4, attack: 0.02 }); tone(d, t + 0.03, { from: about(150, 0.1), to: 110, len: 0.1, vol: 0.12 }); },
+  bellows: (d, t) => { hiss(d, t, { len: 0.4, vol: 0.17, from: 420, to: 1_100, q: 0.7, attack: 0.16 }); hiss(d, t + 0.1, { len: 0.35, vol: 0.05, from: 180, q: 0.6, attack: 0.12 }); },
+  blow: (d, t) => { hiss(d, t, { len: 0.26, vol: 0.07, from: 1_900, to: 2_500, q: 1.6, attack: 0.08 }); tone(d, t, { from: about(310, 0.03), to: 350, len: 0.24, vol: 0.05, attack: 0.08 }); },
+  clang: (d, t) => { for (const [f, vol, len] of [[1, 0.13, 0.5], [2.76, 0.055, 0.3], [5.4, 0.025, 0.14]]) tone(d, t, { from: 890 * about(f, 0.015), len, vol }); hiss(d, t, { len: 0.03, vol: 0.22, from: 3_200, q: 0.9 }); tone(d, t, { from: 200, to: 120, len: 0.07, vol: 0.18 }); },
+  pour: (d, t) => { hiss(d, t, { len: 0.26, vol: 0.09, from: about(600, 0.15), to: 820, q: 1.1, attack: 0.05 }); tone(d, t + Math.random() * 0.1, { from: about(230, 0.2), to: 290, len: 0.09, vol: 0.07 }); },
+  steam: (d, t) => { hiss(d, t, { len: 1.1, vol: 0.24, from: 5_200, to: 2_100, q: 0.5, attack: 0.03 }); for (let k = 0; k < 6; k++) tone(d, t + 0.06 + k * 0.11, { from: about(340, 0.3), to: 520, len: 0.07, vol: 0.05 }); },
+  gear: (d, t) => { for (const k of [0, 1]) tone(d, t + k * 0.13, { from: 1_180, len: 0.35, vol: 0.09 }); notes(d, t + 0.28, [67, 72, 76, 79, 84], 0.085, 0.12, 0.7); },
+};
+
+const wood = (d: Desk, t: number): void => { knock(d, t, 420, 0.13); knock(d, t + 0.08, 520, 0.12); notes(d, t + 0.12, [79], 0, 0.05, 0.2); };
+const metal = (d: Desk, t: number, f: number): void => { for (let k = 0; k < 3; k++) { tone(d, t + k * 0.06, { from: about(f, 0.06), len: 0.22, vol: 0.07, type: 'triangle' }); tone(d, t + k * 0.06, { from: about(f * 2.7, 0.06), len: 0.1, vol: 0.02 }); } };
+const crumble = (d: Desk, t: number): void => { tone(d, t, { from: about(150, 0.1), to: 70, len: 0.14, vol: 0.24 }); for (let k = 0; k < 4; k++) hiss(d, t + k * 0.04, { len: 0.05, vol: 0.15 - k * 0.03, from: about(1_000, 0.35), q: 0.9 }); };
+const ore = (list: readonly number[]): Effect => (d, t) => { crumble(d, t); notes(d, t + 0.08, list, 0.06, 0.055, 0.3); };
+/** Things that sound different from the rest of their kind: what was done, and with what. */
+export const SPECIAL: Record<string, Effect> = {
+  'made:brick': (d, t) => { for (const k of [0, 1, 2]) { tone(d, t + k * 0.07, { from: about(210, 0.08), to: 130, len: 0.08, vol: 0.16 }); hiss(d, t + k * 0.07, { len: 0.04, vol: 0.1, from: 1_100, q: 0.9 }); } notes(d, t + 0.22, [76], 0, 0.05, 0.2); },
+  'made:glass': (d, t) => { for (const [i, f] of [2_093, 2_637, 3_136].entries()) tone(d, t + i * 0.07, { from: f, len: 0.55, vol: 0.055 }); },
+  'made:nails': (d, t) => metal(d, t, 2_100),
+  'made:fittings': (d, t) => metal(d, t, 1_250),
+  'made:gold-bar': (d, t) => { metal(d, t, 980); notes(d, t + 0.16, [76, 79, 84], 0.08, 0.08, 0.5); },
+  'dig:stone': crumble, 'dig:fossil': crumble, 'dig:chest': (d, t) => { knock(d, t, 210, 0.2); knock(d, t + 0.07, 170, 0.16); },
+  'dig:coal': ore([67]), 'dig:copper': ore([72, 76]), 'dig:iron': ore([74, 79]), 'dig:gold': ore([79, 83, 86]), 'dig:crystal': ore([84, 88, 91, 96]),
 };
 
 /** Animals talk while they eat, and now and then for no reason. Kept short and round, like everything else here. */

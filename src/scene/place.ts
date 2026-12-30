@@ -1,4 +1,5 @@
 import { rect, type Ctx } from '../art/pixel';
+import type { Held } from '../art/tools';
 
 /** What a place gets to draw on. Everything is measured in art pixels. */
 export interface View {
@@ -32,6 +33,8 @@ export interface Place {
   down(x: number, y: number): void;
   move(x: number, y: number, held: boolean): void;
   up?(): void;
+  /** The wheel, or the arrow keys, in art pixels. */
+  scroll?(by: number): void;
   /** The pointer is gone. */
   out(): void;
   /** Somebody walks away. */
@@ -42,6 +45,16 @@ export interface Place {
 export const clamp = (v: number, a = 0, b = 1): number => Math.max(a, Math.min(b, v));
 /** Goes back and forth between 0 and 1. */
 export const swing = (t: number): number => { const k = t % 2; return k < 1 ? k : 2 - k; };
+
+/** Something in the hand, with the end of its handle at (x, y). It strikes to the left, or to the right with `flip` below zero. */
+export function wield(c: Ctx, t: Held, x: number, y: number, turn: number, flip = 1): void {
+  c.save();
+  c.translate(Math.round(x), Math.round(y));
+  c.scale(flip < 0 ? -1 : 1, 1);
+  c.rotate(turn);
+  c.drawImage(t.el, -t.x, -t.y);
+  c.restore();
+}
 
 interface Bit { x: number; y: number; vx: number; vy: number; left: number; color: string; size: number; g: number }
 /** Splinters, leaves, sparks and drops. */

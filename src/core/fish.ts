@@ -1,7 +1,7 @@
 import type { Season } from './seasons';
 
-/** Where a fish lives. The jetty opens one after the other. */
-export type WaterId = 'pond' | 'river' | 'sea';
+/** Where a fish lives. The jetty opens one after the other, and the lake below ground is waiting in the mine. */
+export type WaterId = 'pond' | 'river' | 'sea' | 'cave';
 
 export interface Water {
   id: WaterId;
@@ -13,6 +13,7 @@ export const WATERS: readonly Water[] = [
   { id: 'pond', name: 'Pond', jetty: 1 },
   { id: 'river', name: 'River', jetty: 3 },
   { id: 'sea', name: 'Sea', jetty: 5 },
+  { id: 'cave', name: 'Cave Lake', jetty: 1 },
 ];
 export const water = (id: WaterId): Water => WATERS.find((w) => w.id === id)!;
 export const isWaterId = (id: unknown): id is WaterId => WATERS.some((w) => w.id === id);
@@ -67,9 +68,15 @@ const ROWS: Row[] = [
   ['Lobster', 'sea', 110, 400, 4_000, 'night', 'rare', 3, '#3f5fa8', 'claws', '12'],
   ['Tuna', 'sea', 140, 15_000, 220_000, 'day', 'rare', 5, '#3f5f8f', 'fish', '12'],
   ['Silver Marlin', 'sea', 900, 90_000, 400_000, 'any', 'legendary', 6, '#a9c4dc', 'long'],
+  // No sun ever gets there, so it makes no difference to them what time it is.
+  ['Blindfish', 'cave', 28, 20, 240, 'any', 'common', 1.5, '#f0cfc4'],
+  ['Ghost Crayfish', 'cave', 34, 40, 260, 'any', 'common', 1.5, '#dfe6f2', 'claws'],
+  ['Stone Loach', 'cave', 44, 100, 900, 'any', 'normal', 2.5, '#9a8f86', 'long'],
+  ['Glow Eel', 'cave', 95, 300, 2_800, 'any', 'rare', 3.5, '#5fe0c8', 'long'],
+  ['Crystal Carp', 'cave', 750, 14_000, 60_000, 'any', 'legendary', 5.5, '#9fe4f2'],
 ];
 /** Farm level of each water. The upgrades of the jetty follow it. */
-export const WATER_FARM: Record<WaterId, number> = { pond: 3, river: 5, sea: 8 };
+export const WATER_FARM: Record<WaterId, number> = { pond: 3, river: 5, sea: 8, cave: 6 };
 
 export const FISH: readonly Fish[] = ROWS.map(([name, w, price, min, max, hours, rarity, power, color, body = 'fish', seasons = '0123']) => ({
   id: name.toLowerCase().replaceAll(' ', '-'), name, water: w, level: rarity === 'legendary' ? 10 : WATER_FARM[w], price, grams: [min, max], hours, rarity, power, color, body, seasons: [...seasons].map(Number) as Season[],
@@ -92,10 +99,10 @@ const WEIGHT: Record<Rarity, number> = { common: 10, normal: 6, rare: 0.9, legen
 /** Whether a fish is around in a season. Without seasons all of them are. */
 export const isAround = (f: Fish, season: Season | undefined): boolean => season === undefined || f.seasons.includes(season);
 
-/** `far` goes from 0 at the jetty to 1. Rare fish and big ones are out there, and bait calls the rare ones. */
-export function anyBite(w: WaterId, hour: number, jetty: number, far: number, bait: boolean, random: () => number = Math.random, season?: Season): { id: string; grams: number } {
+/** `far` goes from 0 at the jetty to 1, and beyond with a better rod. Rare fish and big ones are out there, and bait calls the rare ones. `lucky` is how much more often they bite. */
+export function anyBite(w: WaterId, hour: number, jetty: number, far: number, bait: boolean, random: () => number = Math.random, season?: Season, lucky = 1): { id: string; grams: number } {
   const list = FISH.filter((f) => f.water === w && isAwake(f, hour) && isAround(f, season) && (f.rarity !== 'legendary' || jetty >= LEGENDS_AT));
-  const weigh = (f: Fish): number => WEIGHT[f.rarity] * (f.rarity === 'common' ? 1 - 0.5 * far : f.rarity === 'normal' ? 1 : (1 + 1.5 * far) * (bait ? 3 : 1)) * (f.rarity === 'normal' && bait ? 1.4 : 1);
+  const weigh = (f: Fish): number => WEIGHT[f.rarity] * (f.rarity === 'common' ? 1 - 0.5 * far : f.rarity === 'normal' ? 1 : (1 + 1.5 * far) * (bait ? 3 : 1) * lucky) * (f.rarity === 'normal' && bait ? 1.4 : 1);
   let x = random() * list.reduce((sum, f) => sum + weigh(f), 0);
   const f = list.find((k) => (x -= weigh(k)) < 0) ?? list[0];
   // Most are small. Out far they are heavier.
@@ -127,8 +134,15 @@ export class Fight {
   private strain = 0;
   private slack = 0;
 
-  constructor(readonly power: number, private random: () => number = Math.random) {
+  /** The rod: how much wider the green part is, and how fast the line gets tight. */
+  constructor(readonly power: number, private random: () => number = Math.random, private rod: { wide: number; tight: number } = { wide: 1, tight: 1 }) {
     this.phase = 1 + random();
+  }
+
+  /** Where tension stays good with this rod. */
+  get green(): { from: number; to: number } {
+    const more = ((GREEN.to - GREEN.from) * (this.rod.wide - 1)) / 2;
+    return { from: GREEN.from - more, to: GREEN.to + more };
   }
 
   /** `dt` in seconds. */
@@ -138,14 +152,14 @@ export class Fight {
       this.pulling = !this.pulling;
       this.phase = this.pulling ? 0.5 + 0.12 * this.power + this.random() * 0.6 : 1.7 - 0.1 * this.power + this.random() * 1.2;
     }
-    const pull = 0.3 + 0.08 * this.power;
-    this.tension += dt * (holding ? 0.34 + (this.pulling ? pull : 0) : this.pulling ? -0.36 + 0.025 * this.power : -0.6);
+    const pull = 0.3 + 0.08 * this.power, { from, to } = this.green;
+    this.tension += dt * (holding ? (0.34 + (this.pulling ? pull : 0)) * this.rod.tight : this.pulling ? -0.36 + 0.025 * this.power : -0.6);
     this.tension = Math.min(1, Math.max(0, this.tension));
-    const good = this.tension >= GREEN.from && this.tension <= GREEN.to;
-    if (holding && this.tension >= GREEN.from) this.line -= dt * (this.pulling ? 0.05 : 0.34 - 0.024 * this.power);
+    const good = this.tension >= from && this.tension <= to;
+    if (holding && this.tension >= from) this.line -= dt * (this.pulling ? 0.05 : 0.34 - 0.024 * this.power);
     else if (this.pulling && !holding) this.line = Math.min(1, this.line + dt * 0.03);
-    this.strain = this.tension > GREEN.to + 0.1 ? this.strain + dt : Math.max(0, this.strain - dt);
-    this.slack = this.tension < GREEN.from * 0.5 ? this.slack + dt : 0;
+    this.strain = this.tension > Math.min(0.96, to + 0.1) ? this.strain + dt : Math.max(0, this.strain - dt);
+    this.slack = this.tension < from * 0.5 ? this.slack + dt : 0;
     if (this.line <= 0) return 'caught';
     return !good && (this.strain > SNAP || this.slack > SLACK) ? 'lost' : 'on';
   }
@@ -180,4 +194,4 @@ export const MAX_TANKS = TANKS_AT.at(-1)!;
 export const TANK = { stock: 2, feed: { id: 'corn', n: 6 }, gives: 4 };
 /** Dear fish take longer. */
 export const tankMs = (f: Fish): number => (45 + f.price * 1.6) * 60_000;
-export const canBreed = (id: string): boolean => isFishId(id) && fish(id).rarity !== 'legendary';
+export const canBreed = (id: string): boolean => isFishId(id) && fish(id).rarity !== 'legendary' && fish(id).water !== 'cave';

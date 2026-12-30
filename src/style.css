@@ -78,6 +78,9 @@ header { position: relative; z-index: 3; display: flex; flex-wrap: wrap; gap: 8p
 .job-step.now { background: #ffd84a; }
 .job-step.done { background: #cfe6a8; }
 .job-step:not(.now, .done) img { opacity: 0.6; }
+/* What is in the basket on the way through the mine. */
+.slot.haul { width: auto; min-width: 74px; grid: 1fr 1fr / auto-flow auto; gap: 2px 10px; padding: 6px 10px; }
+.haul span { display: flex; gap: 4px; align-items: center; font: 400 21px/1 'Jersey 20', sans-serif; }
 .slot.locked { background: #6b4a34; color: var(--paper); }
 .slot.locked img { filter: brightness(0) invert(0.75); }
 .slot.poor small { color: #a11d14; }
@@ -221,7 +224,13 @@ input[type='text'] { width: min(260px, 100%); min-height: 44px; margin-bottom: 1
 .post { position: absolute; z-index: 3; left: 28px; bottom: 116px; display: grid; justify-items: start; gap: 6px; padding-bottom: 46px; background: linear-gradient(90deg, #3a2314 3px, #8a5a35 3px 11px, #6b4226 11px 13px, #3a2314 13px) 22px 0 / 16px 100% no-repeat; pointer-events: none; }
 .post .sign { position: relative; min-width: 96px; min-height: 40px; padding-right: 26px; text-align: left; clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 0 100%); border-right: 0; }
 @media (hover: hover) { .post .sign:hover:not(:disabled) { translate: 4px 0; } }
-.post .sign[aria-current] { background: #ffd84a; box-shadow: inset 0 -4px 0 #d49b1c; }
+.sign[aria-current] { background: #ffd84a; box-shadow: inset 0 -4px 0 #d49b1c; }
+@media (hover: hover) { .sign[aria-current]:hover:not(:disabled) { background: #ffe88a; } }
+
+/* Signs to places of the same kind: other clearings, other benches, further down. */
+.signs { position: absolute; left: 12px; top: 100%; display: flex; gap: 6px; }
+.signs .sign { position: static; min-height: 40px; padding: 2px 14px 6px; }
+@media (min-width: 1000px) { .signs { position: static; margin: 0 auto; } .signs:not([hidden]) + .grow { display: none; } }
 .catch { gap: 4px; min-width: 260px; background: var(--paper); }
 .catch > img { zoom: 1; }
 .catch b { font: 400 24px/1 'Jersey 20', sans-serif; }
@@ -278,6 +287,24 @@ input[type='text'] { width: min(260px, 100%); min-height: 44px; margin-bottom: 1
 .stations .station { font-size: 15.5px; line-height: 1; align-content: start; }
 @media (max-width: 760px) { .stations { grid-template-columns: repeat(4, 1fr); } }
 @media (max-height: 800px) { .recipes { max-height: 118px; } .station img { height: 38px; } }
+
+/* Your own tools, and the way down into the mine */
+.cards.five { grid-template-columns: repeat(5, minmax(0, 1fr)); max-height: none; overflow: visible; }
+.five .card { align-content: start; justify-items: center; }
+.metals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 6px; }
+.metal { display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items: center; padding: 6px 12px 9px 8px; text-align: left; }
+.metal b { display: block; font-weight: 400; }
+.metal small { font: 600 14px/1.25 'Nunito Sans Variable', sans-serif; }
+.metal.dark[aria-pressed='true'] { background: #a5561d; }
+.upgrade .stars { align-self: center; }
+.forged > img { zoom: 1; }
+.forged p { max-width: 340px; text-align: center; }
+.stops button { min-width: 58px; }
+.basket { justify-content: center; padding: 4px 0; }
+.basket b { font: 400 24px/1 'Jersey 20', sans-serif; }
+button.entry { min-height: 0; background: none; box-shadow: none; text-align: left; font: inherit; }
+button.entry b { font-weight: 400; }
+.finds { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); max-height: none; }
 
 /* Market: many small cards, all in sight. */
 dialog.wide .bar, dialog.wide .content { width: min(1060px, calc(100% - 24px)); }
@@ -420,6 +447,10 @@ header { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-in
   .dev b { display: none; }
   .dev button { flex: none; }
 
+  .signs { left: max(8px, env(safe-area-inset-left)); gap: 4px; }
+  .signs .sign { min-width: 0; min-height: 38px; padding: 2px 10px 5px; }
+  .five .card { padding: 6px 1px 8px; font-size: 17px; line-height: 0.95; }
+
   /* Signs to the other waters lie in a row below the money. */
   .post { left: max(8px, env(safe-area-inset-left)); top: calc(max(8px, env(safe-area-inset-top)) + 50px); bottom: auto; display: flex; gap: 4px; padding: 0; background: none; }
   .post .sign { min-width: 0; min-height: 38px; padding: 2px 10px 5px; clip-path: none; border-right: 3px solid var(--wood); }
@@ -464,6 +495,11 @@ header { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-in
 
 /* Upright */
 @media (max-width: 600px) {
+  /* What was found takes the place of the pickaxe. */
+  .seeds:has(.haul) [data-bar='gear'] { display: none; }
+  .seeds .slot.haul { width: auto; min-width: 74px; grid: repeat(3, 1fr) / auto-flow auto; gap: 1px 8px; padding: 4px 7px; }
+  .haul span { font-size: 18px; }
+  .haul img { width: 17px; height: 17px; }
   .store { width: 42px; padding: 2px 4px !important; flex-direction: column; gap: 2px; }
   .store b { display: none; }
   /* In a place there is no room for the gems, they wait on the farm and in the menu. */
@@ -497,6 +533,8 @@ header { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-in
   .bar .tabs button { min-height: 40px; }
   .close { min-height: 40px; }
   .post { flex-direction: column; align-items: flex-start; }
+  .signs { position: static; margin: 0 auto; }
+  .signs:not([hidden]) + .grow { display: none; }
   .arrow.up { top: 56px; }
   .arrow.down { bottom: 88px; }
   .arrow.left { left: max(8px, env(safe-area-inset-left)); }

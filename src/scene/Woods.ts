@@ -2,13 +2,13 @@ import { cursor } from '../art/cursors';
 import { clockIcon, itemIcon } from '../art/icons';
 import { rect } from '../art/pixel';
 import { dress } from '../art/seasons';
-import { heldTool } from '../art/tools';
-import { BARK, BIRCH, BOULDER, LEAVES, SOFT, TRUNK, drawBirch, drawBough, drawBoulder, drawFoot, drawForest, drawLying, drawStump, drawYoung, type Birch } from '../art/woods';
+import { METAL, heldTool } from '../art/tools';
+import { BARK, BOULDER, BUILD, LEAVES, SOFT, drawBough, drawBoulder, drawFoot, drawForest, drawLying, drawStump, drawTree, drawYoung, thick, type Tree as Picture } from '../art/woods';
 import type { Game } from '../core/game';
-import { BOULDERS, NOTCH, ROW, TREES } from '../core/materials';
+import { BOULDERS, wood, type Wood, type WoodId } from '../core/materials';
 import type { Regrow } from '../core/state';
 import type { Ui } from '../ui/ui';
-import { Bits, clamp, swing, type Place, type View } from './place';
+import { Bits, clamp, swing, wield, type Place, type View } from './place';
 
 interface Tree {
   /** Points of the notch. */
@@ -33,20 +33,24 @@ interface Tree {
 const BOUGHS = [0.34, 0.5, 0.64, 0.8];
 /** Blows in the green count double. The mark goes back and forth in a bit more than a second. */
 const GREEN = 0.16, PACE = 1.5;
+/** Gold cuts better, and next to a tree that was felled with crystal nothing stays up. */
+const GOLD = 3, CRYSTAL = 4;
 /** Points that break a boulder. */
 const HARD = 4;
 const fresh = (): Tree => ({ cut: 0, side: 1, is: 'up', angle: 0, speed: 0, shake: 0, chain: { n: 1 }, nth: 1, slide: 0, boughs: BOUGHS.map(() => true) });
 
-/** The birch wood: notch a tree on the side it should fall to, sweep its boughs off, and plant new ones. */
+/** A clearing in the woods: notch a tree on the side it should fall to, sweep its boughs off, and plant new ones. */
 export class Woods implements Place {
   readonly sizes = [[350, 146], [176, 232]] as const;
-  private trees = Array.from({ length: TREES }, fresh);
-  private rocks = Array.from({ length: BOULDERS }, (_, i) => ({ points: 0, soft: i % SOFT.length, shake: 0 }));
+  private kind: Wood;
+  private build: (typeof BUILD)[WoodId];
+  private trees: Tree[];
+  private rocks: { points: number; soft: number; shake: number }[];
   private at: { x: number; y: number }[] = [];
   private rockAt: { x: number; y: number }[] = [];
   private gap = 33;
   private back!: HTMLCanvasElement;
-  private made = new Map<string, HTMLCanvasElement | Birch>();
+  private made = new Map<string, HTMLCanvasElement | Picture>();
   private bits: Bits;
   private t = 0;
   private chop = 0;
@@ -60,15 +64,21 @@ export class Woods implements Place {
   /** The pickaxe in the middle of a swing. */
   private swung: { x: number; y: number; t: number } | undefined;
 
-  constructor(private view: View, private farm: Game, private ui: Ui) {
+  constructor(private view: View, private farm: Game, private ui: Ui, private id: WoodId) {
     this.bits = new Bits(view);
+    this.kind = wood(id);
+    this.build = BUILD[id];
+    this.trees = Array.from({ length: this.kind.trees }, fresh);
+    // Boulders only lie between the birches.
+    this.rocks = Array.from({ length: id === 'birch' ? BOULDERS : 0 }, (_, i) => ({ points: 0, soft: i % SOFT.length, shake: 0 }));
   }
 
   /** Two groups next to each other, or one above the other where there is no room. */
   fit(): void {
-    const { w, h, top, bottom } = this.view, wide = w >= 330, low = h - bottom, gap = this.gap = Math.min(46, wide ? (w - 44) / 9.3 : (w - 44) / (ROW - 1));
-    const room = low - top, grounds = wide ? [low - 32] : [top + 92 + Math.max(0, room - 232) * 0.45, low - 30].map(Math.round);
-    this.at = Array.from({ length: TREES }, (_, i) => {
+    const { w, h, top, bottom } = this.view, { row: ROW, trees } = this.kind, edge = this.id === 'oak' ? 64 : 44, wide = w >= 330, low = h - bottom;
+    const gap = this.gap = Math.min(this.id === 'oak' ? 68 : 46, wide ? (w - edge) / (ROW * 2 - 0.7) : (w - edge) / (ROW - 1));
+    const room = low - top, grounds = wide ? [low - 32] : [top + this.build.h + 8 + Math.max(0, room - 232) * 0.45, low - 30].map(Math.round);
+    this.at = Array.from({ length: trees }, (_, i) => {
       const row = Math.floor(i / ROW), k = i % ROW, shift = ((i * 7) % 5) - 2;
       return wide ? { x: Math.round(w / 2 + (row ? 0.65 + k : k + 0.35 - ROW) * gap + shift), y: grounds[0] } : { x: Math.round(w / 2 + (k - (ROW - 1) / 2) * gap + shift), y: grounds[row] };
     });
@@ -76,14 +86,24 @@ export class Woods implements Place {
       const a = this.at[(i >> 1) * ROW + (i % 2 ? 3 : 1)];
       return { x: Math.round(a.x + (i % 2 ? gap / 2 : -gap / 2)), y: a.y + 25 };
     });
-    this.back = drawForest(w, h, grounds);
+    this.back = drawForest(w, h, grounds, this.id);
     this.made.clear();
   }
 
   // ---- hands
 
+  /** Half of the green zone. Good axes make it wider. */
+  private get green(): number {
+    const { farm } = this;
+    return Math.min(0.42, GREEN * farm.wide('axe') * (farm.metal('axe') >= GOLD ? 2 : 1));
+  }
+
+  private get stumps(): (Regrow | null)[] {
+    return this.farm.state.trees[this.id];
+  }
+
   private alive(i: number): boolean {
-    return this.farm.grownBack(this.farm.state.trees[i]) >= 1;
+    return this.farm.grownBack(this.stumps[i]) >= 1;
   }
 
   /** Whether a notch can be cut into a tree. */
@@ -92,7 +112,7 @@ export class Woods implements Place {
   }
 
   private near(x: number, y: number): number | undefined {
-    return this.at.map((p, i) => ({ i, far: Math.abs(p.x - x), up: p.y - y })).filter((k) => this.stands(k.i) && k.far < this.gap * 0.5 + 1 && k.up > -14 && k.up < BIRCH + 6).sort((a, b) => a.far - b.far)[0]?.i;
+    return this.at.map((p, i) => ({ i, far: Math.abs(p.x - x), up: p.y - y })).filter((k) => this.stands(k.i) && k.far < this.gap * 0.5 + 1 && k.up > -14 && k.up < this.build.h + 6).sort((a, b) => a.far - b.far)[0]?.i;
   }
 
   private rockIn(x: number, y: number): number | undefined {
@@ -147,15 +167,22 @@ export class Woods implements Place {
   }
 
   private strike(i: number, x: number): void {
-    const k = this.trees[i], p = this.at[i], good = Math.abs(this.mark() - 0.5) < GREEN;
+    const k = this.trees[i], p = this.at[i], good = Math.abs(this.mark() - 0.5) < this.green, bark = BARK[this.id], weak = this.farm.woodBlocker(this.id);
+    if (weak) {
+      // This wood is too hard for the axe.
+      this.ui.toast(weak);
+      this.ui.sound.play('pickaxe');
+      this.bits.add(5, p.x + (x < p.x ? -3 : 3), p.y - 19, ['#ffe88a', '#ffffff'], { speed: 60, up: 40, time: 0.3 });
+      return;
+    }
     if (!k.cut) k.side = x < p.x ? -1 : 1;
     k.cut += good ? 2 : 1;
     k.shake = 0.25;
     this.chop = 0.16;
     this.aim = i;
     this.ui.sound.play(good ? 'chop-hit' : 'chop');
-    this.bits.add(good ? 14 : 5, p.x + k.side * 3, p.y - 19, [BARK.face, BARK.light, '#d8b880'], { speed: 45, up: 40 });
-    if (k.cut < NOTCH) return;
+    this.bits.add(good ? 14 : 5, p.x + k.side * 3, p.y - 19, [bark.face, bark.light, '#d8b880'], { speed: 45, up: 40 });
+    if (k.cut < this.kind.notch) return;
     this.farm.learn('fell');
     this.topple(i, { n: 1 });
   }
@@ -168,29 +195,30 @@ export class Woods implements Place {
   }
 
   private land(i: number): void {
-    const k = this.trees[i], p = this.at[i], { w, calm } = this.view;
+    const k = this.trees[i], p = this.at[i], { w, calm } = this.view, { trunk } = this.build;
     k.is = 'lying';
     k.angle = Math.PI / 2;
-    const from = k.side > 0 ? p.x + 4 : p.x - 4 - TRUNK;
-    k.slide = clamp(from, 4, w - 4 - TRUNK) - from;
+    const from = k.side > 0 ? p.x + 4 : p.x - 4 - trunk;
+    k.slide = clamp(from, 4, w - 4 - trunk) - from;
     this.quake = calm ? 0 : 0.25;
     this.ui.sound.play('timber', 0.05);
     for (let n = 0; n < 8; n++) this.bits.add(3, p.x + k.slide + k.side * (20 + n * 7), p.y - 4, this.leaves, { up: 45, speed: 30, time: 0.9 });
   }
 
   private get leaves(): readonly string[] {
-    return this.farm.season === 2 ? ['#ffe27a', '#f2c23e', '#cf9428'] : this.farm.season === 3 ? ['#ffffff', '#e2edf4'] : LEAVES;
+    const { season } = this.farm;
+    return season === 3 ? ['#ffffff', '#e2edf4'] : season === 2 && this.id !== 'pine' ? (this.id === 'oak' ? ['#f3a640', '#dc7a2c', '#b35226'] : ['#ffe27a', '#f2c23e', '#cf9428']) : LEAVES[this.id];
   }
 
   /** Middle of a bough of a lying tree. */
   private bough(i: number, n: number): { x: number; y: number } {
     const k = this.trees[i], p = this.at[i];
-    return { x: p.x + k.slide + k.side * (4 + BOUGHS[n] * TRUNK), y: p.y - 5 - this.pile(k) + (n % 2 ? 6 : -8) };
+    return { x: p.x + k.slide + k.side * (4 + BOUGHS[n] * this.build.trunk), y: p.y - this.pile(k) + (n % 2 ? 1 : -7 - thick(this.id)) };
   }
 
   /** Trees that fell together lie on top of each other. */
   private pile(k: Tree): number {
-    return Math.min(3, k.nth - 1) * 3;
+    return Math.min(3, k.nth - 1) * (this.id === 'oak' ? 6 : 3);
   }
 
   /** Takes the boughs under the pointer off. */
@@ -212,17 +240,17 @@ export class Woods implements Place {
   }
 
   private onTrunk(x: number, y: number): boolean {
-    return this.trees.some((k, i) => { const p = this.at[i], a = p.x + k.slide + k.side * 4, b = a + k.side * TRUNK; return k.is === 'lying' && x > Math.min(a, b) - 4 && x < Math.max(a, b) + 4 && y > p.y - 26 && y < p.y + 8; });
+    return this.trees.some((k, i) => { const p = this.at[i], a = p.x + k.slide + k.side * 4, b = a + k.side * this.build.trunk; return k.is === 'lying' && x > Math.min(a, b) - 4 && x < Math.max(a, b) + 4 && y > p.y - 20 - thick(this.id) && y < p.y + 8; });
   }
 
   private finish(i: number): void {
-    const k = this.trees[i], p = this.at[i], r = this.farm.fell(i, k.chain.n);
+    const k = this.trees[i], p = this.at[i], r = this.farm.fell(this.id, i, k.chain.n);
     this.trees[i] = fresh();
-    if (r.ok) this.float(p.x + k.slide + k.side * 36, p.y - 16, itemIcon('log'), `+${r.logs}`);
+    if (r.ok) r.got.forEach((m, n) => this.float(p.x + k.slide + k.side * 36, p.y - 16 + n * 11, itemIcon(m.id), `+${m.n}`));
   }
 
   private plant(i: number): void {
-    if (!this.farm.replant(i).ok) return;
+    if (!this.farm.replant(this.id, i).ok) return;
     const p = this.at[i];
     this.quiet = this.mouse;
     this.bits.add(8, p.x + 8, p.y - 1, ['#7a4b2c', '#8fce4e', '#5a3420'], { speed: 25, up: 30 });
@@ -261,15 +289,15 @@ export class Woods implements Place {
     return el;
   }
 
-  private birch(key: string, paint: () => Birch): Birch {
+  private tree(key: string, paint: () => Picture): Picture {
     const { season } = this.farm, full = `${key} ${season ?? ''}`;
-    let b = this.made.get(full) as Birch | undefined;
+    let b = this.made.get(full) as Picture | undefined;
     if (!b) { const raw = paint(); this.made.set(full, b = { ...raw, el: dress(raw.el, season) }); }
     return b;
   }
 
   draw(dt: number): void {
-    const { view } = this, { c } = view;
+    const { view } = this, { c } = view, { row: ROW, trees } = this.kind;
     this.t += dt;
     this.chop = Math.max(0, this.chop - dt);
     this.quake = Math.max(0, this.quake - dt);
@@ -277,13 +305,13 @@ export class Woods implements Place {
     if (this.quake) c.translate(Math.round(Math.sin(this.t * 90) * this.quake * 6), Math.round(Math.cos(this.t * 70) * this.quake * 4));
     c.drawImage(this.pic('back', () => this.back), 0, 0);
     // One group after the other, so that whatever falls stays in front of its own ground.
-    for (let row = 0; row * ROW < TREES; row++) {
+    for (let row = 0; row * ROW < trees; row++) {
       const list = Array.from({ length: ROW }, (_, k) => row * ROW + k);
       for (const i of list) this.drawGone(i);
       for (const i of list) if (this.trees[i].is === 'up' && this.alive(i)) this.drawUp(i, dt);
       for (const i of list) if (this.trees[i].is === 'lying') this.drawLies(i, dt);
       for (const i of list) if (this.trees[i].is === 'falling') this.fall(i, dt);
-      for (const k of [row * 2, row * 2 + 1]) this.drawRock(k, dt);
+      for (const k of [row * 2, row * 2 + 1]) if (k < this.rocks.length) this.drawRock(k, dt);
     }
     this.bits.draw(dt);
     c.restore();
@@ -299,38 +327,38 @@ export class Woods implements Place {
   }
 
   private drawGone(i: number): void {
-    const { c } = this.view, r = this.farm.state.trees[i], p = this.at[i], back = this.farm.grownBack(r);
-    if (this.trees[i].is !== 'up') return drawStump(c, p.x, p.y);
+    const { c } = this.view, r = this.stumps[i], p = this.at[i], back = this.farm.grownBack(r);
+    if (this.trees[i].is !== 'up') return drawStump(c, p.x, p.y, this.id);
     if (back >= 1) return;
-    drawStump(c, p.x, p.y);
+    drawStump(c, p.x, p.y, this.id);
     // Without a sapling there is nothing to see for a while.
     if (!r!.planted && back < 0.15) return;
-    const b = this.birch(`young${Math.min(3, Math.floor(back * 4))}`, () => drawYoung(Math.min(3, Math.floor(back * 4))));
-    c.drawImage(b.el, p.x + 9 - b.x, p.y - b.y);
+    const stage = Math.min(3, Math.floor(back * 4)), b = this.tree(`young${stage}`, () => drawYoung(this.id, stage));
+    c.drawImage(b.el, p.x + 8 + Math.round(this.build.r / 2) - b.x, p.y - b.y);
   }
 
   private drawUp(i: number, dt: number): void {
-    const { c, calm } = this.view, k = this.trees[i], p = this.at[i], b = this.birch(`birch${i}`, () => drawBirch(i + 3));
+    const { c, calm } = this.view, k = this.trees[i], p = this.at[i], b = this.tree(`tree${i}`, () => drawTree(this.id, i + 3));
     k.shake = Math.max(0, k.shake - dt);
-    drawFoot(c, p.x + 1, p.y, 15);
+    drawFoot(c, p.x + 1, p.y, Math.round(this.build.r * 6));
     c.save();
     c.translate(p.x, p.y);
     c.rotate(calm ? 0 : Math.sin(this.t * 1.1 + p.x) * 0.006 + Math.sin(this.t * 60) * k.shake * 0.06);
     c.drawImage(b.el, -b.x, -b.y);
     c.restore();
     if (!k.cut) return;
-    const n = Math.min(4, k.cut + 1);
-    for (let j = -n; j <= n; j++) rect(c, k.side > 0 ? p.x + 3 - (n - Math.abs(j)) : p.x - 3, p.y - 19 + j, n - Math.abs(j) + 1, 1, BARK.face);
-    rect(c, k.side > 0 ? p.x + 2 - n : p.x + n - 3, p.y - 19, 2, 1, BARK.dark);
+    const edge = Math.ceil(this.build.r), n = Math.round(1 + (k.cut / this.kind.notch) * edge * 1.4), { face, dark } = BARK[this.id];
+    for (let j = -n; j <= n; j++) rect(c, k.side > 0 ? p.x + edge - (n - Math.abs(j)) : p.x - edge, p.y - 19 + j, n - Math.abs(j) + 1, 1, face);
+    rect(c, k.side > 0 ? p.x + edge - 1 - n : p.x + n - edge, p.y - 19, 2, 1, dark);
   }
 
   private fall(i: number, dt: number): void {
-    const { c } = this.view, k = this.trees[i], p = this.at[i], b = this.birch(`birch${i}`, () => drawBirch(i + 3));
+    const { c } = this.view, k = this.trees[i], p = this.at[i], b = this.tree(`tree${i}`, () => drawTree(this.id, i + 3));
     k.speed += Math.sin(k.angle + 0.12) * 5.2 * dt;
     k.angle += k.speed * dt;
     // The next tree of the group goes down as well, if somebody has cut half through it.
-    const next = i + k.side, there = Math.floor(next / ROW) === Math.floor(i / ROW) && next >= 0 && this.stands(next);
-    if (there && this.trees[next].cut >= NOTCH / 2 && Math.sin(k.angle) * BIRCH > Math.abs(this.at[next].x - p.x) - 6) {
+    const { row, notch, trees } = this.kind, next = i + k.side, there = next >= 0 && next < trees && Math.floor(next / row) === Math.floor(i / row) && this.stands(next);
+    if (there && (this.trees[next].cut >= notch / 2 || (k.nth === 1 && this.farm.metal('axe') >= CRYSTAL)) && Math.sin(k.angle) * this.build.h > Math.abs(this.at[next].x - p.x) - 6) {
       this.trees[next].side = k.side;
       k.chain.n++;
       this.topple(next, k.chain);
@@ -344,23 +372,23 @@ export class Woods implements Place {
   }
 
   private drawLies(i: number, dt: number): void {
-    const { c } = this.view, k = this.trees[i], p = this.at[i], y = p.y - 6 - this.pile(k);
+    const { c } = this.view, { trunk } = this.build, k = this.trees[i], p = this.at[i], t = thick(this.id), y = p.y - t - this.pile(k);
     // It comes to rest after a moment.
     k.angle += dt;
     const slide = k.slide * Math.min(1, (k.angle - Math.PI / 2) * 5), x = p.x + slide;
-    if (k.nth === 1) rect(c, k.side > 0 ? x + 2 : x - TRUNK - 2, p.y, TRUNK, 2, 'rgba(20,40,10,.3)');
+    if (k.nth === 1) rect(c, k.side > 0 ? x + 2 : x - trunk - 2, p.y, trunk, 2, 'rgba(20,40,10,.3)');
     c.save();
     c.translate(Math.round(x + k.side * 4), y);
     c.scale(k.side, 1);
-    c.drawImage(this.pic('lying', drawLying), 0, 0);
+    c.drawImage(this.pic('lying', () => drawLying(this.id)), 0, 0);
     c.restore();
     k.boughs.forEach((on, n) => {
       if (!on) return;
-      const b = this.bough(i, n), el = this.pic(`bough${n}`, () => drawBough(n));
+      const b = this.bough(i, n), el = this.pic(`bough${n}`, () => drawBough(this.id, n));
       c.save();
-      c.translate(Math.round(b.x + slide - k.slide), n % 2 ? y + 3 : y + 2);
+      c.translate(Math.round(b.x + slide - k.slide), n % 2 ? y + t - 3 : y + 2);
       c.scale(k.side, n % 2 ? -0.75 : 1);
-      c.drawImage(el, -9, -17);
+      c.drawImage(el, -(el.width >> 1), -el.height);
       c.restore();
     });
   }
@@ -381,17 +409,18 @@ export class Woods implements Place {
   marks(dt: number): void {
     const { c, w, touch } = this.view, { mouse, aim } = this;
     if (aim !== undefined) {
-      const k = this.trees[aim], p = this.at[aim], side = k.cut ? k.side : !mouse || mouse.x >= p.x ? 1 : -1, bx = clamp(p.x + side * 17, 13, w - 14), y = p.y - 40;
-      // The mark goes over red, yellow and green. Below it are the points the tree has taken.
+      const k = this.trees[aim], p = this.at[aim], side = k.cut ? k.side : !mouse || mouse.x >= p.x ? 1 : -1, bx = clamp(p.x + side * (14 + Math.round(this.build.r * 1.4)), 13, w - 14), y = p.y - 40, { notch } = this.kind, green = Math.round(this.green * 22), amber = Math.min(11, green + 4);
+      // The mark goes over red, yellow and green. Above it are the points the tree has taken.
       rect(c, bx - 12, y - 1, 25, 6, '#2b190f');
       rect(c, bx - 11, y, 23, 4, '#d8574a');
-      rect(c, bx - 7, y, 15, 4, '#f0b52a');
-      rect(c, bx - 3, y, 7, 4, '#6fc04a');
+      rect(c, bx - amber, y, amber * 2 + 1, 4, '#f0b52a');
+      rect(c, bx - green, y, green * 2 + 1, 4, '#6fc04a');
       rect(c, bx - 11 + Math.round(this.mark() * 22), y - 2, 1, 8, '#ffffff');
-      for (let i = 0; i < NOTCH; i++) { rect(c, bx - 8 + i * 5, y - 7, 3, 3, '#2b190f'); if (i < k.cut) rect(c, bx - 8 + i * 5, y - 7, 3, 3, '#ffd84a'); }
+      const cols = notch > 4 ? notch / 2 : notch, rows = notch / cols;
+      for (let i = 0; i < notch; i++) { const a = bx - Math.floor(cols * 2.5) + 2 + (i % cols) * 5, b = y - 7 - (rows - 1 - Math.floor(i / cols)) * 4; rect(c, a, b, 3, 3, i < k.cut ? '#ffd84a' : '#2b190f'); }
       // Where it will fall.
       for (let i = 0; i < 3; i++) { const a = p.x + side * (12 + i * 5 + (this.view.calm ? 0 : (this.t * 8) % 5)); for (let j = 0; j < 3; j++) { rect(c, a + side * j, p.y + 6 - (2 - j), 1, 1, '#fff4d6'); rect(c, a + side * j, p.y + 6 + (2 - j), 1, 1, '#fff4d6'); } }
-      if (!touch || this.chop) this.tool('axe', p.x + side * 21, p.y - 2, this.chop ? -0.75 : 0.25, side);
+      if (!touch || this.chop) this.tool('axe', p.x + side * Math.round(18 + this.build.r * 1.2), p.y - 2, this.chop ? -0.75 : 0.25, side);
     }
     if (this.swung) {
       this.swung.t -= dt;
@@ -402,22 +431,15 @@ export class Woods implements Place {
     this.guide();
   }
 
-  /** Something in the hand, with the end of its handle at (x, y). It strikes to the left, or to the right with `flip` below zero. */
   private tool(id: 'axe' | 'pickaxe', x: number, y: number, turn: number, flip: number): void {
-    const { c } = this.view, t = heldTool(id);
-    c.save();
-    c.translate(Math.round(x), Math.round(y));
-    c.scale(flip < 0 ? -1 : 1, 1);
-    c.rotate(turn);
-    c.drawImage(t.el, -t.x, -t.y);
-    c.restore();
+    wield(this.view.c, heldTool(id, METAL[this.farm.metal(id)]), x, y, turn, flip);
   }
 
   /** How long a tree or a boulder needs until it is back. */
   private tip(): void {
     const { mouse, ui, farm } = this, { zoom } = this.view;
     const rock = mouse && this.rockIn(mouse.x, mouse.y), stump = mouse && rock === undefined && !this.onTrunk(mouse.x, mouse.y) ? this.stumpIn(mouse.x, mouse.y) : undefined;
-    const r: Regrow | null | undefined = rock !== undefined ? farm.state.boulders[rock] : stump !== undefined ? farm.state.trees[stump] : undefined;
+    const r: Regrow | null | undefined = rock !== undefined ? farm.state.boulders[rock] : stump !== undefined ? this.stumps[stump] : undefined;
     if (!mouse || mouse === this.quiet || ui.busy || this.held || !r || farm.grownBack(r) >= 1) return ui.hideTip();
     ui.showTimeTip(mouse.x * zoom, mouse.y * zoom, clockIcon(), farm.grownBack(r), r.done - farm.now());
   }
@@ -431,8 +453,8 @@ export class Woods implements Place {
       return ui.guide({ kind: 'sow', x: a.x * z, y: a.y * z, via: { x: ((a.x + b.x) / 2) * z, y: a.y * z }, to: { x: b.x * z, y: a.y * z } });
     }
     const first = this.next();
-    if (first !== undefined && !learned.includes('fell')) return ui.guide({ kind: 'tap', x: (this.at[first].x + 5) * z, y: (this.at[first].y - 16) * z });
-    const bare = this.at.findIndex((_, i) => this.trees[i].is === 'up' && !this.alive(i) && !farm.state.trees[i]?.planted);
+    if (first !== undefined && !learned.includes('fell') && !farm.woodBlocker(this.id)) return ui.guide({ kind: 'tap', x: (this.at[first].x + 5) * z, y: (this.at[first].y - 16) * z });
+    const bare = this.at.findIndex((_, i) => this.trees[i].is === 'up' && !this.alive(i) && !this.stumps[i]?.planted);
     if (bare >= 0 && learned.includes('trim') && !learned.includes('replant')) return ui.guide({ kind: 'tap', x: this.at[bare].x * z, y: (this.at[bare].y - 5) * z });
     const rock = this.rocks.findIndex((_, i) => farm.grownBack(farm.state.boulders[i]) >= 1);
     if (rock >= 0 && learned.includes('replant') && !learned.includes('crack')) { const [a, b] = SOFT[this.rocks[rock].soft]; return ui.guide({ kind: 'tap', x: (this.rockAt[rock].x + a) * z, y: (this.rockAt[rock].y + b) * z }); }
@@ -447,7 +469,7 @@ export class Woods implements Place {
     const rock = this.rockIn(mouse.x, mouse.y);
     if (rock !== undefined && this.farm.grownBack(this.farm.state.boulders[rock]) >= 1) return 'none';
     const stump = this.stumpIn(mouse.x, mouse.y);
-    if (stump !== undefined && !this.farm.state.trees[stump]?.planted) return cursor('hand');
+    if (stump !== undefined && !this.stumps[stump]?.planted) return cursor('hand');
     return this.aim !== undefined ? 'pointer' : 'default';
   }
 }

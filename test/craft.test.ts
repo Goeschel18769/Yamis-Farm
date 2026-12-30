@@ -6,7 +6,7 @@ import { CHEATS } from '../src/core/dev';
 import { Game, type Built } from '../src/core/game';
 import { goal } from '../src/core/goals';
 import { ACTIONS } from '../src/core/harvest';
-import { BOULDERS, CHAIN_LOGS, LOGS, MATERIALS, REGROW_MS, ROW, SAPLING_MS, SAW_MS, STONES, TREES, WATER, WEED_MS, WILD, WOODS_AT, billPrice, overgrown } from '../src/core/materials';
+import { BOULDERS, MATERIALS, REGROW_MS, SAPLING_MS, STONES, WATER, WEED_MS, WILD, WOODS_AT, billPrice, material, overgrown, wood, type MaterialId } from '../src/core/materials';
 import { fromText, toText } from '../src/core/save';
 import { newState, store } from '../src/core/state';
 
@@ -14,6 +14,9 @@ const MIN = 60_000;
 const T = START_PLOT * TILES_PER_PLOT;
 let clock: number;
 let game: Game;
+/** Puts so much of everything in the yard. */
+const fill = (n: number): void => { for (const m of MATERIALS) game.state.yard[m.id] = n; };
+const nothing = Object.fromEntries(MATERIALS.map((m) => [m.id, 0])) as Record<MaterialId, number>;
 const sow = (i: number, id: string): void => { store(game.state.silo, id, 1); expect(game.sow(i, id).ok, id).toBe(true); };
 
 beforeEach(() => {
@@ -31,13 +34,32 @@ describe('material', () => {
       expect(Math.abs(s.coins + billPrice(s.material) - coins) / coins, `${id} ${level}`).toBeLessThan(0.04);
     }
     for (const id of ids) for (const s of UPGRADES[id]) {
-      expect(s.material.map((m) => m.id), `${id} ${s.level}`).toEqual(id === 'oak' ? (s.level < 3 ? [] : ['plank']) : ['plank', 'stone']);
-      expect(s.coins, `${id} ${s.level}`).toBeGreaterThan(0);
-      // The first few have to be possible right away.
-      expect(billPrice(s.material)).toBeLessThan(s.coins);
+      const name = `${id} ${s.level}`, price = billPrice(s.material);
+      expect(s.material.length > 0, name).toBe(id !== 'oak' || s.level > 2);
+      // The merchant has all of it by then, so nobody ever has to go below ground.
+      for (const m of s.material) expect(material(m.id).price !== undefined && material(m.id).level <= s.farm && m.n > 0, `${name} ${m.id}`).toBe(true);
+      expect(new Set(s.material.map((m) => m.id)).size).toBe(s.material.length);
+      // About a third is material, and never much more than that.
+      expect(price / (price + s.coins), name).toBeLessThan(0.36);
+      if (id !== 'oak') expect(price / (price + s.coins), name).toBeGreaterThan(0.2);
     }
     expect(UPGRADES.coop[0].material).toEqual([{ id: 'plank', n: 13 }, { id: 'stone', n: 3 }]);
-    expect(MATERIALS.filter((m) => m.price).map((m) => m.id)).toEqual(['plank', 'stone']);
+    expect(MATERIALS.filter((m) => m.price).map((m) => m.id)).toEqual(['plank', 'beam', 'stone', 'brick', 'glass', 'nails', 'fittings', 'gold-bar', 'crystal']);
+  });
+
+  it('comes in one after the other, and everything that can be bought gets used', () => {
+    const first = (id: MaterialId): number => Math.min(...ids.flatMap((b) => UPGRADES[b].filter((s) => s.material.some((m) => m.id === id)).map((s) => s.farm)));
+    for (const m of MATERIALS) if (m.price) {
+      expect(first(m.id), m.id).toBeGreaterThanOrEqual(m.level);
+      expect(first(m.id), m.id).toBeLessThanOrEqual(m.level + 1);
+    }
+    game.state.buildings.oak = 3;
+    expect(game.wares.map((m) => m.id)).toEqual(['plank', 'stone', 'brick']);
+    game.state.coins = 1e6;
+    expect(game.buyMaterial([{ id: 'beam', n: 1 }]).ok).toBe(false);
+    game.state.buildings.oak = MAX_LEVEL;
+    expect(game.wares).toEqual(MATERIALS.filter((m) => m.price));
+    expect(game.buyMaterial([{ id: 'beam', n: 1 }])).toEqual({ ok: true, coins: 40 });
   });
 
   it('has to be there before anything can be built, and the merchant sells what is missing', () => {
@@ -59,7 +81,7 @@ describe('material', () => {
 describe('building by hand', () => {
   const start = (id: BuildingId): void => {
     game.state.coins = 1e6;
-    game.state.yard.plank = game.state.yard.stone = 100;
+    fill(100);
     expect(game.startUpgrade(id).ok).toBe(true);
   };
 
@@ -118,7 +140,7 @@ describe('building by hand', () => {
     game.state.buildings.farmhouse = MAX_LEVEL;
     for (const id of Object.keys(UPGRADES) as BuildingId[]) if (id !== 'oak') while (game.nextStep(id)) {
       const step = game.nextStep(id)!;
-      game.state.yard.plank = game.state.yard.stone = 1_000;
+      fill(1_000);
       store(game.state.barn, 'leather', 20);
       game.state.coins = 1e6;
       expect(game.startUpgrade(id).ok, `${id} ${step.level}`).toBe(true);
@@ -310,7 +332,7 @@ describe('new land', () => {
     expect(game.state.wild.slice(first, first + 6)).toEqual(land);
     for (let i = 0; i < 6; i++) expect(game.clear(first + i)).toMatchObject({ ok: true, kind: land[i], n: WILD[land[i]!].n });
     expect(game.clear(first).ok).toBe(false);
-    expect(game.state.yard).toEqual({ log: 4, plank: 0, stone: 8, compost: 2 });
+    expect(game.state.yard).toEqual({ ...nothing, log: 4, stone: 8, compost: 2 });
     expect(game.sow(first, 'wheat').ok).toBe(true);
     // The first piece of land is ready from the start.
     expect(newState(clock).wild.every((k) => k === null)).toBe(true);
@@ -327,86 +349,75 @@ describe('new land', () => {
 });
 
 describe('woods', () => {
+  const { trees: TREES, row: ROW, n: LOGS, chain: CHAIN } = wood('birch');
+
   it('open with farm level 2 and give more when trees come down together', () => {
-    expect(game.fell(0).ok).toBe(false);
+    expect(game.fell('birch', 0).ok).toBe(false);
     expect(game.crack(0).ok).toBe(false);
     game.state.buildings.oak = WOODS_AT;
-    expect(game.standing).toBe(TREES);
-    expect(game.fell(0)).toEqual({ ok: true, logs: LOGS });
-    expect(game.fell(0).ok).toBe(false);
-    expect(game.fell(1, ROW)).toEqual({ ok: true, logs: CHAIN_LOGS });
-    expect(game.fell(TREES).ok).toBe(false);
+    expect(game.standing('birch')).toBe(TREES);
+    expect(game.fell('birch', 0)).toEqual({ ok: true, got: [{ id: 'log', n: LOGS }] });
+    expect(game.fell('birch', 0).ok).toBe(false);
+    expect(game.fell('birch', 1, ROW)).toEqual({ ok: true, got: [{ id: 'log', n: CHAIN }] });
+    expect(game.fell('birch', TREES).ok).toBe(false);
     expect(game.crack(0)).toEqual({ ok: true, stones: STONES });
     expect(game.crack(BOULDERS).ok).toBe(false);
-    expect(game.state).toMatchObject({ yard: { log: LOGS + CHAIN_LOGS, stone: STONES }, counts: { felled: 2, row: ROW } });
-    expect(game.standing).toBe(TREES - 2);
+    expect(game.state).toMatchObject({ yard: { log: LOGS + CHAIN, stone: STONES }, counts: { felled: 2, row: ROW } });
+    expect(game.standing()).toBe(TREES - 2);
   });
 
   it('grow back, much faster with a sapling, also while the game is closed', () => {
     game.state.buildings.oak = WOODS_AT;
-    game.fell(0);
-    game.fell(1);
-    expect(game.replant(2).ok).toBe(false);
-    expect(game.replant(1).ok).toBe(true);
-    expect(game.replant(1).ok).toBe(false);
+    game.fell('birch', 0);
+    game.fell('birch', 1);
+    expect(game.replant('birch', 2).ok).toBe(false);
+    expect(game.replant('birch', 1).ok).toBe(true);
+    expect(game.replant('birch', 1).ok).toBe(false);
     clock += SAPLING_MS / 2;
     game.replace(fromText(toText(game.state), clock));
-    expect(game.grownBack(game.state.trees[1])).toBeCloseTo(0.5);
+    expect(game.grownBack(game.state.trees.birch[1])).toBeCloseTo(0.5);
     // A late sapling keeps what has grown so far.
-    expect(game.replant(0).ok).toBe(true);
-    expect(game.grownBack(game.state.trees[0])).toBeCloseTo(SAPLING_MS / 2 / REGROW_MS);
+    expect(game.replant('birch', 0).ok).toBe(true);
+    expect(game.grownBack(game.state.trees.birch[0])).toBeCloseTo(SAPLING_MS / 2 / REGROW_MS);
     clock += SAPLING_MS / 2;
     game.settle();
-    expect(game.state.trees[1]).toBeNull();
-    expect(game.fell(1).ok).toBe(true);
+    expect(game.state.trees.birch[1]).toBeNull();
+    expect(game.fell('birch', 1).ok).toBe(true);
     clock += REGROW_MS;
     game.settle();
-    expect(game.standing).toBe(TREES);
-  });
-});
-
-describe('saw', () => {
-  it('works alone, one log a minute, also while the game is closed', () => {
-    game.state.buildings.oak = 2;
-    expect(game.loadSaw(3).ok).toBe(false);
-    game.state.yard.log = 5;
-    expect(game.loadSaw(3)).toEqual({ ok: true, logs: 3 });
-    expect(game.loadSaw(9)).toEqual({ ok: true, logs: 2 });
-    expect(game.sawLeft).toBe(5 * SAW_MS);
-    clock += 1.5 * SAW_MS;
-    game.settle();
-    expect(game.state.yard).toMatchObject({ log: 0, plank: 2 });
-    game.replace(fromText(toText(game.state), clock));
-    clock += 60 * MIN;
-    game.settle();
-    expect(game.state.yard.plank).toBe(10);
-    expect(game.sawLeft).toBe(0);
+    expect(game.standing('birch')).toBe(TREES);
   });
 
-  it('is faster by hand, and takes logs from the saw when the yard is empty', () => {
-    game.state.buildings.oak = 2;
-    game.state.yard.log = 2;
-    game.loadSaw(1);
-    expect(game.sawLog()).toEqual({ ok: true, planks: 2 });
-    expect(game.sawLog()).toEqual({ ok: true, planks: 2 });
-    expect(game.sawLog().ok).toBe(false);
-    expect(game.state).toMatchObject({ yard: { log: 0, plank: 4 }, saw: { logs: 0 }, counts: { sawn: 4 } });
+  it('go on with pines and old oaks for those who have the axe for it', () => {
+    game.state.buildings.oak = 5;
+    expect(game.fell('pine', 0)).toEqual({ ok: false, reason: 'Needs a copper axe' });
+    expect(game.standing()).toBe(TREES);
+    game.state.gear.axe = { metal: 1, stars: 1 };
+    expect(game.fell('pine', 0)).toEqual({ ok: true, got: [{ id: 'log', n: 3 }, { id: 'resin', n: 1 }] });
+    expect(game.fell('oak', 0)).toEqual({ ok: false, reason: 'Needs farm level 6' });
+    game.state.buildings.oak = 6;
+    expect(game.fell('oak', 0)).toEqual({ ok: false, reason: 'Needs an iron axe' });
+    game.state.gear.axe = { metal: 2, stars: 1 };
+    expect(game.fell('oak', 0, 2)).toEqual({ ok: true, got: [{ id: 'hardwood', n: wood('oak').chain }] });
+    expect(game.replant('oak', 0).ok).toBe(true);
+    expect(game.woods.map((w) => w.id)).toEqual(['birch', 'pine', 'oak']);
+    expect(fromText(toText(game.state), clock).trees).toEqual(game.state.trees);
   });
 });
 
 describe('saves with material', () => {
   it('from before start with a crate for their level, cleared land and a full forest', () => {
-    const { yard: _y, trees: _t, boulders: _b, saw: _s, paint: _p, crate: _c, wild: _w, rich: _r, can: _n, weedAt: _a, ...old } = game.state;
+    const { yard: _y, trees: _t, boulders: _b, bench: _s, paint: _p, crate: _c, wild: _w, rich: _r, can: _n, weedAt: _a, quarry: _q, mine: _m, finds: _f, gear: _g, ...old } = game.state;
     old.buildings.oak = 4;
     old.plots = old.plots.map((_, i) => i < 5);
     const s = fromText(JSON.stringify({ ...old, version: 9, learned: ['cut'] }), clock);
-    expect(s.crate).toEqual(crateFor(4));
-    expect(s).toMatchObject({ can: WATER.can, yard: { plank: 0 }, saw: { logs: 0 }, paint: {}, rich: [], learned: ['cut'] });
-    expect(s.wild.every((k) => k === null) && s.trees.every((t) => t === null)).toBe(true);
+    expect(s.crate).toEqual(crateFor(4, 9));
+    expect(s).toMatchObject({ can: WATER.can, yard: { plank: 0 }, bench: { saw: { queue: [] } }, paint: {}, rich: [], learned: ['cut'] });
+    expect(s.wild.every((k) => k === null) && s.trees.birch.every((t) => t === null)).toBe(true);
     game.replace(s);
     expect(game.openCrate().ok).toBe(true);
     expect(game.openCrate().ok).toBe(false);
-    expect(game.state.yard.plank).toBe(crateFor(4)[0].n);
+    expect(game.state.yard.plank).toBe(crateFor(4, 9)[0].n);
     // It only comes once.
     expect(fromText(toText(game.state), clock).crate).toEqual([]);
     // Whoever has just begun needs no material yet.
@@ -441,12 +452,12 @@ describe('saves with material', () => {
   it('are repaired when somebody changed them', () => {
     const raw = JSON.parse(toText(game.state));
     Object.assign(raw, {
-      yard: { plank: -4, stone: 7, gold: 9 }, trees: [{ from: clock + 9e9, done: 9e15 }, 5, 'x'], boulders: 'no', saw: { logs: 'many', from: 9e15 }, paint: { barn: 99, silo: -1, coop: 2, castle: 1 }, crate: [{ id: 'plank', n: 1e9 }, { id: 'gem', n: 5 }, 3],
+      yard: { plank: -4, stone: 7, gold: 9 }, trees: { birch: [{ from: clock + 9e9, done: 9e15 }, 5, 'x'], oak: 3, palm: [null] }, boulders: 'no', bench: { saw: { queue: [{ id: 'plank', n: 'many' }, { id: 'brick', n: 3 }, { id: 'plank', n: 2 }], from: 9e15 }, oven: 1 }, paint: { barn: 99, silo: -1, coop: 2, castle: 1 }, crate: [{ id: 'plank', n: 1e9 }, { id: 'gem', n: 5 }, 3],
       wild: ['rock', ...Array(5).fill(null), 'dragon', 'stump'], rich: [T, T, 0, 'x'], can: 99, weedAt: 9e15, builds: [{ id: 'oak', start: clock, done: clock + MIN, hand: [1, 'x', 5, 1, 1, 1] }], learned: ['water', 'fly'],
     });
     const s = fromText(JSON.stringify(raw), clock);
-    expect(s).toMatchObject({ yard: { log: 0, plank: 0, stone: 7, compost: 0 }, saw: { logs: 0, from: clock }, paint: { coop: 2 }, crate: [{ id: 'plank', n: 500 }], rich: [T], can: WATER.can, weedAt: clock + WEED_MS, learned: ['water'] });
-    expect(s.trees).toEqual([{ from: clock, done: clock + REGROW_MS }, ...Array(TREES - 1).fill(null)]);
+    expect(s).toMatchObject({ yard: { ...nothing, stone: 7 }, bench: { saw: { queue: [{ id: 'plank', n: 2 }], from: clock }, kiln: { queue: [] } }, paint: { coop: 2 }, crate: [{ id: 'plank', n: 500 }], rich: [T], can: WATER.can, weedAt: clock + WEED_MS, learned: ['water'] });
+    expect(s.trees).toEqual({ birch: [{ from: clock, done: clock + REGROW_MS }, ...Array(9).fill(null)], pine: Array(10).fill(null), oak: Array(6).fill(null) });
     expect(s.boulders).toEqual(Array(BOULDERS).fill(null));
     // The first plot is not owned, and a dragon is not a stump.
     expect(s.wild.filter(Boolean)).toEqual(['stump']);
@@ -460,12 +471,12 @@ describe('test farm shortcuts for material', () => {
     const run = (name: string) => CHEATS.find((c) => c.name === name)!.run(game);
     run('Farm level +1');
     run('+100 material');
-    expect(game.state.yard).toEqual({ log: 100, plank: 100, stone: 100, compost: 100 });
-    game.fell(0);
+    expect(Object.values(game.state.yard)).toEqual(MATERIALS.map(() => 100));
+    game.fell('birch', 0);
     game.crack(0);
-    game.loadSaw(10);
+    game.load('plank', 10);
     run('Finish all');
-    expect(game.standing).toBe(TREES);
+    expect(game.standing()).toBe(wood('birch').trees);
     expect(game.state.boulders.every((b) => b === null)).toBe(true);
     expect(game.state.yard.plank).toBe(120);
   });

@@ -5,7 +5,7 @@ import { VOICES } from './effects';
 import { hiss, noiseOf, tone, type Desk } from './synth';
 
 /** Where the player listens. */
-export type Spot = 'farm' | 'field' | 'glass' | 'kitchen' | 'tanks' | 'woods' | WaterId | PenId;
+export type Spot = 'farm' | 'field' | 'glass' | 'kitchen' | 'tanks' | 'woods' | 'kiln' | 'forge' | 'mine' | WaterId | PenId;
 export interface Scene {
   spot: Spot;
   hour: number;
@@ -46,6 +46,11 @@ function gull(d: Desk, t: number): void {
   for (let k = 0; k < n; k++) tone(d, t + k * 0.36, { from: between(1_250, 1_400), to: 820, len: 0.3, vol: 0.035, type: 'triangle', attack: 0.05 });
 }
 const drip = (d: Desk, t: number): void => tone(d, t, { from: between(500, 900), to: 1_600, len: 0.06, vol: 0.04 });
+/** Somewhere in the dark a few stones come loose. */
+function pebbles(d: Desk, t: number): void {
+  const n = 3 + Math.floor(Math.random() * 4);
+  for (let k = 0; k < n; k++) hiss(d, t + k * between(0.06, 0.14), { len: 0.03, vol: between(0.01, 0.035), from: between(900, 1_900), q: 1.6 });
+}
 const crackle = (d: Desk, t: number): void => hiss(d, t, { len: 0.02, vol: between(0.02, 0.09), from: between(1_500, 4_500), q: 2 });
 const bubble = (d: Desk, t: number): void => tone(d, t, { from: between(180, 320), to: between(400, 600), len: 0.09, vol: 0.04 });
 function wave(d: Desk, t: number): void {
@@ -100,11 +105,11 @@ export class Nature {
   }
 
   tick({ spot, hour, season, herd }: Scene): void {
-    const { ctx } = this.desk, inside = spot === 'kitchen' || spot === 'glass';
+    const { ctx } = this.desk, inside = spot === 'kitchen' || spot === 'glass' || spot === 'forge', below = spot === 'mine' || spot === 'cave';
     const day = hour > 5.5 && hour < 19.5, dawn = hour > 5 && hour < 9, night = hour < 5 || hour > 20.5, cold = season === 3;
-    this.wind.set([0.05, 0.035, 0.09, 0.13][season] * (inside ? 0.3 : spot === 'woods' ? 1.6 : 1), ctx);
-    this.stream.set(spot === 'river' ? 0.11 : spot === 'pond' || spot === 'tanks' ? 0.018 : spot === 'sea' ? 0.03 : 0, ctx);
-    const air = spot !== 'kitchen';
+    this.wind.set(below ? 0.02 : [0.05, 0.035, 0.09, 0.13][season] * (inside ? 0.3 : spot === 'woods' ? 1.6 : 1), ctx);
+    this.stream.set(spot === 'river' ? 0.11 : spot === 'pond' || spot === 'tanks' || spot === 'cave' ? 0.018 : spot === 'sea' ? 0.03 : 0, ctx);
+    const air = spot !== 'kitchen' && spot !== 'forge' && !below;
     this.now('bird', dawn ? 1.2 : 3, dawn ? 4 : cold ? 30 : 11, air && day && spot !== 'sea', bird);
     this.now('bird2', 4, 16, air && day && !cold && spot !== 'sea', bird);
     this.now('bird3', 1.5, 7, spot === 'woods' && day && !cold, bird);
@@ -113,10 +118,12 @@ export class Nature {
     this.now('cricket2', 2.4, 6, air && night && season === 1, cricket);
     this.now('owl', 25, 70, air && night && season >= 2, owl);
     this.now('frog', 3, 9, spot === 'pond' && !day && season < 2, frog);
-    this.now('drip', 1.5, 6, spot === 'pond' || spot === 'tanks' || spot === 'glass', drip);
+    this.now('drip', 1.5, 6, spot === 'pond' || spot === 'tanks' || spot === 'glass' || below, drip);
+    this.now('drip2', 0.8, 4, spot === 'cave', drip);
+    this.now('pebbles', 8, 26, below, pebbles);
     this.now('wave', 4.5, 7, spot === 'sea', wave);
     this.now('gull', 9, 28, spot === 'sea' && day, gull);
-    this.now('fire', 0.12, 0.9, spot === 'kitchen', crackle);
+    this.now('fire', 0.12, 0.9, spot === 'kitchen' || spot === 'kiln' || spot === 'forge', crackle);
     this.now('pot', 0.3, 1.4, spot === 'kitchen', bubble);
     const voice = spot in VOICES ? VOICES[spot as PenId] : undefined;
     this.now('herd', 7, 20, !!voice && herd > 0, voice ?? (() => {}));

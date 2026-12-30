@@ -31,11 +31,11 @@ function tree(c: Ctx, x: number, y: number, size = 1, colors = LEAF, fruit?: str
 /** A slim white one, as they grow in the woods. */
 function birch(c: Ctx, x: number, y: number): void {
   for (let j = -2; j <= 2; j++) rect(c, x - 6 + Math.abs(j), y + j, 16 - Math.abs(j) * 2, 1, SHADOW);
-  rect(c, x - 1, y - 19, 3, 20, BARK.light);
-  rect(c, x + 1, y - 19, 1, 20, BARK.dark);
-  for (const [a, b] of [[-1, 4], [0, 8], [-1, 13]]) rect(c, x + a, y - b, 2, 1, BARK.mark);
-  blob(c, x, y - 26, 8, 8, LEAVES, x * 5 + y);
-  blob(c, x - 1, y - 18, 9, 5, LEAVES, x * 3 + y);
+  rect(c, x - 1, y - 19, 3, 20, BARK.birch.light);
+  rect(c, x + 1, y - 19, 1, 20, BARK.birch.dark);
+  for (const [a, b] of [[-1, 4], [0, 8], [-1, 13]]) rect(c, x + a, y - b, 2, 1, BARK.birch.mark);
+  blob(c, x, y - 26, 8, 8, LEAVES.birch, x * 5 + y);
+  blob(c, x - 1, y - 18, 9, 5, LEAVES.birch, x * 3 + y);
 }
 
 /** Where the way into the woods begins, and the sign that shows it. */
@@ -49,8 +49,8 @@ export function drawSignpost(hot: boolean): HTMLCanvasElement {
   // an arrow to the left
   for (let i = 0; i < 27; i++) { const k = i < 6 ? 5 - i : 0; rect(c, i, 5 + k, 1, 12 - k * 2, i === 26 ? shade(wood, 0.6) : wood); rect(c, i, 5 + k, 1, 1, shade(wood, 1.15)); rect(c, i, 16 - k, 1, 1, shade(wood, 0.6)); }
   // with a birch on it
-  rect(c, 14, 10, 1, 6, BARK.light);
-  rect(c, 14, 12, 1, 1, BARK.mark);
+  rect(c, 14, 10, 1, 6, BARK.birch.light);
+  rect(c, 14, 12, 1, 1, BARK.birch.mark);
   rect(c, 12, 7, 5, 4, '#4c9137');
   rect(c, 13, 6, 3, 3, '#7cc444');
   return el;

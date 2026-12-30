@@ -8,37 +8,61 @@ import { BARK, drawForest } from './woods';
 
 /** The workshop next to the toolshed: a saw horse, a saw that runs by itself, and the piles on both sides. */
 
-const SHADOW = 'rgba(30,18,8,.3)', RAW = ['#f0d2a0', '#e6c48e'];
+const SHADOW = 'rgba(30,18,8,.3)';
+/** What lies on the saw horse, and what comes off it. Birch turns into planks, old oak into beams. */
+export type Timber = 'log' | 'hardwood';
+const WOOD = { log: { bark: BARK.birch, raw: ['#f0d2a0', '#e6c48e'], ring: ['#dcb880', '#b98a52'] }, hardwood: { bark: BARK.oak, raw: ['#d9a668', '#cc9656'], ring: ['#bd8748', '#8f5c30'] } } as const;
 /** The log on the saw horse. */
 export const LOG = { w: 92, h: 15 };
 /** How high the log lies on the saw horse. */
 export const HORSE = 27;
 
 /** The end of a log, with its rings. */
-function logEnd(c: Ctx, x: number, y: number, r: number): void {
+function logEnd(c: Ctx, x: number, y: number, r: number, kind: Timber): void {
+  const { bark, ring } = WOOD[kind];
   for (let j = -r; j <= r; j++) {
     const k = Math.round(Math.sqrt(1 - (j / (r + 0.5)) ** 2) * r);
-    rect(c, x - k, y + j, k * 2 + 1, 1, j < 0 ? BARK.light : BARK.mid);
-    if (Math.abs(j) < r) rect(c, x - k + 1, y + j, Math.max(1, k * 2 - 1), 1, BARK.face);
+    rect(c, x - k, y + j, k * 2 + 1, 1, j < 0 ? bark.light : bark.mid);
+    if (Math.abs(j) < r) rect(c, x - k + 1, y + j, Math.max(1, k * 2 - 1), 1, bark.face);
   }
-  rect(c, x - r + 1, y + r, r * 2 - 1, 1, BARK.dark);
-  for (let k = 2; k < r; k += 2) { rect(c, x - k + 1, y - k, k * 2 - 1, 1, '#dcb880'); rect(c, x - k + 1, y + k, k * 2 - 1, 1, '#dcb880'); rect(c, x - k, y - k + 1, 1, k * 2 - 1, '#dcb880'); rect(c, x + k, y - k + 1, 1, k * 2 - 1, '#dcb880'); }
-  rect(c, x, y, 1, 1, '#b98a52');
+  rect(c, x - r + 1, y + r, r * 2 - 1, 1, bark.dark);
+  for (let k = 2; k < r; k += 2) { rect(c, x - k + 1, y - k, k * 2 - 1, 1, ring[0]); rect(c, x - k + 1, y + k, k * 2 - 1, 1, ring[0]); rect(c, x - k, y - k + 1, 1, k * 2 - 1, ring[0]); rect(c, x + k, y - k + 1, 1, k * 2 - 1, ring[0]); }
+  rect(c, x, y, 1, 1, ring[1]);
 }
 
 /** Logs that wait to be cut, at most ten of them. The middle of the pile stands at (x, y). */
-export function drawPile(c: Ctx, x: number, y: number, n: number): void {
+export function drawPile(c: Ctx, x: number, y: number, n: number, kind: Timber): void {
   if (n > 0) rect(c, x - 23, y - 1, 48, 3, SHADOW);
-  for (let row = 0, left = Math.min(10, n); left > 0; row++) for (let i = 0; i < 4 - row && left > 0; i++, left--) logEnd(c, x - 17 + i * 11 + row * 5.5, y - 5 - row * 9, 5);
+  for (let row = 0, left = Math.min(10, n); left > 0; row++) for (let i = 0; i < 4 - row && left > 0; i++, left--) logEnd(c, x - 17 + i * 11 + row * 5.5, y - 5 - row * 9, 5, kind);
 }
 
-/** A stack of planks, one layer for every two of them. */
-export function drawStack(c: Ctx, x: number, y: number, n: number): void {
-  const rows = Math.min(11, Math.ceil(n / 2));
+/** One board, or one beam. */
+export function drawTimber(c: Ctx, x: number, y: number, kind: Timber): void {
+  const { raw } = WOOD[kind], h = kind === 'log' ? 4 : 8;
+  rect(c, x, y, 38, h, raw[0]);
+  rect(c, x, y, 38, 1, shade(raw[0], 1.1));
+  rect(c, x, y + h - 1, 38, 1, shade(raw[0], 0.66));
+  if (h > 4) { rect(c, x + 6, y + 3, 14, 1, shade(raw[0], 0.86)); rect(c, x + 18, y + 5, 13, 1, shade(raw[0], 0.86)); rect(c, x, y, 2, h, shade(raw[0], 0.84)); }
+}
+
+/** A stack of planks, one layer for every two of them, or of beams. */
+export function drawStack(c: Ctx, x: number, y: number, n: number, kind: Timber): void {
+  const { raw } = WOOD[kind], rows = kind === 'log' ? Math.min(11, Math.ceil(n / 2)) : Math.min(5, Math.ceil(n / 2));
+  if (kind === 'hardwood') {
+    if (rows) rect(c, x - 20, y - 1, 43, 3, SHADOW);
+    for (let i = 0; i < rows; i++) {
+      const a = x - 20 + ((i * 5) % 3), b = y - 2 - (i + 1) * 9;
+      for (const k of [-14, 9]) rect(c, x + k, b + 8, 5, 1, '#6b4226');
+      drawTimber(c, a, b, kind);
+      // The second one of a layer lies behind it, only its end sticks out.
+      if (i < rows - 1 || n % 2 === 0) rect(c, a + 38, b, 3, 7, shade(raw[1], 0.8));
+    }
+    return;
+  }
   if (rows) rect(c, x - 20, y - 1, 43, 3, SHADOW);
   for (let i = 0, up = 0; i < rows; i++) {
     if (i % 4 === 0) { for (const a of [-14, 9]) rect(c, x + a, y - up - 2, 5, 2, '#8a5a35'); up += 2; }
-    const a = x - 20 + ((i * 7) % 4), last = i === rows - 1 && n % 2 && n < 22, color = RAW[i % 2];
+    const a = x - 20 + ((i * 7) % 4), last = i === rows - 1 && n % 2 && n < 22, color = raw[i % 2];
     rect(c, a, y - up - 4, 38, 4, color);
     rect(c, a, y - up - 4, 38, 1, shade(color, 1.06));
     rect(c, a, y - up - 1, 38, 1, shade(color, 0.66));
@@ -63,17 +87,17 @@ export function drawHorse(c: Ctx, x: number, y: number): void {
   }
 }
 
-/** A birch log seen from its side. */
-export function drawLog(seed: number): HTMLCanvasElement {
-  const { w, h } = LOG, { el, ctx: c } = canvas(w, h), r = random(seed * 57 + 5);
-  rect(c, 0, 1, w, h - 2, BARK.mid);
-  rect(c, 1, 0, w - 2, h, BARK.mid);
-  rect(c, 1, 1, w - 2, 5, BARK.light);
-  rect(c, 1, h - 4, w - 2, 3, '#d2cbb8');
-  rect(c, 1, h - 1, w - 2, 1, BARK.dark);
-  for (let i = 8; i < w - 4; i += 5 + Math.floor(r() * 7)) { const len = 2 + Math.floor(r() * 5), y = 2 + r() * (h - 8); rect(c, i, y, 1, len, BARK.mark); if (r() < 0.5) rect(c, i + 1, y + 1, 1, len - 1, '#8f8a7c'); }
-  rect(c, 0, 1, 3, h - 2, BARK.dark);
-  rect(c, 0, 2, 2, h - 4, BARK.face);
+/** A log seen from its side. */
+export function drawLog(seed: number, kind: Timber): HTMLCanvasElement {
+  const { w, h } = LOG, { el, ctx: c } = canvas(w, h), r = random(seed * 57 + 5), { bark } = WOOD[kind];
+  rect(c, 0, 1, w, h - 2, bark.mid);
+  rect(c, 1, 0, w - 2, h, bark.mid);
+  rect(c, 1, 1, w - 2, 5, bark.light);
+  rect(c, 1, h - 4, w - 2, 3, shade(bark.mid, 0.9));
+  rect(c, 1, h - 1, w - 2, 1, bark.dark);
+  for (let i = 8; i < w - 4; i += 5 + Math.floor(r() * 7)) { const len = 2 + Math.floor(r() * 5), y = 2 + r() * (h - 8); rect(c, i, y, 1, len, bark.mark); if (r() < 0.5) rect(c, i + 1, y + 1, 1, len - 1, shade(bark.dark, 0.8)); }
+  rect(c, 0, 1, 3, h - 2, bark.dark);
+  rect(c, 0, 2, 2, h - 4, bark.face);
   return el;
 }
 
@@ -106,18 +130,23 @@ export function drawSaw(): HTMLCanvasElement {
   return (sawing = el);
 }
 
-/** The saw that works alone, driven by a hen. `part` is how far the log on it is, `turn` how far the wheel. */
-export function drawMill(c: Ctx, x: number, y: number, logs: number, part: number, turn: number): void {
-  rect(c, x - 40, y - 1, 88, 3, SHADOW);
-  // the wheel, with somebody inside
-  const wx = x - 23, wy = y - 19, R = 17;
+/** A wheel with a hen in it, which drives whatever stands next to it. `turn` is how far it has gone. */
+export function drawWheel(c: Ctx, wx: number, wy: number, turn: number, runs: boolean): void {
+  const R = 17;
   for (let j = 0; j < 20; j++) { rect(c, wx - 2 - j * 0.7, wy + j, 3, 1, '#6b4226'); rect(c, wx + j * 0.7, wy + j, 3, 1, '#6b4226'); }
   c.fillStyle = 'rgba(48,28,14,.42)';
   c.beginPath(); c.arc(wx, wy, R - 1, 0, 7); c.fill();
   for (let k = 0; k < 6; k++) for (let i = 3; i < R - 1; i++) rect(c, wx + Math.cos(turn + (k * Math.PI) / 3) * i, wy + Math.sin(turn + (k * Math.PI) / 3) * i, 1, 1, '#a8713f');
   for (let a = 0; a < 100; a++) { const k = (a / 100) * Math.PI * 2, rung = Math.floor(((k - turn) / (Math.PI * 2)) * 16 + 160) % 2; rect(c, wx + Math.cos(k) * R - 1, wy + Math.sin(k) * R - 1, 2, 2, rung ? '#c99560' : '#8a5a35'); }
-  const step = logs ? Math.floor(turn * 3) % 2 : 0;
+  const step = runs ? Math.floor(turn * 3) % 2 : 0;
   c.drawImage(drawSmall('coop', 0, false, step), Math.round(wx - SMALL.w / 2), wy + R - SMALL.h - 1 - step);
+}
+
+/** The saw that works alone. `part` is how far the log on it is. */
+export function drawMill(c: Ctx, x: number, y: number, logs: number, part: number, turn: number, kind: Timber): void {
+  const { bark, raw } = WOOD[kind];
+  rect(c, x - 40, y - 1, 88, 3, SHADOW);
+  drawWheel(c, x - 23, y - 19, turn, logs > 0);
   // the blade and the table in front of it
   const tx = x + 23, ty = y - 18, r = 10;
   for (let j = -r; j <= 2; j++) { const k = Math.sqrt(r * r - j * j); rect(c, tx - k, ty + j, k * 2, 1, '#c4ccd2'); rect(c, tx - k, ty + j, 2, 1, '#eef3f1'); }
@@ -125,24 +154,24 @@ export function drawMill(c: Ctx, x: number, y: number, logs: number, part: numbe
   rect(c, tx - 1, ty - 2, 3, 3, '#6d766f');
   if (logs) {
     const at = Math.round(tx - 17 + part * 34), cut = Math.max(0, Math.min(22, tx - (at - 11)));
-    rect(c, at - 11, ty - 5, 22, 7, BARK.mid);
-    rect(c, at - 11, ty - 5, 22, 2, BARK.light);
-    for (const i of [4, 9, 15, 19]) rect(c, at - 11 + i, ty - 3, 1, 3, BARK.mark);
+    rect(c, at - 11, ty - 5, 22, 7, bark.mid);
+    rect(c, at - 11, ty - 5, 22, 2, bark.light);
+    for (const i of [4, 9, 15, 19]) rect(c, at - 11 + i, ty - 3, 1, 3, bark.mark);
     // what has passed the blade is wood already
-    if (cut < 22) { rect(c, at - 11 + cut, ty - 5, 22 - cut, 3, RAW[0]); rect(c, at - 11 + cut, ty - 2, 22 - cut, 1, '#a8713f'); rect(c, at - 11 + cut, ty - 1, 22 - cut, 3, RAW[1]); }
+    if (cut < 22) { rect(c, at - 11 + cut, ty - 5, 22 - cut, 3, raw[0]); rect(c, at - 11 + cut, ty - 2, 22 - cut, 1, '#a8713f'); rect(c, at - 11 + cut, ty - 1, 22 - cut, 3, raw[1]); }
   }
   rect(c, x - 2, ty + 2, 50, 4, '#c99560');
   rect(c, x - 2, ty + 2, 50, 1, '#e0b27a');
   rect(c, x - 2, ty + 5, 50, 1, '#6b4226');
   for (const a of [x, x + 42]) { rect(c, a, ty + 6, 4, 12, '#a8713f'); rect(c, a + 3, ty + 6, 1, 12, '#6b4226'); }
-  for (let i = 0; i < Math.min(5, logs - 1); i++) logEnd(c, x + 9 + i * 7, y - 3, 3);
+  for (let i = 0; i < Math.min(5, logs - 1); i++) logEnd(c, x + 9 + i * 7, y - 3, 3, kind);
 }
 
 /** What stands around it. In the open there is only an awning, later the shed has walls and a board for the tools. */
 export function drawWorkshop(w: number, h: number, ground: number, front: number, level: number, tools: readonly ToolId[], season?: Season): HTMLCanvasElement {
   const wide = front === ground, top = ground - 13, mid = Math.round(w / 2);
   if (!level) {
-    const el = drawForest(w, h, [top]), c = el.getContext('2d')!, r = random(9);
+    const el = drawForest(w, h, [top], 'birch'), c = el.getContext('2d')!, r = random(9);
     // trodden ground with sawdust
     const deep = (front - ground) / 2 + 24, at = ground - 10 + deep, side = Math.min(w * 0.52, 165);
     for (let j = -deep; j <= deep; j++) { const k = (1 - Math.abs(j / deep) ** 3) ** 0.4 * side + r() * 3; rect(c, mid - k, at + j, k * 2, 1, j < 3 - deep ? '#a9844f' : '#c9a468'); }

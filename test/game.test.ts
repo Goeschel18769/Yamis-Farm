@@ -519,7 +519,8 @@ describe('fish', () => {
 
   it('live in waters that open with the jetty, and something bites at every hour', () => {
     for (const w of WATERS) {
-      expect(UPGRADES.jetty[w.jetty - 1].farm, w.id).toBe(WATER_FARM[w.id]);
+      // The lake below ground takes a mine that is deep enough.
+      if (w.id !== 'cave') expect(UPGRADES.jetty[w.jetty - 1].farm, w.id).toBe(WATER_FARM[w.id]);
       for (let hour = 0; hour < 24; hour++) expect(FISH.filter((f) => f.water === w.id && f.rarity !== 'legendary' && isAwake(f, hour)).length, `${w.id} ${hour}`).toBeGreaterThan(2);
     }
     expect(game.waters.map((w) => w.id)).toEqual(['pond', 'river']);
@@ -546,9 +547,9 @@ describe('fish', () => {
     give('bait', 1);
     expect(game.bite('pond', 0.5, true)).toMatchObject({ ok: true, bait: true });
     expect(game.bite('pond', 0.5, true)).toMatchObject({ ok: true, bait: false });
-    expect(game.land('carp', 2000)).toEqual({ ok: true, first: true, record: false });
-    expect(game.land('carp', 1500)).toEqual({ ok: true, first: false, record: false });
-    expect(game.land('carp', 3000)).toEqual({ ok: true, first: false, record: true });
+    expect(game.land('carp', 2000)).toEqual({ ok: true, first: true, record: false, n: 1 });
+    expect(game.land('carp', 1500)).toEqual({ ok: true, first: false, record: false, n: 1 });
+    expect(game.land('carp', 3000)).toEqual({ ok: true, first: false, record: true, n: 1 });
     expect(game.state.caught.carp).toEqual({ n: 3, best: 3000 });
     expect(game.amount('carp')).toBe(3);
     give('flour', 60);
@@ -764,7 +765,7 @@ describe('saves', () => {
   it('from earlier versions keep goods, land, crops and tools', () => {
     const { silo: _, buildings: _b, builds: _c, barn: _d, kitchen: _e, builders: _f, pens: _g, traps: _h, tanks: _i, caught: _j, ...rest } = game.state;
     const v1 = fromText(JSON.stringify({ ...rest, version: 1, xp: 185, coins: 77, barn: 0, stock: { wheat: 12, carrot: 3 } }), clock);
-    expect(v1).toMatchObject({ version: 10, coins: 77, builders: 1, buildings: { oak: 2, farmhouse: 2, silo: 1, barn: 1, toolshed: 0, butcher: 0, coop: 0 } });
+    expect(v1).toMatchObject({ version: 11, coins: 77, builders: 1, buildings: { oak: 2, farmhouse: 2, silo: 1, barn: 1, toolshed: 0, butcher: 0, coop: 0 } });
     expect(v1.silo.slice(0, 3)).toEqual([{ id: 'wheat', n: 12 }, { id: 'carrot', n: 3 }, null]);
     // level 14 with ten plots and the third barn
     const plots = game.state.plots.map((_, i) => i < 10);

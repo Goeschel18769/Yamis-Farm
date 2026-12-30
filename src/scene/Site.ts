@@ -13,7 +13,7 @@ import { handJobs, type BuildingId, type SiteJob } from '../core/balance';
 import type { Game } from '../core/game';
 import type { Guide, Ui } from '../ui/ui';
 import { Hoist } from './Hoist';
-import { Bits, clamp, type Place, type View } from './place';
+import { Bits, clamp, wield, type Place, type View } from './place';
 
 interface Stone { n: number; seed: number; /** First unit it lies on, or -1 beside the trench. */ at: number }
 interface Nail { x: number; y: number; /** Two, and it is all the way in. */ deep: number }
@@ -494,12 +494,7 @@ export class Site implements Place {
   }
 
   private tool(id: HeldTool, x: number, y: number, turn: number, color?: string): void {
-    const { c } = this.view, t = heldTool(id, color);
-    c.save();
-    c.translate(Math.round(x), Math.round(y));
-    c.rotate(turn);
-    c.drawImage(t.el, -t.x, -t.y);
-    c.restore();
+    wield(this.view.c, heldTool(id, color), x, y, turn);
   }
 
   /** The hand shows every kind of step until it was done once. */

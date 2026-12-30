@@ -1,12 +1,14 @@
 import type { SiteJob } from '../core/balance';
 import { crop, isCropId, type Crop, type IconShape } from '../core/crops';
 import { isFishId } from '../core/fish';
+import type { GearId } from '../core/gear';
 import { good, isRawId, type Good, type GoodShape } from '../core/goods';
 import { isMaterialId, type MaterialId } from '../core/materials';
 import { isFree, recipe } from '../core/recipes';
 import type { Season } from '../core/seasons';
 import { dishIcon } from './kitchen';
 import { canvas, rect, shade } from './pixel';
+import { METAL } from './tools';
 
 // 1 = main colour, 2 = shadow, 3 = highlight, g/G = leaf green
 const SHAPES: Record<IconShape, string> = {
@@ -43,18 +45,54 @@ const GOODS: Record<GoodShape, string> = {
   meal: '...cc.c...|...ccc....|....bb....|..c1111c..|.c111111c.|.c133111c.|.c131112c.|.c111122c.|.cc1122cc.|..cccccc..',
 };
 
+const LOG = '......222.|....221112|..22111412|.211411112|2332111122|2353211422|235532122.|23553222..|.2332.....|..22......', PILE = '..........|....33....|...3113...|..311g13..|.31131112.|.31111g12.|3g13111122|3111111222|2222222222|..........';
+const LUMP = '..........|...2222...|..233112..|.23311112.|2331111122|2311111122|2111111222|.21112222.|..222222..|..........', ORE = '..........|...2222...|..231kk2..|.231kKk12.|2k1111kk12|kKk11kKk12|2k1111k122|.21112222.|..222222..|..........';
+const tone = (c: string, more: Record<string, string> = {}): Record<string, string> => ({ 1: c, 2: shade(c, 0.55), 3: shade(c, 1.22), ...more });
 const MATERIAL: Record<MaterialId, [shape: string, colors: Record<string, string>]> = {
-  log: ['......222.|....221112|..22111412|.211411112|2332111122|2353211422|235532122.|23553222..|.2332.....|..22......', { 1: '#f0ecdf', 2: '#5f584a', 3: '#eec98f', 4: '#6a6458', 5: '#b9824a' }],
+  log: [LOG, { 1: '#f0ecdf', 2: '#5f584a', 3: '#eec98f', 4: '#6a6458', 5: '#b9824a' }],
   plank: ['........22|......2231|....223112|..22311223|2231122311|3112231122|122311222.|2311222...|1222......|22........', { 1: '#dba970', 2: '#7a5532', 3: '#fbd9a4' }],
-  stone: ['..........|...2222...|..233112..|.23311112.|2331111122|2311111122|2111111222|.21112222.|..222222..|..........', { 1: '#a9aea8', 2: '#5d625c', 3: '#e2e6df' }],
-  compost: ['..........|....33....|...3113...|..311g13..|.31131112.|.31111g12.|3g13111122|3111111222|2222222222|..........', { 1: '#7a4b2c', 2: '#43281a', 3: '#a9743f', g: '#8fce4e' }],
+  hardwood: [LOG, { 1: '#8a5a35', 2: '#3f2716', 3: '#d99a5a', 4: '#5f3b22', 5: '#8f5226' }],
+  beam: ['......2222|....223332|..22333122|2233311221|3331122112|2211221122|21122112..|2112112...|.21122....|..22......', tone('#a8713f')],
+  resin: ['....2.....|...212....|...212....|..21112...|..21112...|.2131112..|.2311112..|.2311112..|..21112...|...222....', tone('#f0a020')],
+  stone: [LUMP, { 1: '#a9aea8', 2: '#5d625c', 3: '#e2e6df' }],
+  clay: ['..........|..........|...2222...|..233112..|.23311112.|2311111112|2111211122|2111111122|.22222222.|..........', tone('#c98a6a')],
+  brick: ['..........|2222222222|2331221112|2111221112|2222222222|2112211122|2112211122|2222222222|..........|..........', tone('#c8603f')],
+  sand: [PILE, tone('#e8cc8a', { g: '#fff0c4' })],
+  glass: ['.22222222.|2333111112|2331111132|2311111332|2111113312|2111133112|2111331112|2113311112|2133111112|.22222222.', tone('#bfe8f0')],
+  coal: [LUMP, { 1: '#4a4a52', 2: '#1c1c22', 3: '#8d8d9a' }],
+  'copper-ore': [ORE, tone('#a9aea8', { k: '#d8763a', K: '#ffb07a' })],
+  nails: ['..........|.2222.....|.2332.2222|..21..2332|..21...21.|..21...21.|..21...21.|..2....21.|.......2..|..........', tone('#d8894f')],
+  'iron-ore': [ORE, tone('#a9aea8', { k: '#8a4a3a', K: '#e0b8a0' })],
+  fittings: ['..22..22..|.23122312.|2231111222|.211..112.|2211..1122|2211..1122|.211..112.|2231111222|.21122112.|..22..22..', tone('#9aa4ad')],
+  'gold-ore': [ORE, tone('#a9aea8', { k: '#f0b020', K: '#fff0a8' })],
+  'gold-bar': ['..........|..........|...222222.|..23333312|.233333112|2222222112|2311112122|231111222.|222222....|..........', tone('#f7c93a', { 2: '#a8681a' })],
+  crystal: ['....2.....|...232....|...2312.2.|.2.2312232|2322312312|2312312312|2312312122|.212312.2.|..222222..|..........', tone('#8fd8ea')],
+  compost: [PILE, { 1: '#7a4b2c', 2: '#43281a', 3: '#a9743f', g: '#8fce4e' }],
 };
+
+// What turns up below ground, 12 by 12 pixels. Fossils lie in a slab of rock.
+const FIND_SHAPE: Record<string, [shape: string, colors: Record<string, string>]> = {
+  'rusty-key': ['............|...2222.....|..231132....|..21..12....|..21..12....|..231132....|...2112.....|....21......|....2112....|....21......|....21112...|....2222....', tone('#b8653a')],
+  'fern-leaf': ['...RRRRRR...|.RRhhhrrrRR.|Rhhrrrr1rrrR|Rhr1rr11r1rR|Rhr11r111rrR|Rr1r1111r1rR|Rr111r1111rR|Rrr1111rrrrR|Rrrr1r111rrR|Rrrr1111rrrR|.RRr1rrrrRR.|...RRRRRR...', {}],
+  'snail-shell': ['...RRRRRR...|.RRhhhrrrRR.|Rhh11111rrrR|Rh1122211rrR|Rr1211121rrR|Rr1212221rrR|Rr1212121rrR|Rr1211221rrR|Rr112222111R|Rrr11111111R|.RRrrrrrrRR.|...RRRRRR...', {}],
+  'old-lamp': ['....2222....|...2....2...|...2....2...|..22222222..|..23333312..|...2yYYy2...|...2yYYy2...|...2yYYy2...|...2yyyy2...|..22222222..|..23331112..|..22222222..', tone('#7f8a94', { y: '#ffb52e', Y: '#fff0a8' })],
+  trilobite: ['...RRRRRR...|.RRr1111rRR.|Rhr111111rrR|Rh1R1221R1rR|Rr11122111rR|R1r222222r1R|Rr11122111rR|R1r222222r1R|Rrr112211rrR|Rrrr2222rrrR|.RRrr11rrRR.|...RRRRRR...', {}],
+  'fish-bones': ['...RRRRRR...|.RRhhhrrrRR.|Rhhrrrrrrr1R|R111r1r1r11R|R12111r1r1rR|R111111111rR|R11111r1r1rR|R111r1r1r11R|Rrrrrrrrrr1R|Rrrrrrrrrrrr|.RRrrrrrrRR.|...RRRRRR...', {}],
+  'pocket-watch': ['....2222....|....2..2....|.....22.....|..22333322..|.233wwww332.|.23wwkwww32.|.23wwkwww32.|.23wwkkkw32.|.23wwwwww32.|.213wwww312.|..22111122..|....2222....', tone('#f0b83a', { 2: '#8a5a1a', w: '#fff8e4', k: '#2b190f' })],
+  dragonfly: ['...RRRRRR...|.RRhr11rrRR.|R11rr11rr11R|R1111111111R|Rrr111111rrR|R1111111111R|R11rr11rr11R|Rrrrr11rrrrR|Rrrrr11rrrrR|Rrrrr1rrrrrR|.RRrr1rrrRR.|...RRRRRR...', {}],
+  'raptor-claw': ['...RRRRRR...|.RRhhhrrrRR.|Rhh11111rrrR|Rh1111111rrR|Rr1112211rrR|Rr112rr111rR|Rr11rrr211rR|Rrr1rrrr11rR|Rrrrrrrr11rR|Rrrrrrr11rrR|.RRrrrr1rRR.|...RRRRRR...', {}],
+  compass: ['.....22.....|...222222...|..23333312..|.23wwwwww12.|.23wwrwww12.|.23wwrrww12.|.23wwkrww12.|.23wwkkww12.|.23wwwkww12.|.21wwwwww12.|..21111112..|...222222...', tone('#c98f3a', { 2: '#6b4226', w: '#fff8e4', r: '#d8302a', k: '#4d5560' })],
+  'dinosaur-egg': ['.....22.....|....2332....|...233112...|..23311412..|..23141112..|.2331111112.|.2311411142.|.2114411112.|.2111111412.|..21114122..|..RR2222RR..|.RrrrrrrrrR.', { 1: '#c9d8b8', 2: '#5f6b50', 3: '#eef6e0', 4: '#7f9a66' }],
+  'lost-crown': ['............|.2....22...2|232..2332.23|212..2112.21|2112211122112|211111111112|231r11r11r12|211111111112|222222222222|213131313112|222222222222|............', tone('#f7c93a', { 2: '#a8681a', r: '#d8302a' })],
+};
+const SLAB = { r: '#b5a184', R: '#66573f', h: '#d2c2a4', 1: '#fff6e2', 2: '#8a765a' };
 const TOOL = {
   axe: '.22..b4...|2312.b4...|23112b42..|23111b412.|23112b42..|2312.b4...|.22..b4...|.....b4...|.....b4...|.....44...',
   pickaxe: '...2222...|.22333322.|2311b41132|212.b4.212|22..b4..22|2...b4...2|....b4....|....b4....|....b4....|....44....',
   hammer: '.22222222.|2333333112|2311111112|2111111122|.222b4222.|....b4....|....b4....|....b4....|....b4....|....44....',
   saw: '........44|.......4bb|......4bb4|.22222b4..|2333312b4.|.233111224|..23111122|...2321112|....2.2112|......2.22',
   can: '..........|...2222...|..2....2..|2.222222..|332333122.|.232311122|..2211112.|...211112.|...211122.|...222222.',
+  rod: '........b.|.......b.s|......b..s|.....b...s|....b....s|..2b2....s|.2312....w|.2112...ww|.b22.....r|bb........',
 };
 export type ToolPicture = keyof typeof TOOL;
 const DROP = '....2.....|...232....|...212....|..23112...|..23112...|.2311112..|.2311112..|.2111112..|..21112...|...222....';
@@ -88,8 +126,8 @@ const CHECK = '..........|........1.|.......111|......111.|.1...111..|111.111...
 const PRESENT = '..33..33..|.3..33..3.|..333333..|1111331111|1111331111|2222332222|.11133111.|.11133111.|.11133111.|.22233222.';
 
 function paint(shape: string, colors: Record<string, string>): HTMLCanvasElement {
-  const { el, ctx } = canvas(10, 10);
-  shape.split('|').forEach((row, y) => [...row].forEach((k, x) => k in colors && rect(ctx, x, y, 1, 1, colors[k])));
+  const rows = shape.split('|'), { el, ctx } = canvas(rows[0].length, rows.length);
+  rows.forEach((row, y) => [...row].forEach((k, x) => k in colors && rect(ctx, x, y, 1, 1, colors[k])));
   return el;
 }
 const draw = (shape: string, colors: Record<string, string>): string => paint(shape, colors).toDataURL();
@@ -150,7 +188,24 @@ export const gemIcon = (): string => draw(GEM, { 1: '#2fbf9f', 2: '#0f5f58', 3: 
 export const speakerIcon = (on: boolean): string => draw(SPEAKER[on ? 0 : 1], { 1: '#6d4c33', 2: '#b3261e' });
 export const menuIcon = (): string => draw(MENU, { 1: '#6d4c33' });
 export const checkIcon = (): string => draw(CHECK, { 1: '#4c9137' });
-export const toolPicture = (id: ToolPicture): string => draw(TOOL[id], id === 'can' ? { 1: '#4f8f7a', 2: '#2b5548', 3: '#8fd0b8' } : { 1: '#a3a9a6', 2: '#565c59', 3: '#eef3f1', b: '#b98049', 4: '#7a4b2c' });
+/** A tool in the metal it is made of. The old can is painted green. */
+export function toolPicture(id: ToolPicture, metal = 0): string {
+  const key = `tool:${id}:${metal}`, c = id === 'can' && !metal ? '#4f8f7a' : METAL[metal];
+  let url = cache.get(key);
+  if (!url) cache.set(key, url = draw(TOOL[id], { 1: c, 2: shade(c, 0.5), 3: shade(c, 1.3), b: '#b98049', 4: '#7a4b2c', s: '#b8c4cc', w: '#fff4e0', r: '#d8302a' }));
+  return url;
+}
+export const gearIcon = (id: GearId, metal: number): string => toolPicture(id, metal);
+/** A fossil or an old thing. As long as nobody has found it there is only its shadow. */
+export function findImage(id: string, known = true): string {
+  const key = `find:${id}:${known}`, [shape, colors] = FIND_SHAPE[id];
+  let url = cache.get(key);
+  if (!url) {
+    const all: Record<string, string> = { ...SLAB, ...colors };
+    cache.set(key, url = draw(shape, known ? all : Object.fromEntries(Object.keys(all).map((k) => [k, '#c9ab78']))));
+  }
+  return url;
+}
 /** Blue when a plant had its water, pale when it did not. */
 export const dropIcon = (on = true): string => draw(DROP, on ? { 1: '#4fa8d8', 2: '#1f3f5a', 3: '#e2f6ff' } : { 1: '#d8c8a0', 2: '#a8946c', 3: '#efe2c0' });
 const JOB: Partial<Record<SiteJob, [shape: string, colors: Record<string, string>]>> = {

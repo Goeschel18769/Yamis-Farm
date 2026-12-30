@@ -1,6 +1,6 @@
 import type { PenId } from '../core/animals';
 import type { Act } from '../core/game';
-import { EFFECTS, VOICES, type EffectId } from './effects';
+import { EFFECTS, SPECIAL, VOICES, type EffectId } from './effects';
 import { Player } from './music';
 import { Nature, type Scene } from './nature';
 import { room, type Desk } from './synth';
@@ -117,7 +117,9 @@ export class Sound {
 
   /** Something was done on the farm. */
   did(act: Act, id?: string): void {
-    this.play(act);
+    const own = `${act}:${id}`;
+    if (own in SPECIAL) this.make(own, 0.045, SPECIAL[own]);
+    else this.play(act);
     if (act === 'feed' || act === 'animal' || act === 'breed') {
       if (id && id in VOICES) window.setTimeout(() => this.voice(id as PenId), 380);
     }
