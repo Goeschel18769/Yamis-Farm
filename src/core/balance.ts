@@ -223,8 +223,16 @@ export const FASTER: readonly { house: number; time: number }[] = [
   { house: 10, time: 0.7 },
   { house: 8, time: 0.85 },
 ];
-/** Part of the cooking time a good hit in the timing game saves. */
-export const TIMING_BONUS = 0.25;
+/**
+ * Every dish can be worked on by hand, once. That takes half of its cooking time off. When this part of the moves
+ * was good it gets one star more, and two when every single one was. Where there are no stars, a quarter more comes out.
+ */
+export const HAND = { saves: 0.5, good: 0.6, more: 0.25 };
+/** A dish that got ready in the middle of the work still counts, for so long. */
+export const HAND_GRACE = 60_000;
+
+/** What provisions do: strokes of light in the mine, and wider green zones in the woods or more rare fish for a while. Better dishes do more of it. */
+export const SNACK = { light: 20, wide: 1.5, rare: 2, ms: 12 * 60_000 };
 
 /** Slots per row in a chest, and the rows it always shows. */
 export const CHEST_COLS = 9;

@@ -1,22 +1,23 @@
 import {
-  CHEST_COLS, CHEST_ROWS, BUILDERS, GLASS_PLOTS, GLUT, MAX_PLACES, ORDERS_AT, PAINTS, PLOTS_AT, PRESENT_EVERY, PLOT_COUNT, START_COINS, START_PLACES, START_PLOT, START_WHEAT, STORE_AT, SUPPLY_AT, SWAP_MS, TILE_COUNT, TILES_PER_PLOT, UPGRADES,
+  CHEST_COLS, CHEST_ROWS, BUILDERS, GLASS_PLOTS, GLUT, MAX_PLACES, ORDERS_AT, PAINTS, PLOTS_AT, PRESENT_EVERY, PLOT_COUNT, SNACK, START_COINS, START_PLACES, START_PLOT, START_WHEAT, STORE_AT, SUPPLY_AT, SWAP_MS, TILE_COUNT, TILES_PER_PLOT, UPGRADES,
   crateFor, handSteps, isGlassPlot, type BuildingId,
 } from './balance';
 import { BREEDING, COLLARS, LOOKS, MAX_LOVE, MAX_NAME, PENS, isGrazerId, type PenId } from './animals';
 import { dayAt } from './clock';
 import { CROPS, crop, isCropId } from './crops';
+import { SPOTS, WILD_FOOD } from './forage';
 import { FISH, MAX_TANKS, TANKS_AT, TRAPS_AT, TRAP_MS, canBreed, fish, isWaterId, tankMs, water, type WaterId } from './fish';
 import { COUNTS, GOALS, goal, type Count } from './goals';
 import { CAN_FIELDS, GEAR, METALS, type Gear, type GearId } from './gear';
 import { ACTIONS, HARVEST, type Action } from './harvest';
 import { BENCHES, BOULDERS, MATERIALS, REGROW_MS, WATER, WEED_MS, WOODS, craft, isMaterialId, isWildKind, type BenchId, type MaterialId, type WildKind, type WoodId } from './materials';
-import { DISHES, STATIONS, baseOf, isDishId, isGoodId, recipe, type StationId } from './recipes';
+import { DISHES, STARS, STAR_VALUE, STATIONS, baseOf, isDishId, isGoodId, recipe, yieldOf, type Snack, type StationId } from './recipes';
 import { FINDS, LIFTS, MINE, QUARRY, metres } from './rock';
 import { SEASON_MS, YEAR_MS, seasonCount } from './seasons';
 import { CROW } from './surprise';
 import { isWeatherId, type WeatherId } from './weather';
 
-export const SAVE_VERSION = 12;
+export const SAVE_VERSION = 13;
 
 export interface Tile {
   crop: string;
@@ -150,8 +151,10 @@ export interface Job {
   dish: string;
   start: number;
   done: number;
-  /** The timing game was played for this one. */
-  tried?: true;
+  /** Somebody worked on it by hand. */
+  hand?: true;
+  /** So many more come out of it, because the work was good. */
+  more?: number;
 }
 
 export interface Station {
@@ -223,6 +226,11 @@ export interface State {
   /** What stands in the woods is null. */
   trees: Record<WoodId, (Regrow | null)[]>;
   boulders: (Regrow | null)[];
+  /** Spots in the clearings where something was picked up today, and how many of each thing were found so far. */
+  forage: Record<WoodId, Pit>;
+  foraged: Record<string, number>;
+  /** Until when provisions help. */
+  snacks: Partial<Record<Snack, number>>;
   quarry: Pit;
   mine: Mine;
   /** Fossils and old things from below ground, and how many of each. */
@@ -299,6 +307,9 @@ export function newState(now: number): State {
     yard: Object.fromEntries(MATERIALS.map((m) => [m.id, 0])) as State['yard'],
     trees: Object.fromEntries(WOODS.map((w) => [w.id, Array.from({ length: w.trees }, () => null)])) as unknown as State['trees'],
     boulders: Array.from({ length: BOULDERS }, () => null),
+    forage: Object.fromEntries(WOODS.map((w) => [w.id, { day: 0, gone: [] }])) as unknown as State['forage'],
+    foraged: {},
+    snacks: {},
     quarry: { day: 0, gone: [] },
     mine: { day: 0, gone: [], lifts: 0, depth: 0 },
     finds: {},
@@ -455,6 +466,9 @@ export function parseState(input: unknown, now: number): State {
   for (const w of WOODS) state.trees[w.id] = regrow(isRecord(raw.trees) ? raw.trees[w.id] : null, w.trees);
   state.boulders = regrow(raw.boulders, BOULDERS);
   const pit = (k: unknown, size: number): Pit => (isRecord(k) ? { day: count(k.day), gone: Array.isArray(k.gone) ? [...new Set((k.gone as unknown[]).filter((i): i is number => Number.isInteger(i) && (i as number) >= 0 && (i as number) < size))] : [] } : { day: 0, gone: [] });
+  for (const w of WOODS) state.forage[w.id] = pit(isRecord(raw.forage) ? raw.forage[w.id] : null, SPOTS + 1);
+  if (isRecord(raw.foraged)) for (const id of WILD_FOOD) if (count(raw.foraged[id]) > 0) state.foraged[id] = count(raw.foraged[id]);
+  if (isRecord(raw.snacks)) for (const k of ['sweet', 'fish'] as const) if (count(raw.snacks[k]) > now) state.snacks[k] = Math.min(count(raw.snacks[k]), now + SNACK.ms * STAR_VALUE[STARS]);
   state.quarry = pit(raw.quarry, QUARRY.cols * QUARRY.rows);
   state.mine = { ...pit(raw.mine, MINE.cols * MINE.rows), lifts: 0, depth: 0 };
   if (isRecord(raw.mine)) {
@@ -497,7 +511,8 @@ export function parseState(input: unknown, now: number): State {
       // Jobs run one after the other, and none can start later than it was ordered.
       const start = Math.max(free, Math.min(count(j.start, now), Math.max(now, free)));
       const done = Math.min(Math.max(count(j.done), start), start + recipe(j.dish).minutes * 60_000);
-      at.jobs.push({ dish: j.dish, start, done, ...(j.tried === true && { tried: true as const }) });
+      // Before version 13 there was a game of timing instead of the work by hand, also once for every dish.
+      at.jobs.push({ dish: j.dish, start, done, ...((j.hand === true || j.tried === true) && { hand: true as const }), ...(count(j.more) > 0 && { more: Math.min(count(j.more), yieldOf(j.dish).n) }) });
       free = done;
     }
   }

@@ -3,13 +3,15 @@ import { CROPS } from './crops';
 import { FISH, fish } from './fish';
 import type { Game } from './game';
 import { GEAR, METALS, MORE_AT } from './gear';
+import { WILD_FOOD } from './forage';
 import { WOODS } from './materials';
-import { DISHES, starsOf } from './recipes';
+import { DISHES, STATIONS, starsOf } from './recipes';
 import { FINDS, MINE, metres } from './rock';
 
-export type GoalGroup = 'field' | 'kitchen' | 'animals' | 'water' | 'village' | 'craft' | 'deep' | 'care';
+export type GoalGroup = 'field' | 'kitchen' | 'animals' | 'water' | 'village' | 'craft' | 'deep' | 'care' | 'wild';
 export const GOAL_GROUPS: readonly (readonly [GoalGroup, string])[] = [
   ['field', 'Field'], ['kitchen', 'Kitchen'], ['animals', 'Animals'], ['water', 'Water'], ['village', 'Village'], ['craft', 'Handiwork'], ['deep', 'Below Ground'], ['care', 'Care and Weather'],
+  ['wild', 'Wild Kitchen'],
 ];
 
 /** Something to reach once. It pays gems, the second currency. */
@@ -18,7 +20,7 @@ export interface Goal {
   group: GoalGroup;
   name: string;
   text: string;
-  /** Picture: an item or a material, or "building:oak", "animal:coop", "fish:trout", "tool:axe", "find:trilobite", or one of a few symbols. */
+  /** Picture: an item or a material, or "building:oak", "animal:coop", "fish:trout", "tool:axe", "find:trilobite", "station:pot", or one of a few symbols. */
   icon: string;
   target: number;
   gems: number;
@@ -29,6 +31,8 @@ export interface Goal {
 const num = (n: number): string => n.toLocaleString('en-US');
 const herd = (g: Game): number => PENS.reduce((n, p) => n + g.state.pens[p.id].animals.length, 0);
 const caught = (g: Game): number => Object.values(g.state.caught).reduce((n, c) => n + c.n, 0);
+
+const OF_KITCHEN = STATIONS.filter((s) => s.at === 'farmhouse');
 
 type Row = [name: string, text: string, icon: string, target: number, gems: number, value: Goal['value']];
 const ROWS: Record<GoalGroup, Row[]> = {
@@ -52,7 +56,7 @@ const ROWS: Record<GoalGroup, Row[]> = {
     ['Open Cookbook', 'Cook # different dishes', 'lasagne', 45, 20, (g) => g.state.dishes.length],
     ['Every Page', 'Cook every dish there is', 'book', DISHES.length, 100, (g) => g.state.dishes.length],
     ['Three Stars', 'Cook a dish with three stars', 'star', 1, 10, (g) => +(Object.values(g.state.kitchen).some((k) => k.jobs.some((j) => starsOf(j.dish) === 3)) || g.state.barn.some((s) => s !== null && starsOf(s.id) === 3))],
-    ['Right on Time', 'Hit the green zone # times', 'clock', 25, 10, (g) => g.state.counts.hits],
+    ['Right on Time', 'Cook # dishes by hand and do it well', 'clock', 25, 10, (g) => g.state.counts.hits],
   ],
   animals: [
     ['New Friend', 'Bring an animal home', 'animal:coop', 1, 5, herd],
@@ -120,6 +124,17 @@ const ROWS: Record<GoalGroup, Row[]> = {
     ['Quick Hands', 'Catch # crows', 'crow', 15, 20, (g) => g.state.counts.crows],
     ['Too Big for the Cart', 'Open # giant pumpkins', 'giant', 3, 50, (g) => g.state.counts.giants],
   ],
+  wild: [
+    ['Hands On', 'Cook a dish by hand', 'station:mill', 1, 5, (g) => g.state.counts.byhand],
+    ['Flour on Your Nose', 'Cook # dishes by hand', 'flour', 150, 20, (g) => g.state.counts.byhand],
+    ['Every Pot and Pan', 'Cook by hand at all # stations of the kitchen', 'station:skillet', OF_KITCHEN.length, 20, (g) => OF_KITCHEN.filter((s) => g.state.learned.includes(`cook-${s.id}`)).length],
+    ['Not One Slip', 'Cook # dishes by hand without a single mistake', 'station:pot', 25, 20, (g) => g.state.counts.flawless],
+    ['Look What I Found', 'Pick something up in the woods', 'wild-garlic', 1, 5, (g) => g.state.counts.foraged],
+    ['Full Basket', 'Pick up # things in the woods', 'porcini', 200, 20, (g) => g.state.counts.foraged],
+    ['Forest Pantry', 'Find all # things that grow on the ground', 'raspberry', WILD_FOOD.length, 50, (g) => Object.keys(g.state.foraged).length],
+    ['Tracks in the Snow', 'Dig up # hidden stores of a squirrel', 'hazelnut', 5, 20, (g) => g.state.counts.tracks],
+    ['Packed Lunch', 'Eat # dishes on the way', 'beef-stew', 20, 10, (g) => g.state.counts.snacks],
+  ],
 };
 
 export const GOALS: readonly Goal[] = GOAL_GROUPS.flatMap(([group]) => ROWS[group].map(([name, text, icon, target, gems, value]) => ({
@@ -128,5 +143,5 @@ export const GOALS: readonly Goal[] = GOAL_GROUPS.flatMap(([group]) => ROWS[grou
 export const goal = (id: string): Goal => GOALS.find((g) => g.id === id)!;
 
 /** What is counted only for goals. "row" is the longest row of trees that came down in one go, "slide" the same for blocks in the quarry, and "heaviest" the best giant pumpkin in kg. */
-export const COUNTS = ['hits', 'gathered', 'spread', 'traps', 'netted', 'watered', 'weeded', 'cleared', 'felled', 'row', 'sawn', 'handmade', 'lanterns', 'dug', 'slide', 'fired', 'forged', 'grazed', 'herds', 'brushed', 'rained', 'storms', 'crows', 'giants', 'heaviest'] as const;
+export const COUNTS = ['hits', 'gathered', 'spread', 'traps', 'netted', 'watered', 'weeded', 'cleared', 'felled', 'row', 'sawn', 'handmade', 'lanterns', 'dug', 'slide', 'fired', 'forged', 'grazed', 'herds', 'brushed', 'rained', 'storms', 'crows', 'giants', 'heaviest', 'byhand', 'flawless', 'foraged', 'tracks', 'snacks'] as const;
 export type Count = (typeof COUNTS)[number];

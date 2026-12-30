@@ -1,17 +1,12 @@
 import { isRawId } from '../core/goods';
 import { BUILDING_NAMES, MAX_PLACES } from '../core/balance';
 import type { Game } from '../core/game';
-import { RECIPES, STATIONS, hasStars, isFree, nameOf, rate, recipe, starsOf, station as kindOf, yieldOf, type Recipe, type StationId, type StationKind } from '../core/recipes';
-import type { Job } from '../core/state';
+import { RECIPES, STATIONS, fits, hasStars, isFree, nameOf, placesOf, rate, recipe, starsOf, station as kindOf, yieldOf, type Recipe, type StationId, type StationKind } from '../core/recipes';
 import { fish, isFishId, water } from '../core/fish';
 import { clockIcon, itemIcon, starIcon } from '../art/icons';
 import { dishIcon, stationImage } from '../art/kitchen';
 import { duration, h, icon, num } from './dom';
 import type { Child, Ui } from './ui';
-
-/** One sweep of the marker in the timing game, there and back. */
-const SWEEP_MS = 1_700;
-const ZONE = 0.16;
 
 /** The kitchen in the farmhouse, or the workshop at the butcher's: choose a station and a recipe, put the ingredients in, start. */
 export class Kitchen {
@@ -20,7 +15,6 @@ export class Kitchen {
   private recipe: Recipe;
   /** One ingredient for every place of the recipe. */
   private picks: (string | undefined)[] = [];
-  private timing: { station: StationId; job: Job; zone: number; from: number } | undefined;
 
   constructor(private game: Game, private ui: Ui, at: StationKind['at']) {
     this.stock = STATIONS.filter((s) => s.at === at);
@@ -36,7 +30,6 @@ export class Kitchen {
   }
 
   reset(): void {
-    this.timing = undefined;
     this.choose(RECIPES.find((r) => r.station === this.stock[0].id)!);
   }
 
@@ -53,8 +46,8 @@ export class Kitchen {
   }
 
   private add(id: string): void {
-    const places = this.game.placesOf(this.recipe);
-    const empty = places.map((_, i) => i).filter((i) => !this.picks[i] && this.game.fits(places[i], id));
+    const places = placesOf(this.recipe);
+    const empty = places.map((_, i) => i).filter((i) => !this.picks[i] && fits(places[i], id));
     const at = empty.find((i) => !isFree(places[i])) ?? empty[0];
     if (at === undefined || this.left(id) < 1) return;
     this.picks[at] = id;
@@ -63,24 +56,23 @@ export class Kitchen {
 
   body(): Child[] {
     const { game } = this;
-    const places = game.placesOf(this.recipe);
+    const places = placesOf(this.recipe);
     // Goods may have been sold or cooked in the meantime.
     const used = new Map<string, number>();
     this.picks = places.map((place, i) => {
       const p = this.picks[i];
       const n = p === undefined ? 0 : (used.get(p) ?? 0) + 1;
-      if (p === undefined || !game.fits(place, p) || n > game.amount(p)) return undefined;
+      if (p === undefined || !fits(place, p) || n > game.amount(p)) return undefined;
       used.set(p, n);
       return p;
     });
-    if (this.timing && !this.playable(this.timing.station, this.timing.job)) this.timing = undefined;
     // A dish that gets ready changes the picture.
     const ready = (): number => this.stock.reduce((n, s) => n + game.state.kitchen[s.id].jobs.filter((j) => j.done <= game.now()).length, 0);
     const now = ready();
     this.ui.live.push(() => { if (ready() !== now) this.ui.refresh(); });
 
     const open = game.hasStation(this.station);
-    return [this.stations(), open && this.queue(), open && this.timing && this.timingBar(), open && this.recipes(), open && this.table(places), open && this.pantry(places)];
+    return [this.stations(), open && this.queue(), open && this.recipes(), open && this.table(places), open && this.pantry(places)];
   }
 
   private stations(): HTMLElement {
@@ -96,10 +88,6 @@ export class Kitchen {
       b.setAttribute('aria-pressed', String(own && s.id === this.station));
       return b;
     }));
-  }
-
-  private playable(id: StationId, job: Job): boolean {
-    return !job.tried && job.start <= this.game.now() && job.done > this.game.now() && this.game.state.kitchen[id].jobs.includes(job);
   }
 
   /** What is cooking, waiting and ready on this station. */
@@ -139,41 +127,7 @@ export class Kitchen {
       more.setAttribute('aria-label', `Buy one more place, ${next.coins} coins${early ? `, needs ${early.toLowerCase()}` : ''}`);
     }
     return h('div', { className: 'row queue' }, ...slots, more,
-      running && ui.liveText(() => duration(Math.max(0, running.done - game.now()))),
-      running && this.playable(station, running) && !this.timing && ui.button('timing', h('span', { className: 'cost' }, icon(clockIcon(), 22), 'Speed up'), () => {
-        this.timing = { station, job: running, zone: 0.12 + Math.random() * 0.62, from: performance.now() };
-        ui.refresh();
-        document.querySelector<HTMLElement>('[data-key=stop]')?.focus();
-      }));
-  }
-
-  /** Where the marker is right now, from 0 to 1. */
-  private marker(from: number): number {
-    const t = ((performance.now() - from) / SWEEP_MS) % 1;
-    return t < 0.5 ? t * 2 : 2 - t * 2;
-  }
-
-  /** The timing game: stop the marker in the green zone. */
-  private timingBar(): HTMLElement {
-    const { timing: t, ui } = this;
-    if (!t) return h('div');
-    const mark = h('i', { className: 'mark' });
-    const move = (): void => {
-      mark.style.left = `${this.marker(t.from) * 100}%`;
-      if (this.timing === t && (mark.isConnected || !mark.dataset.seen)) requestAnimationFrame(move);
-      if (mark.isConnected) mark.dataset.seen = '1';
-    };
-    move();
-    const stop = ui.button('stop', 'Stop!', () => {
-      const at = this.marker(t.from);
-      const res = this.game.timing(t.station, t.job, at >= t.zone && at <= t.zone + ZONE);
-      this.timing = undefined;
-      ui.refresh();
-      if (!res.ok) ui.toast(res.reason);
-      else if (res.saved) ui.toast(`Perfect! ${duration(res.saved)} faster`, 'good');
-      else ui.toast('Missed. It cooks as usual.', 'info', true);
-    });
-    return h('div', { className: 'timing foot' }, h('div', { className: 'track' }, h('i', { className: 'zone', style: `left:${t.zone * 100}%;width:${ZONE * 100}%` }), mark), stop);
+      running && ui.liveText(() => duration(Math.max(0, running.done - game.now()))));
   }
 
   private recipes(): HTMLElement {
@@ -219,7 +173,7 @@ export class Kitchen {
       b.setAttribute('aria-label', none ? `${nameOf(place)} is missing` : `Place for ${nameOf(place)}`);
       return b;
     });
-    const stars = hasStars(r) ? rate(picks.filter((p, i): p is string => p !== undefined && isFree(places[i]))) : 0;
+    const stars = hasStars(r) ? rate(r, picks) : 0;
     const wait = game.state.kitchen[r.station].jobs.length >= game.state.kitchen[r.station].places;
     const cook = ui.button('cook', kindOf(r.station).at === 'farmhouse' ? 'Cook' : 'Start', () => {
       const res = game.cook(r.id, picks);
@@ -240,9 +194,9 @@ export class Kitchen {
   /** Everything from the silo and the barn that fits, to click or to drag onto the table. */
   private pantry(places: string[]): HTMLElement | false {
     const { game } = this;
-    const fitting = [...game.contents('silo'), ...game.contents('barn')].filter((id) => places.some((p) => game.fits(p, id)));
+    const fitting = [...game.contents('silo'), ...game.contents('barn')].filter((id) => places.some((p) => fits(p, id)));
     if (!fitting.length) return false;
-    const open = (id: string): boolean => places.some((p, i) => !this.picks[i] && game.fits(p, id));
+    const open = (id: string): boolean => places.some((p, i) => !this.picks[i] && fits(p, id));
     const first = game.state.stats.cooked ? undefined : fitting.find((id) => this.left(id) > 0 && open(id));
     const box = h('div', { className: 'row pantry' }, ...fitting.map((id) => {
       const n = this.left(id);

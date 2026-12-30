@@ -1,4 +1,5 @@
 import type { PlantKind } from './crops';
+import { STATIONS, type StationId } from './recipes';
 
 /**
  * How a ripe plant is harvested by hand.
@@ -15,12 +16,15 @@ export type WorkAction = 'water' | 'fill' | 'weed' | 'clear' | 'fell' | 'trim' |
 export type ForgeAction = 'quarry' | 'mine' | 'lift' | 'mould' | 'fire' | 'blow' | 'hammer' | 'pour' | 'quench';
 /** For friends and guests: brush an animal, drive a herd with the dog, catch a crow, open a giant pumpkin. */
 export type CareAction = 'brush' | 'herd' | 'crow' | 'giant';
-export type Action = PlantAction | AnimalAction | WaterAction | WorkAction | ForgeAction | CareAction;
+/** By hand at every station of the kitchen, and what the woods have for it. */
+export type CookAction = `cook-${StationId}` | 'forage' | 'snack';
+export type Action = PlantAction | AnimalAction | WaterAction | WorkAction | ForgeAction | CareAction | CookAction;
 export const ACTIONS: readonly Action[] = [
   'cut', 'pick', 'pull', 'chop', 'feed', 'gather', 'milk', 'shear', 'dig', 'draw', 'cast', 'strike', 'wind', 'trap', 'stock', 'net',
   'water', 'fill', 'weed', 'clear', 'fell', 'trim', 'replant', 'crack', 'saw', 'stones', 'beams', 'boards', 'roof', 'paint', 'lantern',
   'quarry', 'mine', 'lift', 'mould', 'fire', 'blow', 'hammer', 'pour', 'quench',
   'brush', 'herd', 'crow', 'giant',
+  ...STATIONS.map((s) => `cook-${s.id}` as const), 'forage', 'snack',
 ];
 
 /** Tools that harvest. The seed drill sows. */

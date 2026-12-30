@@ -1,11 +1,12 @@
 import {
-  BONE_MEAL, BUILDERS, BUILDING_NAMES, BUY_FACTOR, DISH_BONUS, DISH_BONUS_AT, FASTER, GIFT, GLUT, LEFTOVER, ORDERS_AT, PAINTS, PRESENT_EVERY, RICH_SOIL, SWAP_MS, HELPER_AT, PLACES, PLOTS_AT, PLOT_ORDER, RESTOCK_MS, STORE_AT, SUPPLY_AT,
-  TILES_PER_PLOT, TIMING_BONUS, UPGRADES, YIELD, handJobs, handSteps, isGlassPlot, plotPrice, type BuildingId, type SiteJob, type Step,
+  BONE_MEAL, BUILDERS, BUILDING_NAMES, BUY_FACTOR, DISH_BONUS, DISH_BONUS_AT, FASTER, GIFT, GLUT, HAND, HAND_GRACE, LEFTOVER, ORDERS_AT, PAINTS, PRESENT_EVERY, RICH_SOIL, SNACK, SWAP_MS, HELPER_AT, PLACES, PLOTS_AT, PLOT_ORDER, RESTOCK_MS,
+  STORE_AT, SUPPLY_AT, TILES_PER_PLOT, UPGRADES, YIELD, handJobs, handSteps, isGlassPlot, plotPrice, type BuildingId, type SiteJob, type Step,
 } from './balance';
 import { BREEDING, COLLARS, DOG_AT, LOVE, MAX_LOVE, MAX_NAME, PENS, PUP, anyLook, herdStars, isGrazerId, pen, penSpeed, swing, worth, type GrazerId, type Pen, type PenId } from './animals';
 import { DAY_MS, dayAt, hourAt, isDark } from './clock';
 import { CROPS, crop, growMs, isCropId, type Crop } from './crops';
 import { STRONG_TRAPS_AT, TANK, TANKS_AT, TRAPS_AT, TRAP_MS, TRAP_PRICE, WATERS, anyBite, canBreed, fish, tankMs, trapCatch, water, type Water, type WaterId } from './fish';
+import { HIDDEN, MUSHROOMS, SPOTS, foodAt, nutsAt } from './forage';
 import { AGAIN, CAN_FIELDS, METALS, MORE, MORE_AT, WIDE, gear, type GearId } from './gear';
 import { GOALS, type Goal } from './goals';
 import { GOODS } from './goods';
@@ -16,7 +17,9 @@ import {
 import { hasBoard, newOrder } from './orders';
 import { OFF_SEASON, SEASONS_AT, SEASON_MS, seasonCount, seasonsText, type Season } from './seasons';
 import { HARVEST, TOOLS, type Action, type ToolId } from './harvest';
-import { DISHES, FREE, baseOf, basePrice, isDishId, isFree, nameOf, rate, recipe, station, withStars, yieldOf, type Recipe, type StationId } from './recipes';
+import {
+  DISHES, FREE, STARS, STAR_VALUE, baseOf, basePrice, fits, hasStars, isDishId, isFree, isSnack, nameOf, placesOf, rate, recipe, starsOf, station, withStars, yieldOf, type Recipe, type Snack, type StationId,
+} from './recipes';
 import {
   CHEST, DOUBLE, FINDS, FIND_GEMS, LAKE, LIFTS, MID, MINE, OIL, QUARRY, ROCKS, around, inCave, liftBill, metres, mineOf, mineRows, openings, quarryOf, rowLevel, stopRow, type Find, type RockId,
 } from './rock';
@@ -30,7 +33,7 @@ export type Act =
   | 'sow' | 'meal' | 'uproot' | 'cut' | 'pick' | 'pull' | 'chop' | 'harvest' | 'plot' | 'buy' | 'sell' | 'deliver' | 'send' | 'present' | 'build' | 'hire' | 'place' | 'move'
   | 'cook' | 'hit' | 'miss' | 'collect' | 'feed' | 'gather' | 'animal' | 'butcher' | 'breed' | 'bite' | 'land' | 'trap' | 'haul' | 'stock' | 'net' | 'claim'
   | 'water' | 'fill' | 'weed' | 'clear' | 'fell' | 'replant' | 'crack' | 'load' | 'made' | 'craft' | 'crate' | 'dig' | 'find' | 'oil' | 'lift' | 'gear'
-  | 'dog' | 'graze' | 'herd' | 'groom' | 'wood' | 'crow' | 'giant';
+  | 'dog' | 'graze' | 'herd' | 'groom' | 'wood' | 'crow' | 'giant' | 'forage' | 'snack';
 /** Upgrades finish by themselves or by hand. Then some of the material may be left over. */
 export interface Built { id: BuildingId; level: number; hand: boolean; back: Bill }
 export type GameEvent = { type: 'change' } | { type: 'did'; act: Act; id?: string } | { type: 'goals'; ids: string[] } | ({ type: 'built' } & Built) | { type: 'season'; season: Season; first: boolean };
@@ -42,6 +45,9 @@ export interface Harvest {
 
 /** What a block gave. `oil` is light for so many more strokes, and `lake` is true for the block that opened the way there. */
 export interface Dug { rock: RockId; got: Bill; find?: { id: string; first: boolean }; oil?: number; lake?: true }
+
+/** Something on the ground in the woods. What an animal has buried under the snow has to be dug out first. */
+export interface Wild { id: string; n: number; hidden?: true }
 
 /** Where goods are kept. */
 export type ChestId = 'silo' | 'barn';
@@ -377,6 +383,65 @@ export class Game {
   /** Trees that could be felled right now, in one clearing or in all of them. */
   standing(id?: WoodId): number {
     return WOODS.filter((w) => (!id || w.id === id) && !this.woodBlocker(w.id)).reduce((n, w) => n + this.state.trees[w.id].filter((t) => this.grownBack(t) >= 1).length, 0);
+  }
+
+  /** What lies on the ground of a clearing today, spot by spot. Undefined where somebody was already. */
+  ground(id: WoodId): readonly (Wild | undefined)[] {
+    const day = dayAt(this.now()), { day: last, gone } = this.state.forage[id], sky = this.weather;
+    if (this.level < wood(id).level) return [];
+    const list: Wild[] = Array.from({ length: SPOTS }, (_, i) => { const food = foodAt(id, i, day, this.season, this.level); return { id: food, n: sky === 'fog' && MUSHROOMS.includes(food) ? FOGGY : 1 }; });
+    if (sky === 'snow') list.push({ id: nutsAt(id, day, this.level), n: HIDDEN, hidden: true });
+    return list.map((k, i) => (last === day && gone.includes(i) ? undefined : k));
+  }
+
+  /** Picks something up from the ground and brings it to the barn. On the next farm day there is more. */
+  forage(id: WoodId, i: number): Result<{ id: string; n: number; first: boolean }> {
+    const got = this.ground(id)[i], { state } = this, day = dayAt(this.now());
+    if (!got) return fail('Nothing lies here');
+    if (this.room('barn') < got.n) return fail(FULL.barn);
+    if (state.forage[id].day !== day) state.forage[id] = { day, gone: [] };
+    state.forage[id].gone.push(i);
+    store(state.barn, got.id, got.n);
+    const first = !(got.id in state.foraged);
+    state.foraged[got.id] = (state.foraged[got.id] ?? 0) + got.n;
+    state.counts.foraged += got.n;
+    if (got.hidden) state.counts.tracks++;
+    this.learn('forage');
+    this.emit({ type: 'change' });
+    this.did('forage', got.id);
+    return { ok: true, id: got.id, n: got.n, first };
+  }
+
+  // ---- provisions
+
+  /** Dishes in the barn that are good for something on the way, the plainest first. */
+  snacks(kind: Snack): string[] {
+    return this.contents('barn').filter((id) => isDishId(id) && isSnack(kind, id)).sort((a, b) => basePrice(a) - basePrice(b));
+  }
+
+  /** How long something sweet or some fish still helps. */
+  snackLeft(kind: Snack): number {
+    return Math.max(0, (this.state.snacks[kind] ?? 0) - this.now());
+  }
+
+  /** Eats a dish on the way. A stew is light for the lamp, everything else helps for a while. */
+  eat(kind: Snack, id: string): Result<{ light: number; ms: number }> {
+    if (!isDishId(id) || !isSnack(kind, id)) return fail('This is no help here');
+    if (!this.amount(id)) return fail(`No ${nameOf(id)} left`);
+    if (this.snackLeft(kind)) return fail('You are still full');
+    const good = STAR_VALUE[starsOf(id)], ms = kind === 'stew' ? 0 : SNACK.ms * good;
+    this.take(id, 1);
+    if (ms) this.state.snacks[kind] = this.now() + ms;
+    this.state.counts.snacks++;
+    this.learn('snack');
+    this.emit({ type: 'change' });
+    this.did('snack', kind);
+    return { ok: true, light: kind === 'stew' ? SNACK.light * good : 0, ms };
+  }
+
+  /** How much wider the green zones in the woods are after something sweet. */
+  get patience(): number {
+    return this.snackLeft('sweet') ? SNACK.wide : 1;
   }
 
   // ---- workshop
@@ -952,24 +1017,16 @@ export class Game {
       used.set(id, (used.get(id) ?? 0) + 1);
       return id;
     };
-    const places = this.placesOf(r);
-    const picks: (string | undefined)[] = places.map((id) => (isFree(id) ? undefined : use(id)));
+    const places = placesOf(r);
+    // A dish that goes into another one can have stars. The plainest goes first.
+    const plain = (id: string): string | undefined => (isDishId(id) && hasStars(recipe(id)) ? [1, 2, 3].map((k) => withStars(id, k)) : [id]).find((k) => left(k) > 0);
+    const picks: (string | undefined)[] = places.map((id) => (isFree(id) ? undefined : use(plain(id))));
     places.forEach((id, i) => {
       if (!isFree(id)) return;
       const list = FREE[id].of.filter((k) => left(k) > 0).sort((a, b) => (used.get(a) ?? 0) - (used.get(b) ?? 0) || basePrice(a) - basePrice(b));
       picks[i] = use(list[0]);
     });
     return picks;
-  }
-
-  /** The places of a recipe, one per unit. */
-  placesOf(r: Recipe): string[] {
-    return r.needs.flatMap((k) => Array.from({ length: k.n }, () => k.id));
-  }
-
-  /** Whether an ingredient fits a place of a recipe. */
-  fits(place: string, id: string): boolean {
-    return isFree(place) ? FREE[place].of.includes(id) : place === id;
   }
 
   /** Puts a dish on its station. `picks` has one ingredient for every place of the recipe. */
@@ -979,8 +1036,8 @@ export class Game {
     if (!this.knows(r)) return fail(`Needs farm level ${r.level}`);
     if (!this.hasStation(r.station)) return fail('Your kitchen cannot do this yet');
     if (at.jobs.length >= at.places) return fail('No room left here');
-    const places = this.placesOf(r);
-    if (picks.length !== places.length || picks.some((p, i) => p === undefined || !this.fits(places[i], p))) return fail('Something is missing');
+    const places = placesOf(r);
+    if (picks.length !== places.length || picks.some((p, i) => p === undefined || !fits(places[i], p))) return fail('Something is missing');
     const chosen = picks as readonly string[];
     for (const p of new Set(chosen)) if (this.amount(p) < chosen.filter((k) => k === p).length) return fail(`Not enough ${nameOf(p)}`);
     const start = Math.max(this.now(), at.jobs.at(-1)?.done ?? 0);
@@ -992,31 +1049,43 @@ export class Game {
 
   private put(r: Recipe, picks: readonly string[], start: number): Job {
     for (const p of picks) this.take(p, 1);
-    const places = this.placesOf(r);
-    const job: Job = { dish: withStars(r.id, rate(picks.filter((_, i) => isFree(places[i])))), start, done: start + this.cookMs(r) };
+    const job: Job = { dish: withStars(r.id, rate(r, picks)), start, done: start + this.cookMs(r) };
     this.state.kitchen[r.station].jobs.push(job);
     this.state.stats.cooked++;
     if (!r.gives && !this.state.dishes.includes(r.id)) this.state.dishes.push(r.id);
     return job;
   }
 
-  /** The timing game, once per dish. A hit saves a quarter of the cooking time, a miss changes nothing. */
-  timing(id: StationId, job: Job, hit: boolean): Result<{ saved: number }> {
-    const { jobs } = this.state.kitchen[id];
-    const i = jobs.indexOf(job);
-    if (i < 0 || job.tried || job.done <= this.now()) return fail('Too late for this one');
-    job.tried = true;
-    const total = job.done - job.start;
-    if (hit) this.state.counts.hits++;
-    const saved = hit ? Math.min(Math.round(total * TIMING_BONUS), job.done - Math.max(this.now(), job.start)) : 0;
+  /** The first dish on a station that nobody has worked on by hand yet. */
+  handJob(id: StationId): Job | undefined {
+    return this.state.kitchen[id].jobs.find((j) => !j.hand && j.done > this.now());
+  }
+
+  /**
+   * A dish was worked on by hand, once. `clean` is the part of the moves that was good, from 0 to 1.
+   * Whatever it was, half of the time is saved. Good work also brings stars, or a bit more of what has none.
+   */
+  byHand(id: StationId, job: Job, clean: number): Result<{ saved: number; stars: number; more: number }> {
+    const { state } = this, { jobs } = state.kitchen[id], i = jobs.indexOf(job), now = this.now(), r = recipe(job.dish);
+    if (i < 0 || job.hand || job.done + HAND_GRACE <= now) return fail('Too late for this one');
+    job.hand = true;
+    const saved = Math.max(0, Math.min(Math.round((job.done - job.start) * HAND.saves), job.done - Math.max(now, job.start)));
     job.done -= saved;
     for (const later of jobs.slice(i + 1)) {
       later.start -= saved;
       later.done -= saved;
     }
+    const good = clean >= HAND.good, had = starsOf(job.dish), stars = hasStars(r) ? Math.min(STARS, had + +good + +(clean >= 1)) : 0;
+    if (stars > had) job.dish = withStars(r.id, stars);
+    const part = good && !stars ? yieldOf(r.id).n * HAND.more : 0, more = Math.floor(part) + +(this.random() < part % 1);
+    if (more) job.more = more;
+    state.counts.byhand++;
+    if (good) state.counts.hits++;
+    if (clean >= 1) state.counts.flawless++;
+    this.learn(`cook-${id}`);
     this.emit({ type: 'change' });
-    this.did(hit ? 'hit' : 'miss');
-    return { ok: true, saved };
+    this.did(good ? 'hit' : 'miss');
+    return { ok: true, saved, stars: stars && stars - had, more };
   }
 
   /** Brings finished dishes to the barn. */
@@ -1024,8 +1093,8 @@ export class Game {
     const { jobs } = this.state.kitchen[id];
     const dishes: string[] = [];
     while (jobs[0]?.done <= this.now() && this.room('barn') >= yieldOf(jobs[0].dish).n) {
-      const got = yieldOf(jobs.shift()!.dish);
-      store(this.state.barn, got.id, got.n);
+      const { dish, more = 0 } = jobs.shift()!, got = yieldOf(dish);
+      store(this.state.barn, got.id, got.n + Math.min(more, this.room('barn') - got.n));
       dishes.push(got.id);
     }
     if (!dishes.length) return fail(jobs[0]?.done <= this.now() ? FULL.barn : 'Nothing is ready');
@@ -1326,7 +1395,7 @@ export class Game {
     if (this.room('barn') < 1) return fail(FULL.barn);
     const used = bait && this.amount('bait') > 0, rod = this.metal('rod');
     if (used) this.take('bait', 1);
-    const got = anyBite(w, hourAt(this.now()), this.state.buildings.jetty, far * (rod > 0 ? LONG_CAST : 1), used, random, this.season, (rod >= 4 ? 2 : 1) * (this.weather === 'fog' && w !== 'cave' ? FOGGY : 1));
+    const got = anyBite(w, hourAt(this.now()), this.state.buildings.jetty, far * (rod > 0 ? LONG_CAST : 1), used, random, this.season, (rod >= 4 ? 2 : 1) * (this.weather === 'fog' && w !== 'cave' ? FOGGY : 1) * (this.snackLeft('fish') ? SNACK.rare : 1));
     this.emit({ type: 'change' });
     this.did('bite');
     return { ok: true, ...got, bait: used };

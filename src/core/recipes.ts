@@ -1,5 +1,5 @@
 import { crop, isCropId } from './crops';
-import { FISH } from './fish';
+import { FISH, isFishId } from './fish';
 import { good, isRawId } from './goods';
 
 /** Things that do the work: most stand in the kitchen, three in the workshop behind the butcher's. */
@@ -71,6 +71,7 @@ const ROWS: Row[] = [
   ['Porridge', 'pot', 2, 4, '3 oats', 'bowl', '#e6d3a8'],
   ['Baked Potato', 'oven', 2, 6, '2 potato', 'plate', '#c79a5b'],
   ['Cornbread', 'oven', 2, 6, '2 cornmeal', 'loaf', '#f0c040'],
+  ['Wild Garlic Soup', 'pot', 2, 6, '3 wild-garlic, 1 potato', 'bowl', '#8fbf5a'],
   ['Boiled Eggs', 'pot', 2, 3, '2 egg', 'plate', '#f7d038'],
   ['Egg Bread', 'oven', 2, 6, '2 flour, 1 egg', 'loaf', '#e6b04a'],
   ['Garden Salad', 'board', 3, 3, '1 lettuce, 1 cucumber, 1 tomato', 'salad', '#e23b2a'],
@@ -83,6 +84,7 @@ const ROWS: Row[] = [
   ['Egg Salad', 'board', 3, 4, '2 egg, 1 lettuce', 'salad', '#f7d038'],
   ['Shepherds Salad', 'board', 3, 6, '1 goat-cheese, 1 cucumber, 1 tomato', 'salad', '#f6efdc'],
   ['Fish Soup', 'pot', 3, 12, '2 any-fish, 1 potato, 1 onion', 'bowl', '#d9b98a'],
+  ['Raspberry Tart', 'oven', 3, 10, '1 flour, 1 butter, 3 raspberry', 'pie', '#e0305a'],
   ['Tomato Sauce', 'pot', 4, 10, '3 tomato, 1 onion, 1 basil', 'jar', '#d4392a', true],
   ['Garden Pan', 'skillet', 4, 10, '3 any-vegetable, 1 any-herb', 'plate', '#d98032'],
   ['Potato Rosti', 'skillet', 4, 8, '3 potato, 1 onion', 'plate', '#e0a83c'],
@@ -96,6 +98,8 @@ const ROWS: Row[] = [
   ['Chicken Soup', 'pot', 4, 15, '1 poultry, 1 carrot, 1 onion, 1 parsley', 'bowl', '#ecc65a'],
   ['Fried Perch', 'skillet', 4, 10, '1 perch, 2 potato', 'plate', '#cfa04a'],
   ['Baked Carp', 'oven', 4, 14, '1 carp, 1 onion, 1 any-herb', 'plate', '#b98a45'],
+  ['Chanterelle Toast', 'skillet', 4, 10, '1 bread, 1 butter, 3 chanterelle', 'plate', '#f0a81f'],
+  ['Hazelnut Cake', 'oven', 4, 15, '1 flour, 1 egg, 1 butter, 3 hazelnut', 'pie', '#b9803f'],
   ['Sunflower Oil', 'mill', 5, 10, '2 sunflower', 'bottle', '#f0c62e', true],
   ['Tofu', 'pot', 5, 12, '2 soybean', 'block', '#efe6cf', true],
   ['Coleslaw', 'board', 5, 8, '1 cabbage, 1 carrot, 1 onion', 'salad', '#f0801f'],
@@ -109,6 +113,9 @@ const ROWS: Row[] = [
   ['Trout Sandwich', 'board', 5, 8, '1 bread, 1 smoked-trout, 1 cucumber', 'burger', '#e0a060'],
   ['Fish and Chips', 'skillet', 5, 20, '1 any-fish, 1 fries, 1 peas', 'plate', '#e6b85a'],
   ['Baked Pike', 'oven', 5, 30, '1 pike, 1 butter, 1 any-herb', 'plate', '#9aa860'],
+  ['Juniper Lamb', 'oven', 5, 30, '1 lamb, 3 juniper, 2 potato, 1 onion', 'plate', '#8a4a3a'],
+  ['Morel Pasta', 'skillet', 5, 18, '1 pasta-sheets, 1 butter, 3 morel', 'plate', '#b98a55'],
+  ['Pine Nut Pesto', 'board', 5, 10, '3 pine-nut, 2 basil, 1 sunflower-oil', 'jar', '#6f9f3c'],
   ['Sugar', 'mill', 6, 10, '1 sugar-beet', 'bag', '#ffffff', true],
   ['Garlic Bread', 'oven', 6, 15, '1 bread, 1 garlic, 1 sunflower-oil', 'loaf', '#e0b45c'],
   ['Fried Rice', 'skillet', 6, 20, '2 rice, 1 tofu, 1 any-vegetable', 'plate', '#efe0b0'],
@@ -122,6 +129,10 @@ const ROWS: Row[] = [
   ['Smoked Ham', 'smoker', 6, 45, '1 pork, 1 rosemary', 'smoked', '#c05a4a'],
   ['Salmon Bowl', 'board', 6, 10, '1 rice, 1 smoked-salmon, 1 cucumber', 'salad', '#f08a68'],
   ['Catfish Curry', 'pot', 6, 30, '1 catfish, 1 chili, 1 rice', 'bowl', '#e0a02a'],
+  ['Porcini Risotto', 'pot', 6, 25, '2 rice, 3 porcini, 1 cheese', 'bowl', '#c9a070'],
+  ['Roast Chestnuts', 'oven', 6, 15, '4 chestnut', 'plate', '#8a5232'],
+  ['Rosehip Jam', 'jar', 6, 20, '4 rosehip, 1 sugar', 'jar', '#d8402a'],
+  ['Elderflower Cordial', 'jar', 6, 25, '4 elderflower, 1 sugar', 'bottle', '#efe3a0'],
   ['Pie Crust', 'board', 7, 10, '1 flour, 1 sunflower-oil', 'pie', '#e6c07a', true],
   ['Ratatouille', 'pot', 7, 35, '1 eggplant, 1 bell-pepper, 1 tomato, 1 garlic', 'bowl', '#a8432f'],
   ['Stuffed Peppers', 'oven', 7, 40, '2 bell-pepper, 1 rice, 1 onion', 'plate', '#f0a81f'],
@@ -130,6 +141,7 @@ const ROWS: Row[] = [
   ['Truffle Pasta', 'skillet', 7, 40, '1 pasta-sheets, 1 truffle, 1 butter', 'plate', '#cbb07a'],
   ['Honey Cake', 'oven', 7, 45, '2 flour, 1 honey, 1 egg, 1 butter', 'pie', '#e09a2a'],
   ['Crayfish Pasta', 'skillet', 7, 35, '2 crayfish, 1 pasta-sheets, 1 garlic', 'plate', '#e2724a'],
+  ['Blackberry Crumble', 'oven', 7, 40, '1 flour, 1 butter, 1 sugar, 4 blackberry', 'pie', '#5a3a7a'],
   ['Pumpkin Soup', 'pot', 8, 45, '1 pumpkin, 1 onion, 1 rosemary', 'bowl', '#ee7d1b'],
   ['Pumpkin Pie', 'oven', 8, 60, '1 pie-crust, 1 pumpkin, 1 sugar', 'pie', '#e0862a'],
   ['Apple Pie', 'oven', 8, 60, '1 pie-crust, 2 apple, 1 sugar', 'pie', '#d9a93c'],
@@ -175,8 +187,8 @@ const BY_ID = new Map<string, Recipe>();
 /** What the raw ingredients are worth, and every recipe on the way. */
 function trace(id: string, steps: Set<string>): number {
   const r = BY_ID.get(id);
-  // Offal is almost worthless raw, but a good cook makes it count fourfold.
-  if (!r) return isFree(id) ? FREE[id].price : isRawId(id) ? good(id).price * (good(id).offal ? 4 : 1) : crop(id).price;
+  // Offal and things from the woods bring little raw, but a good cook makes more of them.
+  if (!r) return isFree(id) ? FREE[id].price : isRawId(id) ? good(id).price * good(id).counts : crop(id).price;
   steps.add(id);
   return r.needs.reduce((sum, k) => sum + k.n * trace(k.id, steps), 0);
 }
@@ -202,8 +214,11 @@ export const RECIPES: readonly Recipe[] = ROWS.map(([name, station, level, minut
 export const withStars = (id: string, stars: number): string => (stars > 1 ? `${id}*${stars}` : id);
 export const starsOf = (id: string): number => +(id.split('*')[1] ?? 1);
 export const baseOf = (id: string): string => id.split('*')[0];
-export const hasStars = (r: Recipe): boolean => r.needs.some((k) => isFree(k.id));
-const STAR_VALUE = [0, 1, 1.25, 1.5];
+/** Only meals have stars. What goes into other dishes, and what the workshop makes, has none. */
+export const hasStars = (r: Recipe): boolean => !r.part;
+export const STARS = 3;
+/** What so many stars are worth, a fifth more for each. Provisions are better by the same measure. */
+export const STAR_VALUE = [0, 1, 1.2, 1.4];
 
 export function recipe(id: string): Recipe {
   const r = BY_ID.get(baseOf(id));
@@ -232,10 +247,34 @@ export const nameOf = (id: string): string => (isFree(id) ? FREE[id].name : isCr
 export const levelOf = (id: string): number => (isCropId(id) ? crop(id).level : isRawId(id) ? good(id).level : recipe(id).level);
 export const basePrice = (id: string): number => (isCropId(id) ? crop(id).price : isRawId(id) ? good(id).price : Math.round(recipe(id).price * STAR_VALUE[starsOf(id)]));
 
-/** Stars for a dish with free ingredients: one more when all differ, one more when they are worth something. */
-export function rate(picks: readonly string[]): number {
-  if (!picks.length) return 1;
-  const varied = picks.length > 1 && new Set(picks).size === picks.length;
-  const fine = picks.reduce((sum, id) => sum + basePrice(id), 0) / picks.length >= 10;
-  return 1 + +varied + +fine;
+/** The places of a recipe, one per unit. */
+export const placesOf = (r: Recipe): string[] => r.needs.flatMap((k) => Array.from({ length: k.n }, () => k.id));
+/** Whether an ingredient fits a place of a recipe. It may have more stars than needed. */
+export const fits = (place: string, id: string): boolean => (isFree(place) ? FREE[place].of.includes(id) : place === baseOf(id));
+
+/**
+ * Stars for what goes into a dish: one more when the ingredients that anybody can choose all differ, one more
+ * when they are worth something, and one more when there is something in it that has stars of its own.
+ */
+export function rate(r: Recipe, picks: readonly (string | undefined)[]): number {
+  if (!hasStars(r)) return 1;
+  const places = placesOf(r), free = picks.filter((p, i): p is string => p !== undefined && isFree(places[i]));
+  const varied = free.length > 1 && new Set(free).size === free.length, fine = free.length > 0 && free.reduce((sum, id) => sum + basePrice(id), 0) / free.length >= 10;
+  return Math.min(STARS, 1 + +varied + +fine + +picks.some((p) => p !== undefined && starsOf(p) > 1));
 }
+
+// ---- provisions
+
+/** Dishes to take along: a stew keeps you going below ground, something sweet makes you patient in the woods, and fish knows where its big brothers are. */
+export type Snack = 'stew' | 'sweet' | 'fish';
+const SWEETS: readonly string[] = [
+  'pancakes', 'strawberry-jam', 'blueberry-jam', 'cherry-pie', 'honey-cake', 'pumpkin-pie', 'apple-pie', 'melon-salad', 'grape-juice', 'lemonade', 'hot-chocolate', 'vanilla-cake', 'chocolate-cake',
+  'raspberry-tart', 'hazelnut-cake', 'rosehip-jam', 'elderflower-cordial', 'blackberry-crumble',
+];
+const hasFish = (r: Recipe): boolean => r.needs.some((k) => k.id === 'any-fish' || isFishId(k.id) || (BY_ID.has(k.id) && hasFish(BY_ID.get(k.id)!)));
+const SNACKS: Record<Snack, ReadonlySet<string>> = {
+  stew: new Set(DISHES.filter((r) => r.shape === 'bowl').map((r) => r.id)), sweet: new Set(SWEETS), fish: new Set(DISHES.filter(hasFish).map((r) => r.id)),
+};
+export const isSnack = (kind: Snack, id: string): boolean => SNACKS[kind].has(baseOf(id));
+/** What a dish is good for on the way. */
+export const snacksOf = (id: string): Snack[] => (['stew', 'sweet', 'fish'] as const).filter((k) => isSnack(k, id));

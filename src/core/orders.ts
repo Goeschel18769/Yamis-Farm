@@ -2,6 +2,7 @@ import { ORDERS_FARM } from './balance';
 import { PENS } from './animals';
 import { CROPS, crop, isCropId } from './crops';
 import { fish, isAround, isFishId } from './fish';
+import { isWildFood, seasonOf } from './forage';
 import type { Game } from './game';
 import { good, isRawId } from './goods';
 import { DISHES, isFree, recipe, station, type Recipe } from './recipes';
@@ -23,6 +24,7 @@ export function canMake(game: Game, id: string): boolean {
   if (isFree(id)) return id !== 'any-fish' || state.buildings.jetty > 0;
   if (isCropId(id)) return game.isUnlocked(crop(id));
   if (isFishId(id)) return id in state.caught && isAround(fish(id), season);
+  if (isWildFood(id)) return game.level >= good(id).level && (season === undefined || seasonOf(id) === season);
   if (isRawId(id)) return PENS.some((p) => state.pens[p.id].animals.length > 0 && (p.product.id === id || p.loot.some((l) => l.id === id && l.stage <= state.buildings.butcher)));
   const r = recipe(id);
   return game.knows(r) && game.hasStation(r.station) && r.needs.every((k) => canMake(game, k.id));

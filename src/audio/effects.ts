@@ -111,6 +111,8 @@ export const EFFECTS: Record<EffectId, Effect> = {
   flutter: (d, t) => flutter(d, t, 0.13),
   crow: (d, t) => { caw(d, t, 0.08); flutter(d, t + 0.1, 0.13); notes(d, t + 0.3, [79, 86], 0.07, 0.07, 0.3); },
   thud: (d, t) => { tone(d, t, { from: about(170, 0.06), to: 85, len: 0.16, vol: 0.3 }); hiss(d, t, { len: 0.07, vol: 0.16, from: about(900, 0.2), q: 0.8 }); },
+  forage: (d, t) => { rustle(d, t, 0.11); pop(d, t + 0.05, 380, 0.15); notes(d, t + 0.1, [79, 86], 0.06, 0.05, 0.25); },
+  snack: (d, t) => { for (const k of [0, 1, 2]) { hiss(d, t + k * 0.17, { len: 0.06, vol: 0.13, from: about(1_700, 0.2), q: 1.2 }); knock(d, t + k * 0.17, about(300, 0.1), 0.07); } notes(d, t + 0.55, [72, 76, 79], 0.08, 0.08, 0.35); },
   giant: (d, t) => { for (let k = 0; k < 5; k++) tone(d, t + k * 0.05, { from: about(210, 0.25), to: 110, len: 0.08, vol: 0.13, type: 'sawtooth', soft: 800 }); tone(d, t + 0.24, { from: 130, to: 46, len: 0.35, vol: 0.32 }); splash(d, t + 0.26, 0.16, 0.25); notes(d, t + 0.5, [67, 72, 76, 79, 84], 0.08, 0.1, 0.5); },
   animal: (d, t) => { coin(d, t, 0.08); hiss(d, t + 0.1, { len: 0.2, vol: 0.05, from: 900, q: 0.7, attack: 0.05 }); },
   butcher: (d, t) => { knock(d, t, 240, 0.18); knock(d, t + 0.2, 240, 0.16); },

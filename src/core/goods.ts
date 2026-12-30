@@ -1,7 +1,8 @@
 import { FISH, type FishBody } from './fish';
 
-/** Things in the barn that come from animals and from the water rather than from the stove. */
-export type GoodShape = FishBody | 'lure' | 'egg' | 'milk' | 'wool' | 'truffle' | 'honey' | 'meat' | 'drumstick' | 'hide' | 'feather' | 'bone' | 'organ' | 'leather' | 'meal';
+/** Things in the barn that come from animals, from the water and from the woods rather than from the stove. */
+export type GoodShape = FishBody | 'lure' | 'egg' | 'milk' | 'wool' | 'truffle' | 'honey' | 'meat' | 'drumstick' | 'hide' | 'feather' | 'bone' | 'organ' | 'leather' | 'meal'
+  | 'leaves' | 'berry' | 'berries' | 'nut' | 'spiky' | 'cone' | 'mushroom' | 'bunch';
 
 export interface Good {
   id: string;
@@ -11,11 +12,15 @@ export interface Good {
   level: number;
   shape: GoodShape;
   color: string;
-  /** Almost worthless raw, but counts fourfold in a dish. */
+  /** Almost worthless raw. */
   offal: boolean;
+  /** It grows in the woods. Raw it brings little. */
+  wild: boolean;
+  /** In a dish it counts so many times. */
+  counts: number;
 }
 
-type Row = [name: string, price: number, level: number, shape: GoodShape, color: string, offal?: true];
+type Row = [name: string, price: number, level: number, shape: GoodShape, color: string, kind?: 'offal' | 'wild'];
 const ROWS: Row[] = [
   ['Egg', 9, 2, 'egg', '#f2dfc0'],
   ['Milk', 16, 3, 'milk', '#f7f9fb'],
@@ -37,15 +42,30 @@ const ROWS: Row[] = [
   ['Leather', 45, 6, 'leather', '#a9683a'],
   ['Bone Meal', 18, 6, 'meal', '#f0e9d8'],
   ['Bait', 6, 6, 'lure', '#3f8fd8'],
-  ['Chicken Liver', 5, 8, 'organ', '#9c3b32', true],
-  ['Beef Liver', 12, 8, 'organ', '#7d2a2a', true],
-  ['Goat Kidneys', 8, 8, 'organ', '#8f3d3a', true],
-  ['Lamb Heart', 10, 8, 'organ', '#b03a3a', true],
-  ['Pork Liver', 11, 8, 'organ', '#8a3230', true],
+  ['Chicken Liver', 5, 8, 'organ', '#9c3b32', 'offal'],
+  ['Beef Liver', 12, 8, 'organ', '#7d2a2a', 'offal'],
+  ['Goat Kidneys', 8, 8, 'organ', '#8f3d3a', 'offal'],
+  ['Lamb Heart', 10, 8, 'organ', '#b03a3a', 'offal'],
+  ['Pork Liver', 11, 8, 'organ', '#8a3230', 'offal'],
+  // from the ground in the woods, four for every clearing
+  ['Wild Garlic', 3, 2, 'leaves', '#5fae3c', 'wild'],
+  ['Raspberry', 4, 2, 'berry', '#e0305a', 'wild'],
+  ['Hazelnut', 4, 2, 'nut', '#b9803f', 'wild'],
+  ['Juniper', 5, 2, 'berries', '#3f5a8f', 'wild'],
+  ['Morel', 8, 4, 'cone', '#b98a55', 'wild'],
+  ['Chanterelle', 6, 4, 'mushroom', '#f0a81f', 'wild'],
+  ['Porcini', 7, 4, 'mushroom', '#a8643a', 'wild'],
+  ['Pine Nut', 6, 4, 'cone', '#8a6242', 'wild'],
+  ['Elderflower', 5, 6, 'bunch', '#fff4e0', 'wild'],
+  ['Blackberry', 6, 6, 'berry', '#4a2f6a', 'wild'],
+  ['Chestnut', 6, 6, 'spiky', '#9fbf4a', 'wild'],
+  ['Rosehip', 6, 6, 'berries', '#d8402a', 'wild'],
 ];
+/** What offal and things from the woods count in a dish. */
+const COUNTS = { offal: 4, wild: 2 };
 
-const FROM_FARM: readonly Good[] = ROWS.map(([name, price, level, shape, color, offal = false]) => ({ id: name.toLowerCase().replaceAll(' ', '-'), name, price, level, shape, color, offal }));
-export const GOODS: readonly Good[] = [...FROM_FARM, ...FISH.map((f) => ({ id: f.id, name: f.name, price: f.price, level: f.level, shape: f.body, color: f.color, offal: false }))];
+const FROM_FARM: readonly Good[] = ROWS.map(([name, price, level, shape, color, kind]) => ({ id: name.toLowerCase().replaceAll(' ', '-'), name, price, level, shape, color, offal: kind === 'offal', wild: kind === 'wild', counts: kind ? COUNTS[kind] : 1 }));
+export const GOODS: readonly Good[] = [...FROM_FARM, ...FISH.map((f) => ({ id: f.id, name: f.name, price: f.price, level: f.level, shape: f.body, color: f.color, offal: false, wild: false, counts: 1 }))];
 const BY_ID = new Map(GOODS.map((g) => [g.id, g]));
 
 export const isRawId = (id: unknown): id is string => typeof id === 'string' && BY_ID.has(id);

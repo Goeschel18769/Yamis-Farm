@@ -40,6 +40,8 @@ export const CHEATS: readonly { name: string; run: (game: Game) => void }[] = [
       for (const t of [...Object.values(s.trees).flat(), ...s.boulders]) if (t) t.done = Math.min(t.done, g.now());
       for (const b of Object.values(s.bench)) b.from = 0;
       s.quarry.day = s.mine.day = -1;
+      for (const k of Object.values(s.forage)) k.day = -1;
+      s.snacks = {};
     });
     g.settle();
   } },

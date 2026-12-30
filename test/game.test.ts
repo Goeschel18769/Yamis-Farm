@@ -10,7 +10,7 @@ import { Game } from '../src/core/game';
 import { GOALS, GOAL_GROUPS } from '../src/core/goals';
 import { fromText, load, toText } from '../src/core/save';
 import { SAVE_VERSION, isOrder, newState, store, type Stack } from '../src/core/state';
-import { DISHES, FREE, RECIPES, STATIONS, basePrice, isDishId, isFree, isGoodId, levelOf, rate, recipe, yieldOf } from '../src/core/recipes';
+import { DISHES, FREE, RECIPES, STAR_VALUE, STATIONS, basePrice, isDishId, isFree, isGoodId, levelOf, placesOf, rate, recipe, yieldOf } from '../src/core/recipes';
 import { CHEATS } from '../src/core/dev';
 import { newOrder, wishes } from '../src/core/orders';
 import { ALL_YEAR, OFF_SEASON, SEASONS_AT, SEASON_MS, type Season } from '../src/core/seasons';
@@ -327,9 +327,11 @@ describe('kitchen', () => {
   });
 
   it('gives stars for different and fine ingredients', () => {
-    expect(rate(['carrot', 'carrot'])).toBe(1);
-    expect(rate(['carrot', 'lettuce'])).toBe(2);
-    expect(rate(['tomato', 'onion', 'cucumber'])).toBe(3);
+    const soup = (...ids: string[]): number => rate(recipe('garden-soup'), ids);
+    expect(soup('carrot', 'carrot', 'carrot', 'carrot')).toBe(1);
+    expect(soup('carrot', 'lettuce', 'corn', 'peas')).toBe(2);
+    expect(soup('tomato', 'onion', 'cucumber', 'peas')).toBe(3);
+    expect(rate(recipe('bread'), ['flour', 'flour'])).toBe(1);
     Object.assign(game.state.buildings, { oak: 3, farmhouse: 2 });
     for (const id of ['tomato', 'onion', 'cucumber', 'peas']) give(id, 1);
     expect(game.cook('garden-soup', ['tomato', 'onion', 'cucumber', 'peas']).ok).toBe(true);
@@ -337,23 +339,8 @@ describe('kitchen', () => {
     game.collect('pot');
     expect(game.amount('garden-soup*3')).toBe(1);
     expect(game.amountAny('garden-soup')).toBe(1);
-    expect(game.priceOf('garden-soup*3')).toBe(Math.round(recipe('garden-soup').price * 1.5));
-    for (const bad of ['bread*2', 'garden-soup*4', 'garden-soup*2*2', 'x', '__proto__']) expect(isGoodId(bad), bad).toBe(false);
-  });
-
-  it('rewards good timing once per dish, and never punishes', () => {
-    give('wheat', 4);
-    cook('flour');
-    cook('flour');
-    const [a, b] = game.state.kitchen.mill.jobs;
-    expect(game.timing('mill', a, true)).toEqual({ ok: true, saved: MIN / 4 });
-    expect(game.timing('mill', a, true).ok).toBe(false);
-    expect([a.done - clock, b.start - clock, b.done - clock]).toEqual([0.75 * MIN, 0.75 * MIN, 1.75 * MIN]);
-    clock = b.start;
-    expect(game.timing('mill', b, false)).toEqual({ ok: true, saved: 0 });
-    expect(b.done - b.start).toBe(MIN);
-    // the try is remembered in the save
-    expect(fromText(toText(game.state), clock).kitchen.mill.jobs[1].tried).toBe(true);
+    expect(game.priceOf('garden-soup*3')).toBe(Math.round(recipe('garden-soup').price * STAR_VALUE[3]));
+    for (const bad of ['flour*2', 'garden-soup*4', 'garden-soup*2*2', 'x', '__proto__']) expect(isGoodId(bad), bad).toBe(false);
   });
 
   it('sells more places for every station on its own', () => {
@@ -1209,7 +1196,7 @@ describe('pace', () => {
       const need = (id: string): number => want.get(id) ?? 0;
       for (const [id, n] of dishes) for (let i = 0; i < n; i++) {
         const r = recipe(id);
-        const picks = game.placesOf(r).map((p) => (isFree(p) ? FREE[p].of.find((f) => game.amount(f)) ?? FREE[p].of[0] : p));
+        const picks = placesOf(r).map((p) => (isFree(p) ? FREE[p].of.find((f) => game.amount(f)) ?? FREE[p].of[0] : p));
         if (!game.cook(id, picks).ok) break;
       }
       const open = CROPS.filter((c) => game.isUnlocked(c) && (c.plant !== 'tree' || need(c.id) > 0));
