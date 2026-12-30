@@ -622,7 +622,8 @@ export class FieldScene extends Phaser.Scene {
     }
     this.dressGround();
     const inside = isGlassPlot(this.plot);
-    this.drift.update(time, inside ? undefined : this.season);
+    if (inside) this.drift.update(time, undefined);
+    else this.drift.update(time, this.season, this.farm.weather);
     this.drawPlants(time);
     this.drawGiants();
     this.crow.update(this.ui.busy ? 0 : delta);

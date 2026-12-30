@@ -45,5 +45,10 @@ export const stormWood = (level: number): Bill => [{ id: 'log', n: 10 }, ...(lev
 export const STORM_DAYS = 20;
 /** Weather that waters the fields. */
 export const isWet = (id: WeatherId): boolean => id === 'rain' || id === 'snow';
+/** Milliseconds since the last lightning of a storm, by any clock that goes on. One comes about every quarter of a minute, for the eyes and a bit later for the ears. */
+export function sinceBolt(ms: number): number {
+  const slot = 16_000, n = Math.floor(ms / slot), at = (k: number): number => { const v = Math.sin(k * 91.7) * 43758.5453; return (k + (v - Math.floor(v)) * 0.6) * slot; };
+  return ms - (at(n) <= ms ? at(n) : at(n - 1));
+}
 /** Rare fish bite this many times as often in the fog, and bees bring so much more in the heat. */
 export const FOGGY = 2, WARM = 1;

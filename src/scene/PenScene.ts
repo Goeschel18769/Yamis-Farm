@@ -371,7 +371,7 @@ export class PenScene extends Phaser.Scene {
     const key = `pen-${this.tall ? 'tall-' : ''}${this.id}-${this.farm.season ?? 'x'}`;
     if (!this.textures.exists(key)) this.textures.addCanvas(key, dress(drawPenGround(this.id), this.farm.season));
     this.ground.setTexture(key);
-    this.drift.update(time, this.farm.season);
+    this.drift.update(time, this.farm.season, this.farm.weather);
     this.drawHerd(time);
     this.drawTrough(time);
     this.drawGauge();

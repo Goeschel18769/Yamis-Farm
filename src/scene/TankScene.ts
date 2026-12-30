@@ -173,7 +173,7 @@ export class TankScene extends Phaser.Scene {
     const key = `tank-ground-${n}-${farm.season ?? 'x'}`;
     if (!this.textures.exists(key)) this.textures.addCanvas(key, dress(drawTankGround(n), farm.season));
     this.ground.setTexture(key);
-    this.drift.update(time, farm.season);
+    this.drift.update(time, farm.season, farm.weather);
     this.edge.setVisible(this.over !== undefined);
     if (this.over !== undefined) { const c = basinPos(this.over, n); this.edge.setPosition(c.x, c.y); }
     this.swimmers.forEach((list, i) => this.drawTank(i, list, i < n ? farm.state.tanks[i] : null, time));

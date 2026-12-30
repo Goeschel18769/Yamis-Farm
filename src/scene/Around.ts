@@ -2,8 +2,9 @@ import type * as Phaser from 'phaser';
 import { DOG_SMALL, GATE_PIC, KENNEL, WINDFALL, drawGate, drawKennel, drawSmallDog, drawWindfall } from '../art/dog';
 import { itemIcon } from '../art/icons';
 import { GATE_X, GROUND, KENNEL_AT, SITES, gateAt, tilePos } from '../art/layout';
-import { drawSmallCrow, drawSmallGiant } from '../art/surprise';
 import { snowed } from '../art/seasons';
+import { drawSmallCrow, drawSmallGiant } from '../art/surprise';
+import { drawPuddle } from '../art/weather';
 import { DOG_AT } from '../core/animals';
 import { hourAt, isDark } from '../core/clock';
 import { PLOT_COUNT, TILES_PER_PLOT } from '../core/balance';
@@ -21,6 +22,8 @@ const HOME: Point = { x: KENNEL_AT.x + 17, y: KENNEL_AT.y + 2 };
 const WALKS: readonly Point[] = [HOME, { x: GATE_X, y: 184 }, { x: GATE_X, y: 250 }, { x: 366, y: STREET + 2 }, { x: 246, y: STREET + 1 }, { x: 430, y: STREET }];
 /** Pixels a second. */
 const PACE = 24;
+/** Where the rain stands on the street, and which of the puddles. */
+const PUDDLES: readonly [x: number, y: number, kind: number][] = [[154, 9, 0], [258, 7, 2], [352, 11, 1], [428, 8, 0], [92, 10, 2]];
 
 /** Life on the farm: the dog with its kennel, the way to the pasture, wood after a storm, crows, and giant pumpkins. */
 export class Around {
@@ -30,6 +33,7 @@ export class Around {
   private dog: Phaser.GameObjects.Image;
   private crow: Phaser.GameObjects.Image;
   private giants: Phaser.GameObjects.Image[] = [];
+  private puddles: Phaser.GameObjects.Image[];
   private badge = h('div', { className: 'badge site' });
   private at: Point = { ...HOME };
   private way: Point[] = [];
@@ -44,6 +48,7 @@ export class Around {
     this.wood = image(WOOD.x, WOOD.y, WINDFALL, 7);
     this.dog = image(0, 0, DOG_SMALL, 7.5);
     this.crow = image(0, 0, { w: 9, h: 8 }, 600);
+    this.puddles = PUDDLES.map(([x, y, kind]) => scene.add.image(x, GROUND + y, this.pic(`puddle${kind}`, () => drawPuddle(kind))).setOrigin(0).setDepth(2).setVisible(false));
   }
 
   clear(): void {
@@ -85,6 +90,8 @@ export class Around {
   update(time: number, delta: number, hot: Thing | undefined, place: (el: HTMLElement, x: number, y: number, up: number) => void): void {
     const { farm, calm } = this, { level, puppy } = farm, { dog } = farm.state, here = level >= DOG_AT, color = dog?.collar ?? 0, up = (t: Thing): number => (hot === t && !calm.matches ? 2 : 0);
     this.winter = farm.season === 3;
+    const wet = !this.winter && (farm.weather === 'rain' || farm.weather === 'storm');
+    this.puddles.forEach((p) => p.setVisible(wet));
     const wood = here ? farm.windfall : undefined;
     for (const img of [this.kennel, this.gate, this.dog]) img.setVisible(here);
     this.wood.setVisible(!!wood);

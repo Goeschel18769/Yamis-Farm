@@ -6,6 +6,7 @@ import { shade } from '../art/pixel';
 import { dress } from '../art/seasons';
 import { METAL } from '../art/tools';
 import { FAR_Y, HORIZON, JETTY_Y, NEAR_Y, VIEW, drawBuoy, drawFloat, drawHands, drawOrb, drawView } from '../art/water';
+import { CLOUD, drawCloud } from '../art/weather';
 import { Fight, biteMs, fish, isWaterId, type WaterId } from '../core/fish';
 import type { Game } from '../core/game';
 import type { Trap } from '../core/state';
@@ -45,6 +46,7 @@ export class FishScene extends Phaser.Scene {
   private drift!: Drift;
   private orb!: Phaser.GameObjects.Image;
   private stars: Phaser.GameObjects.Rectangle[] = [];
+  private clouds: Phaser.GameObjects.Image[] = [];
   private glints: Phaser.GameObjects.Rectangle[] = [];
   private shadows: Phaser.GameObjects.Image[] = [];
   private buoys: Phaser.GameObjects.Image[] = [];
@@ -102,6 +104,8 @@ export class FishScene extends Phaser.Scene {
     this.dark = this.add.rectangle(0, -SKY, VIEW.w, SKY + VIEW.h, 0x0b1638).setOrigin(0).setDepth(501);
     for (let i = 0; i < 140; i++) this.stars.push(this.add.rectangle(Math.round(rnd.frac() * VIEW.w), Math.round(i < 60 ? rnd.frac() * 66 : -rnd.frac() * 130), 1, 1, i % 4 ? 0xffffff : 0xffe9a0).setOrigin(0).setDepth(502).setData('t', rnd.frac() * 7));
     this.orb = this.add.image(0, 0, 'sun').setDepth(503);
+    for (const dark of [true, false]) for (let k = 0; k < 3; k++) this.textures.addCanvas(`cloud${k}${dark}`, drawCloud(k, dark));
+    for (let i = 0; i < 27; i++) this.clouds.push(this.add.image(0, 0, 'cloud0true').setOrigin(0).setDepth(0.5).setVisible(false));
     this.float = this.add.image(0, 0, 'float').setOrigin(0.5, 0.75).setDepth(600);
     this.rod = this.add.graphics().setDepth(610);
     this.hands = this.add.image(GRIP.x - 14, GRIP.y - 18, 'rod-hands').setOrigin(0).setDepth(611);
@@ -363,7 +367,7 @@ export class FishScene extends Phaser.Scene {
       const top = this.textures.getPixel(1, 0, key);
       if (top) this.sky.setFillStyle(top.color);
     }
-    this.drift.update(time, season);
+    this.drift.update(time, season, this.below ? 'sun' : this.farm.weather);
     this.step(Math.min(delta, 250) / 1000);
     this.drawSky(time);
     this.drawWater(time, delta);
@@ -380,8 +384,16 @@ export class FishScene extends Phaser.Scene {
   private drawSky(time: number): void {
     const hour = hourAt(this.farm.now()), { below } = this;
     this.ui.setClock(clockText(hour));
-    this.orb.setVisible(!below);
-    for (const s of this.stars) s.setVisible(!below);
+    // Neither the sun nor the stars get through a grey sky.
+    const { weather } = this.farm, grey = !below && weather !== 'sun' && weather !== 'heat';
+    this.orb.setVisible(!below && !grey);
+    for (const s of this.stars) s.setVisible(!below && !grey);
+    this.clouds.forEach((c, i) => {
+      c.setVisible(grey && weather !== 'fog');
+      if (!c.visible) return;
+      const w = VIEW.w + CLOUD.w, t = this.calm.matches ? 0 : (time / 1000) * (weather === 'storm' ? 14 : 3) * (0.8 + (i % 3) * 0.2);
+      c.setTexture(`cloud${i % 3}${weather !== 'snow'}`).setPosition(Math.round((((i * 0.383 * w - t) % w) + w) % w) - CLOUD.w, 30 - Math.floor(i / 3) * 24 - (i % 2) * 9);
+    });
     if (below) {
       this.light.setFillStyle(0xffffff);
       this.dark.setAlpha(0);

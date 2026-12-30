@@ -138,7 +138,8 @@ export class CraftScene extends Phaser.Scene {
     }
     place.marks?.(dt);
     this.paper.refresh();
-    this.drift.update(time, place.indoors ? undefined : farm.season);
+    if (place.indoors) this.drift.update(time, undefined);
+    else this.drift.update(time, farm.season, farm.weather);
     this.game.canvas.style.cursor = ui.busy ? 'default' : place.cursor;
   }
 }

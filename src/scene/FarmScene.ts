@@ -365,7 +365,7 @@ export class FarmScene extends Phaser.Scene {
     this.drawHover(time, delta);
     this.drawGuide();
     this.drawAmbience(time);
-    this.drift.update(time, this.season);
+    this.drift.update(time, this.season, this.farm.weather);
   }
 
   private plotCenter(p: number): { x: number; y: number } {
