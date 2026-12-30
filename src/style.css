@@ -436,6 +436,7 @@ input[type='range']::-moz-range-thumb { width: 16px; height: 26px; border: 3px s
 .chip.when { gap: 6px; }
 .sign-of { display: block; position: relative; }
 /* The weather sits on the corner of the season. */
+.sign-of:has(img + img) { margin-right: 4px; }
 .sign-of:has(img + img) img:first-child { translate: -4px -4px; }
 .sign-of img + img { position: absolute; right: -4px; bottom: -6px; }
 .skies small { display: block; }
@@ -473,6 +474,7 @@ header { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-in
   header { flex-wrap: nowrap; gap: 6px; padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); }
   header .chip, header button { min-height: 42px; min-width: 42px; padding: 2px 9px; justify-content: center; font-size: 20px; }
   .money .chip { gap: 6px; }
+  @media (max-width: 370px) { header { gap: 4px; } header .chip.when { padding-inline: 6px; } }
   .home { font-size: 30px; padding-bottom: 6px !important; }
   .home span, .bookish { display: none; }
   .seeds { bottom: max(6px, env(safe-area-inset-bottom)); max-width: calc(100% - 12px); padding: 4px; }

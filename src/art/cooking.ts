@@ -41,10 +41,12 @@ function line(c: Ctx, x0: number, y0: number, x1: number, y1: number, w: number,
 const mix = (a: string, b: string, k: number): string => `#${[1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('')}`;
 
 const ANY: Record<keyof typeof FREE, readonly string[]> = { 'any-vegetable': ['#f0801f', '#7cc444', '#e23b2a', '#e9b93c'], 'any-herb': ['#4fa53a'], 'any-fish': ['#f0d8c0'] };
+/** Nuts come to the kitchen without their shells. */
+const PEELED: Partial<Record<string, string>> = { 'chestnut': '#96592f', 'hazelnut': '#c98f4e', 'pine-nut': '#f0dcae' };
 /** The colours of everything that goes into a dish, one for each piece. */
 export function piecesOf(r: Recipe): string[] {
   return r.needs.flatMap(({ id, n }) => {
-    const all = isFree(id) ? ANY[id] : [isCropId(id) ? crop(id).color : isRawId(id) ? good(id).color : recipe(baseOf(id)).color];
+    const all = isFree(id) ? ANY[id] : [isCropId(id) ? crop(id).color : isRawId(id) ? PEELED[id] ?? good(id).color : recipe(baseOf(id)).color];
     return Array.from({ length: n }, (_, i) => all[i % all.length]);
   });
 }

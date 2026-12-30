@@ -322,6 +322,8 @@ const BAKE = { time: 3.6, low: 0.56, high: 0.76 };
 class Oven extends Strokes {
   readonly moves = 5;
   private dough = this.r.shape === 'loaf' || this.r.shape === 'pie';
+  /** The filling of a pie does not colour the dough. */
+  private paste = this.r.shape === 'pie' && !this.r.id.endsWith('cake') ? '#e2b45e' : this.r.color;
   private front!: HTMLCanvasElement;
   private order = mixed([0, 1, 2, 3, 4, 5, 6, 7]);
   /** Seconds since the last stroke, and since it is out again. */
@@ -369,7 +371,7 @@ class Oven extends Strokes {
     if (this.inside > 0.5 && this.back !== this.front) { this.back = this.front; c.drawImage(this.back, 0, 0); }
     if (this.back !== this.front) {
       const k = this.n / (this.moves - 1);
-      if (this.dough) drawDough(c, x, y, this.pull, r.color, k);
+      if (this.dough) drawDough(c, x, y, this.pull, this.paste, k);
       else drawTray(c, x, y, pieces, k);
       this.way();
       if (!this.dough && this.strokes && this.rest <= 0) drawBrush(c, x + hand.x, y + hand.y);
