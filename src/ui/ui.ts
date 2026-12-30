@@ -3,7 +3,7 @@ import { BUILDERS, BUILDING_NAMES, CHEST_COLS, DISH_BONUS, DISH_BONUS_AT, FASTER
 import { CROPS, crop, growMs, type Crop } from '../core/crops';
 import { FISH, HOURS_TEXT, LEGENDS_AT, isFishId, STRONG_TRAPS_AT, TANK, TANKS_AT, TRAPS_AT, TRAP_MS, TRAP_PRICE, WATERS, canBreed, fish, isWaterId, water, weightText, type WaterId } from '../core/fish';
 import type { Built, ChestId, Game } from '../core/game';
-import { hourAt } from '../core/clock';
+import { dayAt, hourAt } from '../core/clock';
 import { METALS } from '../core/gear';
 import { GOALS, GOAL_GROUPS, goal, type Goal, type GoalGroup } from '../core/goals';
 import { HARVEST, TOOLS } from '../core/harvest';
@@ -17,11 +17,12 @@ import { freshState, type AutoSave, fromText, toText } from '../core/save';
 import { BENCHES, CRAFTS, WATER, WOODS, WOODS_AT, bench, isMaterialId, material, wood, type BenchId, type MaterialId, type WoodId } from '../core/materials';
 import { FINDS, MINE, QUARRY, metres, mineRows } from '../core/rock';
 import { isOrder, type Animal, type Tile, type Trap } from '../core/state';
-import type { WeatherId } from '../core/weather';
+import { CROW } from '../core/surprise';
+import { weather, type WeatherId } from '../core/weather';
 import { animalImage } from '../art/animals';
 import { buildingImage } from '../art/buildings';
 import { cursorImage } from '../art/cursors';
-import { dogFace } from '../art/dog';
+import { dogFace, dogImage } from '../art/dog';
 import { FISH_PIC, fishImage } from '../art/fish';
 import { trapImage } from '../art/water';
 import { forgeImage } from '../art/forge';
@@ -73,7 +74,7 @@ const STRIPS = '.tabs, .stations, .recipes, .pantry, .goods';
 /** A phone on its side: there is no height to give away. */
 const LOW = window.matchMedia('(max-height: 520px)');
 const JOBS: Record<SiteJob, string> = { stones: 'Stones', beams: 'Beams', boards: 'Boards', roof: 'Roof', paint: 'Paint', lantern: 'Lantern' };
-type BookPage = 'howto' | 'goals' | 'crops' | 'animals' | 'fish' | 'dishes' | 'material' | 'tools' | 'finds';
+type BookPage = 'howto' | 'sky' | 'goals' | 'crops' | 'animals' | 'fish' | 'dishes' | 'material' | 'tools' | 'finds';
 
 /** Heads-up display, seed bar, messages and dialogs. All plain DOM on top of the canvas. */
 export class Ui {
@@ -133,7 +134,7 @@ export class Ui {
   private coin = coinIcon();
   private time = clockIcon();
   private seasonSign = h('span', { className: 'sign-of' }, icon(clockIcon(), 24));
-  private seasonChip = h('button', { className: 'chip when', onclick: () => { if (this.game.season === undefined) this.toast(`Seasons begin at farm level ${SEASONS_AT}`); else this.openSeasons(); } }, this.seasonSign, this.clock);
+  private seasonChip = h('button', { className: 'chip when', onclick: () => { if (this.game.season === undefined) this.toast(`Seasons begin at farm level ${SEASONS_AT}`); else this.openBook('sky'); } }, this.seasonSign, this.clock);
   private seasonKey = '';
   private marketTab: MarketTab = 'buy';
   private yardPick: MaterialId = 'plank';
@@ -223,6 +224,8 @@ export class Ui {
       hour: hourAt(game.now()),
       season: game.season ?? 0,
       herd: isPenId(view) ? game.state.pens[view].animals.length : view === 'pasture' && this.care.herd ? game.state.pens[this.care.herd].animals.length : 0,
+      weather: game.weather,
+      crow: game.perches.length > 0,
     };
   }
 
@@ -485,13 +488,14 @@ export class Ui {
   }
 
   private updateSeason(): void {
-    const { season, seasonLeft } = this.game;
-    const key = season === undefined ? '' : `${season}${Math.ceil(seasonLeft / 60_000)}`;
+    const { season, seasonLeft, weather: sky } = this.game;
+    const key = season === undefined ? '' : `${season}${sky}${Math.ceil(seasonLeft / 60_000)}`;
     if (key === this.seasonKey) return;
     this.seasonKey = key;
     if (season === undefined) return this.seasonSign.replaceChildren(icon(clockIcon(), 24));
-    this.seasonChip.title = `${SEASONS[season]}, ${SEASONS[(season + 1) % 4]} in ${duration(Math.ceil(seasonLeft / 60_000) * 60_000)}`;
-    this.seasonSign.replaceChildren(icon(seasonIcon(season), 24));
+    this.seasonChip.title = `${SEASONS[season]}, ${weather(sky).name.toLowerCase()}. ${SEASONS[(season + 1) % 4]} in ${duration(Math.ceil(seasonLeft / 60_000) * 60_000)}`;
+    // A sunny day is nothing to talk about.
+    this.seasonSign.replaceChildren(icon(seasonIcon(season), 24), ...(sky === 'sun' ? [] : [icon(weatherIcon(sky), 20)]));
   }
 
   /** What can be sown right now: goods from the silo, and trees. */
@@ -1179,7 +1183,9 @@ export class Ui {
       ...CRAFTS.filter((c) => c.level === level && c.level > bench(c.bench).level).map((c) => gain(itemIcon(c.id), material(c.id).name)),
       ...METALS.filter((m, i) => i && m.level === level).map((m) => gain(gearIcon('pickaxe', METALS.indexOf(m)), `${m.name} tools`)),
       ...(level === ORDERS_FARM ? [gain(noteIcon(), 'Orders')] : []),
-      ...(level === SEASONS_AT ? [gain(seasonIcon(0), 'Seasons')] : []),
+      ...(level === DOG_AT ? [gain(dogImage(0, { puppy: true, sit: true }), 'Dog and pasture')] : []),
+      ...(level === SEASONS_AT ? [gain(seasonIcon(0), 'Seasons'), gain(weatherIcon('rain'), 'Weather')] : []),
+      ...(level === CROW.farm ? [gain(crowImage(), 'Crows')] : []),
       ...(Object.keys(BUILDING_NAMES) as BuildingId[]).filter((b) => UPGRADES[b][0].level === 1 && UPGRADES[b][0].farm === level).map((b) => gain(buildingImage(b, 1), BUILDING_NAMES[b])),
       ...BUILDERS.filter((b) => b.farm === level).map(() => gain(hammerIcon(), 'Builder for hire')),
     ];
@@ -1258,26 +1264,25 @@ export class Ui {
   }
 
   /** What grows and what bites in each season. */
-  private openSeasons(): void {
-    const { game } = this;
-    if (game.season === undefined) return;
-    this.calendar = game.season;
-    this.show(() => SEASONS[this.calendar], () => {
-      const s = this.calendar, crops = CROPS.filter((c) => game.isUnlocked(c) && c.seasons.includes(s)), fishes = FISH.filter((f) => f.id in game.state.caught && f.seasons.includes(s) && f.seasons.length < 4);
-      const list = (all: readonly { id: string }[]): HTMLElement => h('div', { className: 'cards small' }, ...all.map((k) => h('div', { className: 'card', title: nameOf(k.id) }, icon(itemIcon(k.id), 40))));
-      return [
-        h('div', { className: 'tabs' }, ...ALL_YEAR.map((k) => {
-          const b = this.button(`season-${k}`, null, () => { this.calendar = k; this.redraw?.(); });
-          b.append(icon(seasonIcon(k), 24), h('span', {}, SEASONS[k]));
-          b.setAttribute('aria-pressed', String(k === s));
-          return b;
-        })),
-        h('div', { className: 'row between' }, h('h3', {}, 'Grows outside'), h('span', { className: 'price' }, icon(this.time, 18), s === game.season ? this.liveText(() => `${duration(Math.ceil(game.seasonLeft / 60_000) * 60_000)} left`) : this.liveText(() => `in ${duration(Math.ceil((game.seasonLeft + ((s - game.season! + 3) % 4) * SEASON_MS) / 60_000) * 60_000)}`))),
-        list(crops),
-        fishes.length > 0 && h('h3', {}, 'Bites now, but not all year'),
-        fishes.length > 0 && list(fishes),
-      ];
-    });
+  private skyPages(): Child[] {
+    const { game } = this, s = this.calendar, today = dayAt(game.now());
+    const crops = CROPS.filter((c) => game.isUnlocked(c) && c.seasons.includes(s)), fishes = FISH.filter((f) => f.id in game.state.caught && f.seasons.includes(s) && f.seasons.length < 4);
+    const list = (all: readonly { id: string }[]): HTMLElement => h('div', { className: 'cards small' }, ...all.map((k) => h('div', { className: 'card', title: nameOf(k.id) }, icon(itemIcon(k.id), 40))));
+    const sky = (id: WeatherId, ...when: Child[]): HTMLElement => h('div', { className: 'entry' }, icon(weatherIcon(id), 50), h('div', {}, h('small', {}, ...when), h('b', {}, weather(id).name), h('p', {}, weather(id).text)));
+    this.live.push(() => { if (dayAt(game.now()) !== today) this.redraw?.(); });
+    return [
+      h('div', { className: 'entries skies' }, sky(game.weather, 'Today'), sky(game.forecast, 'Tomorrow, in ', this.liveText(this.care.tomorrow))),
+      h('div', { className: 'tabs' }, ...ALL_YEAR.map((k) => {
+        const b = this.button(`season-${k}`, null, () => { this.calendar = k; this.redraw?.(); });
+        b.append(icon(seasonIcon(k), 24), h('span', {}, SEASONS[k]));
+        b.setAttribute('aria-pressed', String(k === s));
+        return b;
+      })),
+      h('div', { className: 'row between' }, h('h3', {}, 'Grows outside'), h('span', { className: 'price' }, icon(this.time, 18), s === game.season ? this.liveText(() => `${duration(Math.ceil(game.seasonLeft / 60_000) * 60_000)} left`) : this.liveText(() => `in ${duration(Math.ceil((game.seasonLeft + ((s - game.season! + 3) % 4) * SEASON_MS) / 60_000) * 60_000)}`))),
+      list(crops),
+      fishes.length > 0 && h('h3', {}, 'Bites now, but not all year'),
+      fishes.length > 0 && list(fishes),
+    ];
   }
 
   private openFarmhouse(): void {
@@ -1692,12 +1697,14 @@ export class Ui {
     if (page) this.page = page;
     // It opens where the player is.
     const { game, view } = this;
-    if (view !== null) this.how = typeof view === 'number' ? 'field' : isSiteId(view) ? 'site' : isBenchId(view) ? 'shop' : isCraftId(view) ? 'yard' : isPenId(view) ? 'animals' : 'water';
+    if (game.season !== undefined) this.calendar = game.season;
+    else if (this.page === 'sky') this.page = 'howto';
+    if (view !== null) this.how = typeof view === 'number' ? 'field' : view === 'pasture' ? 'animals' : isSiteId(view) ? 'site' : isBenchId(view) ? 'shop' : isCraftId(view) ? 'yard' : isPenId(view) ? 'animals' : 'water';
     else if (this.room === 'farmhouse') this.how = 'kitchen';
-    const pages = { howto: () => this.howTo(), goals: () => this.goalPages(), crops: () => this.cropPages(), animals: () => this.animalPages(), fish: () => this.fishPages(), dishes: () => this.dishPages(), material: () => this.yard.materialPages(), tools: () => this.toolPages(), finds: () => this.yard.findPages() };
+    const pages = { howto: () => this.howTo(), sky: () => this.skyPages(), goals: () => this.goalPages(), crops: () => this.cropPages(), animals: () => this.animalPages(), fish: () => this.fishPages(), dishes: () => this.dishPages(), material: () => this.yard.materialPages(), tools: () => this.toolPages(), finds: () => this.yard.findPages() };
     this.show(() => 'Farm Book', () => [
       this.tabs([
-        ['howto', 'How to'], ['crops', 'Crops', `${CROPS.filter((c) => game.isUnlocked(c)).length}/${CROPS.length}`], ['animals', 'Animals', `${PENS.filter((p) => game.level >= UPGRADES[p.id][0].farm).length}/${PENS.length}`],
+        ['howto', 'How to'], ...(game.season === undefined ? [] : [['sky', 'Weather'] as const]), ['crops', 'Crops', `${CROPS.filter((c) => game.isUnlocked(c)).length}/${CROPS.length}`], ['animals', 'Animals', `${PENS.filter((p) => game.level >= UPGRADES[p.id][0].farm).length}/${PENS.length}`],
         ['fish', 'Fish', `${Object.keys(game.state.caught).length}/${FISH.length}`], ['dishes', 'Dishes', `${DISHES.filter((r) => game.knows(r)).length}/${DISHES.length}`], ['material', 'Material'], ['tools', 'Tools'],
         ['finds', 'Finds', `${Object.keys(game.state.finds).length}/${FINDS.length}`], ['goals', 'Achievements', `${game.state.reached.length}/${GOALS.length}`],
       ], this.page, (t) => { this.page = t; }),
@@ -1895,7 +1902,7 @@ export class Ui {
         tile(bookIcon(), 'Farm Book', () => this.openBook('howto')),
         tile(this.gem, 'Achievements', () => this.openBook('goals'), game.claims.length ? `${game.claims.length} to collect` : `${game.state.reached.length}/${GOALS.length}`),
         hasBoard(game.level) && tile(noteIcon(), 'Orders', () => this.openOrders(), game.ordersReady ? `${game.ordersReady} ready` : ''),
-        game.season !== undefined && tile(seasonIcon(game.season), 'Seasons', () => this.openSeasons(), SEASONS[game.season]),
+        game.season !== undefined && tile(weatherIcon(game.weather), 'Weather', () => this.openBook('sky'), SEASONS[game.season]),
         tile(speakerIcon(!mute && all > 0), 'Sound', () => this.openSound(), mute ? 'Off' : ''),
         tile(buildingImage('barn', 1), 'Saved game', () => this.openSaves())),
       h('div', { className: 'row between' },

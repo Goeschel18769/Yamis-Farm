@@ -1,3 +1,4 @@
+import { DOG_AT, LOVE } from '../core/animals';
 import { LEFTOVER, SWAP_MS, UPGRADES } from '../core/balance';
 import { CROPS, crop } from '../core/crops';
 import { TANK, TRAP_MS } from '../core/fish';
@@ -5,13 +6,16 @@ import { MORE_AT } from '../core/gear';
 import { REGROW_MS, SAPLING_MS, STONES, WATER, WOODS, WOODS_AT, bench, craft, wood } from '../core/materials';
 import { FIND_GEMS, LAKE, LAMP, MINE, OIL, QUARRY, STOP, metres } from '../core/rock';
 import { SEASONS_AT, SEASON_MS } from '../core/seasons';
+import { CROW } from '../core/surprise';
 import { animalImage } from '../art/animals';
 import { buildingImage } from '../art/buildings';
 import { cursorImage } from '../art/cursors';
+import { dogImage } from '../art/dog';
 import { fishImage } from '../art/fish';
-import { bookIcon, clockIcon, cropIcon, findImage, gearIcon, gemIcon, hammerIcon, itemIcon, jobIcon, lanternIcon, noteIcon, placeIcon, seasonIcon, shovelIcon, speakerIcon, starIcon, toolPicture } from '../art/icons';
+import { bookIcon, clockIcon, cropIcon, findImage, gearIcon, gemIcon, hammerIcon, heartIcon, itemIcon, jobIcon, lanternIcon, noteIcon, placeIcon, seasonIcon, shovelIcon, speakerIcon, starIcon, toolPicture, weatherIcon } from '../art/icons';
 import { kilnImage } from '../art/kiln';
 import { mineImage, quarryImage } from '../art/rock';
+import { crowImage, giantImage } from '../art/surprise';
 import { trapImage } from '../art/water';
 import { woodsImage } from '../art/woods';
 import { duration, h, hinted, icon } from './dom';
@@ -37,6 +41,8 @@ const PAGES: Record<HowGroup, () => HTMLElement[]> = {
     entry(cropIcon(crop('peas')), 'Good Soil', 'Whatever grows after peas or soybeans gives one more.', ...crops('peas', 'soybean')),
     entry(toolPicture('axe'), 'New Land', 'It is overgrown at first. Click stumps, rocks and bushes a few times. They leave logs, stones and compost.'),
     entry(cropIcon(crop('apple')), 'Trees', 'Buy a sapling once. It stays and bears fruit again and again.'),
+    entry(giantImage(), 'Giant Pumpkins', `Four ripe pumpkins in a square sometimes grow into one. Click it until it falls open. It gives twice as much.`),
+    entry(crowImage(), 'Crows', `From farm level ${CROW.farm}, and they eat nothing. Click one while it pecks in the soil: it leaves feathers, or something shiny.`),
     entry(shovelIcon(), 'Shovel', 'Digs up a plant. Nothing comes back.'),
     entry(seasonIcon(0), 'Seasons', `They begin at farm level ${SEASONS_AT} and last ${duration(SEASON_MS)} each. Outside you can only sow what is in season. What already grows still ripens. Trees rest until their time comes.`),
     entry(buildingImage('greenhouse', 1), 'Greenhouse', `From farm level ${UPGRADES.greenhouse[0].farm}. Everything grows inside all year, trees as well.`),
@@ -79,6 +85,9 @@ const PAGES: Record<HowGroup, () => HTMLElement[]> = {
     entry(cursorImage('shears'), 'Wool', 'Press and sweep over the sheep.'),
     entry(itemIcon('truffle'), 'Truffles', 'Dig where the pig has found something.'),
     entry(itemIcon('honey'), 'Honey', 'Drag the frames up out of the hive.'),
+    entry(dogImage(), 'Pasture', `From farm level ${DOG_AT}. Your dog runs after the pointer, and the herd runs away from the dog. Bring them all through the gate, once a farm day. What they eat out there saves one meal, and quick work brings up to three compost.`),
+    entry(cursorImage('brush'), 'Brush', 'Press and stroke over an animal until it shines, once a farm day.'),
+    entry(heartIcon(), 'Hearts', `Pasture and brush bring half a heart each. Every heart makes ${LOVE * 200}% more milk, eggs or wool, and none is ever lost.`),
     entry(buildingImage('butcher', 1), 'Butcher', 'Takes fully grown animals. With every level he uses more of them: hides, bones, and at last the liver, heart and kidneys.'),
     entry(itemIcon('leather'), 'Leather', 'Tanned from hides in his workshop. Silo, barn and stables need it from level 6 on.'),
   ],
@@ -98,11 +107,12 @@ const PAGES: Record<HowGroup, () => HTMLElement[]> = {
   farm: () => [
     entry(buildingImage('oak', 3), 'Old Oak', 'Gifts on its altar raise the farm level. That brings new crops, dishes and land. No building can be higher than the farm level.'),
     entry(buildingImage('market', 1), 'Market', 'Buying costs twice what selling brings. Empty shelves fill up again within two hours. From farm level 4 on, crops are dearer out of season, and selling a lot of the same lowers its price for a while. Dishes always keep theirs.'),
+    entry(weatherIcon('rain'), 'Weather', `From farm level ${SEASONS_AT}, and every farm day has its own. Rain and snow water your fields, fog brings rare fish, a storm leaves wood at your door, and bees like it hot. This book knows what comes tomorrow.`),
     entry(noteIcon(), 'Orders', `The village pays more than the market. An order never runs out. Every tenth one brings a present. Send away what you do not like, and another comes after ${duration(SWAP_MS)}.`),
     entry(buildingImage('barn', 1), 'Silo and barn', 'The silo keeps crops, the barn everything from the kitchen and the animals. Click or drag stacks. Right click takes half, or puts down one.'),
     entry(gemIcon(), 'Gems', 'Achievements bring them. There is nothing to buy with them yet, so just collect them.'),
     entry(speakerIcon(true), 'Sound', 'In the menu: a slider for everything, for music, for sounds and for nature.'),
-    entry(bookIcon(), 'Keys', 'O Oak, F Farmhouse, L Woods (logs), P Workshop (planks), Q Quarry and Mine, J Jetty, G Greenhouse, R Orders, I Silo, B Barn, M Market, H this book, T achievements, N sound on or off, Esc back. In the field: 1 to 9 crops, 0 shovel, E seed drill, arrows to the next plot.'),
+    entry(bookIcon(), 'Keys', 'O Oak, F Farmhouse, L Woods (logs), P Workshop (planks), Q Quarry and Mine, J Jetty, K Pasture, G Greenhouse, R Orders, I Silo, B Barn, M Market, H this book, T achievements, N sound on or off, Esc back. In the field: 1 to 9 crops, 0 shovel, E seed drill, arrows to the next plot.'),
   ],
 };
 export const howTo = (group: HowGroup): HTMLElement[] => PAGES[group]();

@@ -198,7 +198,8 @@ dialog.narrow { width: min(460px, calc(100% - 16px)); }
 .row.fill { flex-wrap: nowrap; align-items: center; }
 .row.fill .xp { flex: 1; height: 20px; }
 .empty { padding: 20px 0; text-align: center; }
-dialog.book { width: min(960px, calc(100% - 24px)); }
+dialog.book { width: min(980px, calc(100% - 24px)); }
+.book .content > .tabs:first-child button { padding-inline: 11px; }
 .book .content { height: min(600px, calc(100vh - 120px)); align-content: start; }
 .entries { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 10px; }
 .entry { display: grid; grid-template-columns: 56px 1fr; gap: 12px; align-items: center; padding: 10px 14px 12px; border: 3px solid var(--edge); }
@@ -409,7 +410,11 @@ input[type='range']::-moz-range-thumb { width: 16px; height: 26px; border: 3px s
 .money { display: flex; }
 .money > * + * { margin-left: -3px; }
 .chip.when { gap: 6px; }
-.sign-of { display: block; }
+.sign-of { display: block; position: relative; }
+/* The weather sits on the corner of the season. */
+.sign-of:has(img + img) img:first-child { translate: -4px -4px; }
+.sign-of img + img { position: absolute; right: -4px; bottom: -6px; }
+.skies small { display: block; }
 .home { display: flex; gap: 6px; align-items: center; }
 .store { position: relative; }
 .store .xp { display: none; }

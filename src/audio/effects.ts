@@ -41,7 +41,7 @@ const bark = (d: Desk, t: number, f: number, vol: number): void => {
   tone(d, t, { from: about(f, 0.06), to: f * 0.62, len: 0.11, vol, type: 'sawtooth', soft: 1_500, attack: 0.008 });
   hiss(d, t, { len: 0.07, vol: vol * 0.7, from: f * 3.2, q: 1.1, attack: 0.006 });
 };
-const caw = (d: Desk, t: number, vol: number): void => {
+export const caw = (d: Desk, t: number, vol: number): void => {
   tone(d, t, { from: about(520, 0.05), to: 400, len: 0.24, vol, type: 'sawtooth', soft: 1_900, attack: 0.02, shake: [34, 0.12] });
   hiss(d, t, { len: 0.22, vol: vol * 0.5, from: 1_500, to: 1_000, q: 1.6, attack: 0.02 });
 };
@@ -111,7 +111,7 @@ export const EFFECTS: Record<EffectId, Effect> = {
   flutter: (d, t) => flutter(d, t, 0.13),
   crow: (d, t) => { caw(d, t, 0.08); flutter(d, t + 0.1, 0.13); notes(d, t + 0.3, [79, 86], 0.07, 0.07, 0.3); },
   thud: (d, t) => { tone(d, t, { from: about(170, 0.06), to: 85, len: 0.16, vol: 0.3 }); hiss(d, t, { len: 0.07, vol: 0.16, from: about(900, 0.2), q: 0.8 }); },
-  giant: (d, t) => { for (let k = 0; k < 5; k++) tone(d, t + k * 0.05, { from: about(210, 0.25), to: 110, len: 0.08, vol: 0.13, type: 'sawtooth', soft: 800 }); tone(d, t + 0.24, { from: 130, to: 46, len: 0.35, vol: 0.4 }); splash(d, t + 0.26, 0.16, 0.25); notes(d, t + 0.5, [67, 72, 76, 79, 84], 0.08, 0.1, 0.5); },
+  giant: (d, t) => { for (let k = 0; k < 5; k++) tone(d, t + k * 0.05, { from: about(210, 0.25), to: 110, len: 0.08, vol: 0.13, type: 'sawtooth', soft: 800 }); tone(d, t + 0.24, { from: 130, to: 46, len: 0.35, vol: 0.32 }); splash(d, t + 0.26, 0.16, 0.25); notes(d, t + 0.5, [67, 72, 76, 79, 84], 0.08, 0.1, 0.5); },
   animal: (d, t) => { coin(d, t, 0.08); hiss(d, t + 0.1, { len: 0.2, vol: 0.05, from: 900, q: 0.7, attack: 0.05 }); },
   butcher: (d, t) => { knock(d, t, 240, 0.18); knock(d, t + 0.2, 240, 0.16); },
   breed: (d, t) => notes(d, t, [76, 79, 83, 88], 0.12, 0.08, 0.6),

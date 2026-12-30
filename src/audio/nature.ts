@@ -1,7 +1,8 @@
 import type { Season } from '../core/seasons';
 import type { PenId } from '../core/animals';
 import type { WaterId } from '../core/fish';
-import { VOICES } from './effects';
+import { sinceBolt, type WeatherId } from '../core/weather';
+import { VOICES, caw } from './effects';
 import { hiss, noiseOf, tone, type Desk } from './synth';
 
 /** Where the player listens. */
@@ -12,6 +13,9 @@ export interface Scene {
   season: Season;
   /** How many animals stand in the pen that is open. */
   herd: number;
+  weather: WeatherId;
+  /** Whether a crow sits around here. */
+  crow: boolean;
 }
 
 const between = (a: number, b: number): number => a + Math.random() * (b - a);
@@ -53,6 +57,20 @@ function pebbles(d: Desk, t: number): void {
 }
 const crackle = (d: Desk, t: number): void => hiss(d, t, { len: 0.02, vol: between(0.02, 0.09), from: between(1_500, 4_500), q: 2 });
 const bubble = (d: Desk, t: number): void => tone(d, t, { from: between(180, 320), to: between(400, 600), len: 0.09, vol: 0.04 });
+/** Single drops that are heard among all the others. */
+function patter(d: Desk, t: number): void {
+  for (let k = 0; k < 4; k++) hiss(d, t + k * between(0.03, 0.09), { len: 0.02, vol: between(0.02, 0.06), from: between(1_400, 3_800), q: 2.5 });
+}
+/** Far away, so it only rolls. */
+export function thunder(d: Desk, t: number): void {
+  hiss(d, t, { len: 0.6, vol: 0.2, from: 700, to: 160, q: 0.7, attack: 0.05 });
+  for (const [at, len, vol] of [[0.05, 1.6, 1.7], [0.7, 1.9, 1.3], [1.6, 2.4, 0.9]]) hiss(d, t + at + between(0, 0.2), { len, vol, from: between(130, 190), to: 55, type: 'lowpass', q: 0.4, attack: len * 0.18 });
+}
+/** Little singers that only come out in the heat. */
+function cicada(d: Desk, t: number): void {
+  const f = between(4_300, 5_200), vol = between(0.006, 0.014), len = between(1.6, 3.2);
+  tone(d, t, { from: f, len, vol, attack: len * 0.4, shake: [38, 0.05] });
+}
 function wave(d: Desk, t: number): void {
   hiss(d, t, { len: 6, vol: 0.09, from: 900, to: 380, q: 0.4, attack: 2.4 });
 }
@@ -87,11 +105,15 @@ class Bed {
 export class Nature {
   private wind: Bed;
   private stream: Bed;
+  private rain: Bed;
+  /** When the last lightning was, that is heard already. */
+  private bolt = 0;
   private due: Record<string, number> = {};
 
   constructor(private desk: Desk) {
     this.wind = new Bed(desk, 'lowpass', 420, 0.6, 0.45, 0.07);
     this.stream = new Bed(desk, 'bandpass', 1_100, 0.5, 0.2, 0.23);
+    this.rain = new Bed(desk, 'bandpass', 2_500, 0.35, 0.12, 0.11);
   }
 
   /** Lets something happen again and again, after a random time in seconds. */
@@ -104,20 +126,32 @@ export class Nature {
     this.due[name] = t + between(min, max);
   }
 
-  tick({ spot, hour, season, herd }: Scene): void {
+  tick({ spot, hour, season, herd, weather, crow }: Scene): void {
     const { ctx } = this.desk, inside = spot === 'kitchen' || spot === 'glass' || spot === 'forge', below = spot === 'mine' || spot === 'cave';
     const day = hour > 5.5 && hour < 19.5, dawn = hour > 5 && hour < 9, night = hour < 5 || hour > 20.5, cold = season === 3;
-    this.wind.set(below ? 0.02 : [0.05, 0.035, 0.09, 0.13][season] * (inside ? 0.3 : spot === 'woods' ? 1.6 : 1), ctx);
+    const storm = weather === 'storm', wet = !cold && (storm || weather === 'rain'), still = weather === 'fog' || weather === 'heat' || weather === 'snow';
+    this.wind.set(below ? 0.02 : [0.05, 0.035, 0.09, 0.13][season] * (inside ? 0.3 : spot === 'woods' ? 1.6 : 1) * (storm ? 2.4 : still ? 0.5 : 1), ctx);
+    this.rain.set(!wet || below ? 0 : (storm ? 0.075 : 0.05) * (spot === 'glass' ? 1.1 : inside ? 0.35 : 1), ctx);
     this.stream.set(spot === 'river' ? 0.11 : spot === 'pond' || spot === 'tanks' || spot === 'cave' ? 0.018 : spot === 'sea' ? 0.03 : 0, ctx);
     const air = spot !== 'kitchen' && spot !== 'forge' && !below;
-    this.now('bird', dawn ? 1.2 : 3, dawn ? 4 : cold ? 30 : 11, air && day && spot !== 'sea', bird);
-    this.now('bird2', 4, 16, air && day && !cold && spot !== 'sea', bird);
-    this.now('bird3', 1.5, 7, spot === 'woods' && day && !cold, bird);
-    this.now('pecker', 9, 28, spot === 'woods' && day, woodpecker);
-    this.now('cricket', 1.6, 4, air && night && !cold, cricket);
-    this.now('cricket2', 2.4, 6, air && night && season === 1, cricket);
-    this.now('owl', 25, 70, air && night && season >= 2, owl);
-    this.now('frog', 3, 9, spot === 'pond' && !day && season < 2, frog);
+    // Hardly a bird sings in the rain, and nobody at all in a storm.
+    this.now('bird', wet || cold ? 14 : dawn ? 1.2 : 3, wet || cold ? 34 : dawn ? 4 : 11, air && day && spot !== 'sea' && !storm, bird);
+    this.now('bird2', 4, 16, air && day && !cold && !wet && !still && spot !== 'sea', bird);
+    this.now('bird3', 1.5, 7, spot === 'woods' && day && !cold && !wet, bird);
+    this.now('pecker', 9, 28, spot === 'woods' && day && !wet && !storm, woodpecker);
+    this.now('cricket', 1.6, 4, air && night && !cold && !wet, cricket);
+    this.now('cricket2', 2.4, 6, air && night && season === 1 && !wet, cricket);
+    this.now('cicada', 2.5, 7, air && day && weather === 'heat', cicada);
+    this.now('owl', 25, 70, air && night && season >= 2 && !storm, owl);
+    this.now('frog', 3, 9, spot === 'pond' && (!day || weather === 'rain') && season < 2, frog);
+    this.now('patter', 0.15, 0.7, wet && !below, patter);
+    this.now('caw', 9, 24, crow && (spot === 'farm' || spot === 'field'), (d, t) => caw(d, t, 0.03));
+    // Light is faster than sound.
+    const now = performance.now(), ago = sinceBolt(now);
+    if (storm && !cold && !below && ago > 1_100 && ago < 2_600 && now - ago - this.bolt > 1_000) {
+      this.bolt = now - ago;
+      thunder(this.desk, ctx.currentTime + 0.02);
+    }
     this.now('drip', 1.5, 6, spot === 'pond' || spot === 'tanks' || spot === 'glass' || below, drip);
     this.now('drip2', 0.8, 4, spot === 'cave', drip);
     this.now('pebbles', 8, 26, below, pebbles);

@@ -78,7 +78,7 @@ export class Care {
             b.setAttribute('aria-pressed', String(i === collar));
             return b;
           })))),
-        h('div', { className: 'row between foot' }, h('p', {}, first ? 'It brings your animals to the pasture, where they find food on their own.' : ''),
+        h('div', { className: 'row between foot' }, h('p', {}, first ? 'It takes your animals out to the pasture.' : ''),
           ui.button('keep', first ? 'Welcome home' : 'Done', () => { if (first) { kept = true; keep(); } ui.close(); })),
       ];
     }, undefined, () => {
