@@ -7,6 +7,7 @@ import { cursor, type CursorId } from '../art/cursors';
 import { clockIcon, cropIcon, itemIcon } from '../art/icons';
 import { PUMP, drawDrop, drawPump, drawRichSoil, drawWeed, drawWetSoil, drawWildGround, drawWildThing } from '../art/land';
 import { dress } from '../art/seasons';
+import { GIANT_PIC, drawGiant } from '../art/surprise';
 import { METAL, drawCan, heldTool, type HeldTool } from '../art/tools';
 import { GLASS_PLOTS, PLOT_COLS, PLOT_COUNT, PLOT_ROWS, TILES_PER_PLOT, TILE_COUNT, isGlassPlot } from '../core/balance';
 import { crop, growMs, type Crop } from '../core/crops';
@@ -18,6 +19,7 @@ import { SEASONS, type Season } from '../core/seasons';
 import { ownsPlot } from '../core/state';
 import { TOUCH, duration, h } from '../ui/dom';
 import type { Ui } from '../ui/ui';
+import { Crow } from './Crow';
 import { Drift } from './Drift';
 import { clockText, hourAt, tintAt } from './daylight';
 import { PlotSign } from './PlotSign';
@@ -33,6 +35,7 @@ type Dir = keyof typeof DIRS;
 
 /** What clears new land. Bushes are torn out by sweeping over them. */
 const CLEARS: Record<WildKind, (HeldTool & GearId) | undefined> = { stump: 'axe', rock: 'pickaxe', bush: undefined };
+const PULP = ['#ffd23a', '#f07a1c', '#fff0b8'];
 const CHIPS: Record<WildKind, string[]> = { stump: ['#f0d2a0', '#8a5a35', '#c99560'], rock: ['#dfe3dc', '#8f948d', '#b4b9b1'], bush: ['#8fce4e', '#3f822f', '#e8452a'] };
 /** How far to sweep through a bush before it gives way, in art pixels. */
 const TEAR = 9;
@@ -67,6 +70,8 @@ export class FieldScene extends Phaser.Scene {
   private look = '';
   private season: Season | undefined;
   private drift!: Drift;
+  private crow!: Crow;
+  private giants: Phaser.GameObjects.Image[] = [];
   private bodies: Phaser.GameObjects.Image[] = [];
   private parts: Phaser.GameObjects.Image[][] = [];
   private hover!: Phaser.GameObjects.Rectangle;
@@ -112,6 +117,7 @@ export class FieldScene extends Phaser.Scene {
     }
     for (let i = 0; i < TILES_PER_PLOT; i++) this.drops.push(this.add.image(0, 0, 'c-drop').setOrigin(0).setDepth(7000).setVisible(false));
     for (let i = 0; i < TILE_COUNT / TILES_PER_PLOT; i++) this.pumps.push(this.add.image(0, 0, 'c-pump0').setOrigin(PUMP.x / PUMP.w, PUMP.y / PUMP.h).setVisible(false));
+    this.crow = new Crow(this, this.farm, this.ui, this.calm, (i) => { const { x, y } = closeTilePos(i); return { x: x + 20, y: y + CTILE + 1 }; });
     this.can = this.add.image(0, 0, this.canTexture(0)).setOrigin(0).setVisible(false);
     this.stream = this.add.rectangle(0, 0, 2, 10, 0xa9e2ea).setOrigin(0).setVisible(false);
     this.hover = this.add.rectangle(0, 0, CTILE, CTILE).setOrigin(0).setStrokeStyle(1, 0xfff4d6).setDepth(9).setVisible(false);
@@ -223,7 +229,7 @@ export class FieldScene extends Phaser.Scene {
 
   private left(i: number): { crop: Crop; parts: number[] } | undefined {
     const t = this.farm.state.tiles[i];
-    if (!t || !this.farm.isRipe(i)) return undefined;
+    if (!t || !this.farm.isRipe(i) || this.farm.giantAt(i)) return undefined;
     const c = crop(t.crop);
     return { crop: c, parts: Array.from({ length: HARVEST[c.plant].parts }, (_, k) => k).filter((k) => !((t.picked ?? 0) & (1 << k))) };
   }
@@ -263,6 +269,9 @@ export class FieldScene extends Phaser.Scene {
     const t = tile === undefined ? null : this.farm.state.tiles[tile];
     const thing = tile === undefined ? null : this.farm.state.wild[tile];
 
+    if (this.crow.on(at, this.plot)) return this.grab(at);
+    const giant = this.giantOn(at);
+    if (giant) return this.open(giant);
     if (tile !== undefined && thing) {
       if (thing === 'bush') this.stroke = { kind: 'tear', last: at, way: 0 };
       return this.hack(tile, thing);
@@ -419,15 +428,63 @@ export class FieldScene extends Phaser.Scene {
     if (r.ok) this.filling = { at: this.time.now, from };
   }
 
+  /** One swing of a tool, standing at a point. */
+  private swing(tool: HeldTool & GearId, x: number, y: number): void {
+    if (this.calm.matches) return;
+    const metal = this.farm.metal(tool), held = heldTool(tool, METAL[metal]), look = `c-${tool}${metal}`;
+    if (!this.textures.exists(look)) this.textures.addCanvas(look, held.el);
+    const img = this.add.image(x, y, look).setOrigin((held.x + 0.5) / held.el.width, 1).setDepth(8002).setRotation(0.75);
+    this.tweens.add({ targets: img, rotation: -0.55, duration: 85, ease: 'Quad.in', onComplete: () => this.tweens.add({ targets: img, rotation: 0.1, alpha: 0, delay: 70, duration: 130, onComplete: () => img.destroy() }) });
+  }
+
+  /** Where a giant pumpkin stands: over four tiles. */
+  private giantSpot(tiles: readonly number[]): Point {
+    const { x, y } = closeTilePos(tiles[0]);
+    return { x: x + CTILE + CPLOT.tileGapX / 2, y: y + CTILE * 2 + CPLOT.tileGapY - 3 };
+  }
+
+  /** The tiles of a giant pumpkin at a point. It is round, and covers the gaps between them as well. */
+  private giantOn(p: Point): readonly number[] | undefined {
+    const [a, , b] = this.tilesInReach(), giant = this.farm.giantAt(a) ?? this.farm.giantAt(b);
+    if (!giant) return undefined;
+    const { x, y } = this.giantSpot(giant.tiles);
+    return ((p.x - x) / 34) ** 2 + ((p.y - y + 26) / 30) ** 2 < 1 ? giant.tiles : undefined;
+  }
+
+  /** A stroke of the axe. The last one opens the pumpkin. */
+  private open(tiles: readonly number[]): void {
+    const { farm, ui } = this, key = `giant${tiles[0]}`, n = (this.hits.get(key) ?? 0) + 1, { x, y } = this.giantSpot(tiles), last = n >= farm.giantHits;
+    this.swing('axe', x + 27, y - 12);
+    this.splash(x + 7, y - 36, PULP, last ? 30 : 10);
+    if (!last) {
+      this.hits.set(key, n);
+      ui.sound.play('thud');
+      const img = this.giants[Math.floor(tiles[0] / TILES_PER_PLOT)];
+      if (img && !this.calm.matches) this.tweens.add({ targets: img, scaleX: { from: 1.03, to: 1 }, scaleY: { from: 0.97, to: 1 }, duration: 110 });
+      return;
+    }
+    const r = farm.openGiant(tiles[0]);
+    if (!r.ok) return ui.toast(r.reason);
+    this.hits.delete(key);
+    for (const i of tiles) this.burst(i, 0, ['#5fae3c', ...PULP], 10);
+    const top = this.toScreen(x, y - 50);
+    ui.float(top.x, top.y, cropIcon(crop('pumpkin')), `+${r.amount}`);
+    ui.showGiant(r.kg, r.record);
+  }
+
+  /** Reaches for the crow. */
+  private grab(at: Point): void {
+    const r = this.crow.grab();
+    if (!r) return;
+    this.splash(at.x, at.y, ['#3a3946', '#5c5b6c', '#23222b'], 12);
+    const top = this.toScreen(at.x, at.y - 14);
+    this.ui.float(top.x, top.y, r.gems ? this.ui.gem : itemIcon('feathers'), `+${r.gems || r.feathers}`);
+  }
+
   /** A swing at something that stands on new land. The last one clears it away. */
   private hack(tile: number, kind: WildKind): void {
     const key = `wild${tile}`, n = (this.hits.get(key) ?? 0) + 1, { x, y } = closeTilePos(tile), tool = CLEARS[kind];
-    if (tool && !this.calm.matches) {
-      const metal = this.farm.metal(tool), held = heldTool(tool, METAL[metal]), look = `c-${tool}${metal}`;
-      if (!this.textures.exists(look)) this.textures.addCanvas(look, held.el);
-      const img = this.add.image(x + CTILE - 1, y + CTILE + 1, look).setOrigin((held.x + 0.5) / held.el.width, 1).setDepth(8002).setRotation(0.75);
-      this.tweens.add({ targets: img, rotation: -0.55, duration: 85, ease: 'Quad.in', onComplete: () => this.tweens.add({ targets: img, rotation: 0.1, alpha: 0, delay: 70, duration: 130, onComplete: () => img.destroy() }) });
-    }
+    if (tool) this.swing(tool, x + CTILE - 1, y + CTILE + 1);
     const last = n >= WILD[kind].hits;
     this.splash(x + CTILE / 2, y + CTILE - 12, CHIPS[kind], last ? 18 : 8);
     if (!last) {
@@ -558,7 +615,7 @@ export class FieldScene extends Phaser.Scene {
     return key;
   }
 
-  update(time: number): void {
+  update(time: number, delta: number): void {
     if (!ownsPlot(this.farm.state, this.plot)) {
       this.ui.leave(); // another save was loaded
       return;
@@ -567,6 +624,8 @@ export class FieldScene extends Phaser.Scene {
     const inside = isGlassPlot(this.plot);
     this.drift.update(time, inside ? undefined : this.season);
     this.drawPlants(time);
+    this.drawGiants();
+    this.crow.update(this.ui.busy ? 0 : delta);
     this.drawWater(time);
     const next = this.farm.nextPlot;
     this.wild.setVisible(next !== undefined && !inside);
@@ -607,9 +666,9 @@ export class FieldScene extends Phaser.Scene {
       const weed = owned && this.farm.hasWeed(i), swept = kind && this.mouse && !this.stroke && this.tileAt(this.toWorld(this.mouse.x, this.mouse.y)) === i;
       this.things[i].setVisible(weed || !!kind).setTint(swept ? 0xffffff : 0xf4f0ea);
       if (weed || kind) this.things[i].setTexture(kind ? this.thing(i, kind) : `c-weed${this.calm.matches ? 0 : Math.sin(time / 600 + i) > 0.4 ? 1 : 0}`).setY(pos.y - FRAME.y - (swept ? 1 : 0));
-      const body = this.bodies[i];
-      body.setVisible(t !== null);
-      if (!t) {
+      const body = this.bodies[i], giant = !!t && this.farm.giantAt(i) !== undefined;
+      body.setVisible(t !== null && !giant);
+      if (!t || giant) {
         for (const p of this.parts[i]) p.setVisible(false);
         continue;
       }
@@ -634,6 +693,19 @@ export class FieldScene extends Phaser.Scene {
         img.setCrop(0, 0, FRAME.w, rule.action === 'pull' ? inSoil + up : FRAME.h);
         img.setTint(hot ? 0xffffff : 0xf4f0ea);
       });
+    }
+  }
+
+  /** One picture for every plot is enough: there is no room for two of them. */
+  private drawGiants(): void {
+    const view = this.cameras.main.worldView, { farm } = this;
+    for (let p = 0; p < TILE_COUNT / TILES_PER_PLOT; p++) {
+      const pos = closePlotPos(p), near = pos.x < view.right && pos.x + CPLOT.w > view.x && pos.y < view.bottom + 20 && pos.y + CPLOT.h > view.y;
+      const giant = near ? farm.giantAt(p * TILES_PER_PLOT) ?? farm.giantAt(p * TILES_PER_PLOT + 2) : undefined;
+      if (!giant) { this.giants[p]?.setVisible(false); continue; }
+      const n = this.hits.get(`giant${giant.tiles[0]}`) ?? 0, key = `c-giant${n}-${farm.giantHits}`, { x, y } = this.giantSpot(giant.tiles);
+      if (!this.textures.exists(key)) this.textures.addCanvas(key, drawGiant(n / farm.giantHits));
+      (this.giants[p] ??= this.add.image(0, 0, key).setOrigin(GIANT_PIC.x / GIANT_PIC.w, GIANT_PIC.base / GIANT_PIC.h)).setTexture(key).setPosition(x, y).setDepth(10 + closeTilePos(giant.tiles[3]).y).setVisible(true);
     }
   }
 
@@ -685,6 +757,17 @@ export class FieldScene extends Phaser.Scene {
     const t = tile === undefined ? null : farm.state.tiles[tile];
     const thing = tile === undefined ? null : farm.state.wild[tile];
     const drill = ui.drill && tile !== undefined && !t && !thing;
+    if (this.crow.on(at, this.plot)) {
+      ui.hideTip();
+      return show('hand');
+    }
+    const giant = this.giantOn(at);
+    if (giant) {
+      // The name would only be in the way once the axe is in it.
+      if (TOUCH || this.hits.has(`giant${giant[0]}`)) ui.hideTip();
+      else ui.showNameTip(mouse.x, mouse.y, 'Giant pumpkin');
+      return show('axe');
+    }
     if (tile !== undefined) {
       // The seed drill marks the whole field it is going to sow.
       const { x, y } = drill ? closePlotPos(this.plot) : closeTilePos(tile);
@@ -724,7 +807,10 @@ export class FieldScene extends Phaser.Scene {
       const at = this.toScreen(x + s.x + s.w / 2, y + s.y + s.h / 2);
       return ui.guide(action === 'pull' ? { kind: 'pull', ...at, to: { x: at.x, y: at.y - PULL * zoomOf(this.cameras.main) } } : { kind: 'tap', ...at });
     }
-    const { learned, can } = farm.state;
+    const { learned, can } = farm.state, giant = learned.includes('giant') ? undefined : farm.giantAt(tiles[0]) ?? farm.giantAt(tiles[2]), crow = learned.includes('crow') ? undefined : this.crow.spot(this.plot);
+    if (giant) { const { x, y } = this.giantSpot(giant.tiles); return ui.guide({ kind: 'tap', ...this.toScreen(x + 6, y - 26) }); }
+    // Only while it does not look.
+    if (crow) return ui.guide(crow.off ? { kind: 'tap', ...this.toScreen(crow.x, crow.y) } : undefined);
     const middle = (tile: number): Point => { const { x, y } = closeTilePos(tile); return this.toScreen(x + CTILE / 2, y + CTILE / 2); };
     const weed = tiles.find((i) => farm.hasWeed(i)), thirsty = tiles.filter((i) => farm.isThirsty(i)), thing = tiles.find((i) => farm.state.wild[i]);
     if (weed !== undefined && !learned.includes('weed')) return ui.guide({ kind: 'tap', ...middle(weed) });

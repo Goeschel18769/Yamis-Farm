@@ -1,5 +1,5 @@
 import { AFRAME, Brush } from './animals';
-import { canvas, rect, shade, type Ctx } from './pixel';
+import { canvas, rect, shade } from './pixel';
 
 /** Colours for the collar. */
 export const COLLAR: readonly string[] = ['#d8402f', '#f0b52a', '#4f9e3a', '#3f8fd8', '#8a5ac4', '#ef8fb4'];
@@ -12,7 +12,7 @@ export interface DogPose {
   /** The tail goes up and down. */
   wag?: number;
 }
-const COAT = '#2e2d38', WHITE = '#f6f1e8', TAN = '#c98f58';
+const COAT = '#2e2d38', WHITE = '#f6f1e8', TAN = '#c98f58', SHADOW = 'rgba(20,50,10,.28)';
 
 function paint(b: Brush, { bark = false, sit = false, puppy = false, wag = 0 }: DogPose, collar: string): void {
   // tail
@@ -78,12 +78,19 @@ export function dogFace(collar = 0, puppy = false): string {
 
 /** Small ones for the farm. */
 export const DOG_SMALL = { w: 16, h: 13 };
-export function drawSmallDog(collar: number, step: number, puppy = false): HTMLCanvasElement {
+export function drawSmallDog(collar: number, step: number, puppy = false, sit = false): HTMLCanvasElement {
   const { el, ctx: c } = canvas(DOG_SMALL.w, DOG_SMALL.h), a = step ? 1 : 0, w = puppy ? 5 : 7, x = 5, y = puppy ? 7 : 5, leg = puppy ? 3 : 4;
-  for (const [k, d, color] of [[0, a, WHITE], [2, -a, shade(COAT, 0.7)], [w - 3, a, shade(COAT, 0.7)], [w - 1, -a, WHITE]] as const) rect(c, x + k + d, y + 13 - 5 - leg - (puppy ? 1 : 0), 1, leg, color);
-  rect(c, x, y, w, 4, COAT);
-  rect(c, x, y + 3, w - 1, 1, WHITE);
-  rect(c, x + w, y - 1 - a, 1, 2, COAT); rect(c, x + w + 1, y - 2 - a, 1, 2, WHITE);
+  if (sit) {
+    // Upright in front, with its tail on the ground.
+    rect(c, x + 1, y + 2, w - 3, 11 - y, COAT); rect(c, x + w - 3, y + 4, 2, 9 - y, COAT);
+    rect(c, x + w - 1, 11 - a, 2, 1, COAT); rect(c, x + w + 1, 10 - a, 1, 1, WHITE);
+    rect(c, x, y + 2, 1, 11 - y, WHITE); rect(c, x + 2, y + 4, 1, 9 - y, shade(WHITE, 0.82));
+  } else {
+    for (const [k, d, color] of [[0, a, WHITE], [2, -a, shade(COAT, 0.7)], [w - 3, a, shade(COAT, 0.7)], [w - 1, -a, WHITE]] as const) rect(c, x + k + d, y + 13 - 5 - leg - (puppy ? 1 : 0), 1, leg, color);
+    rect(c, x, y, w, 4, COAT);
+    rect(c, x, y + 3, w - 1, 1, WHITE);
+    rect(c, x + w, y - 1 - a, 1, 2, COAT); rect(c, x + w + 1, y - 2 - a, 1, 2, WHITE);
+  }
   rect(c, x - 1, y, 2, 3, WHITE);
   rect(c, x - 1, y, 2, 1, COLLAR[collar] ?? COLLAR[0]);
   rect(c, x - 3, y - 4, 4, 4, COAT);
@@ -93,21 +100,51 @@ export function drawSmallDog(collar: number, step: number, puppy = false): HTMLC
   return el;
 }
 
-/** Its little house, with its door to the left at the bottom. The name stands above the door. */
-export const KENNEL = { w: 30, h: 28 };
-export function drawKennel(collar: number): HTMLCanvasElement {
-  const { el, ctx: c } = canvas(KENNEL.w, KENNEL.h), roof = COLLAR[collar] ?? COLLAR[0];
-  rect(c, 2, 26, 27, 2, 'rgba(20,50,10,.28)');
-  rect(c, 3, 11, 24, 16, '#6b4226');
-  rect(c, 4, 11, 22, 15, '#c08a54');
-  for (let y = 14; y < 26; y += 4) rect(c, 4, y, 22, 1, '#a8713f');
-  rect(c, 8, 15, 11, 11, '#6b4226'); rect(c, 9, 14, 9, 1, '#6b4226');
-  rect(c, 9, 16, 9, 10, '#2b190f'); rect(c, 10, 15, 7, 1, '#2b190f');
-  for (let j = 0; j < 10; j++) { const w = 8 + j * 2.2; roofRow(c, 15 - w / 2, 2 + j, w, j, roof); }
-  rect(c, 11, 1, 8, 1, shade(roof, 0.5));
+/** Its little house on the farm, with a roof in the colour of its collar. It stands on row 20. */
+export const KENNEL = { w: 24, h: 23, base: 20 };
+export function drawKennel(collar: number, hot = false): HTMLCanvasElement {
+  const { el, ctx: c } = canvas(KENNEL.w, KENNEL.h), roof = COLLAR[collar] ?? COLLAR[0], wood = hot ? '#d9a468' : '#c08a54', dark = '#6b4226';
+  rect(c, 3, 20, 20, 2, SHADOW);
+  rect(c, 3, 9, 17, 11, dark); rect(c, 4, 9, 15, 11, wood);
+  rect(c, 4, 12, 15, 1, shade(wood, 0.86)); rect(c, 4, 16, 15, 1, shade(wood, 0.86));
+  rect(c, 7, 13, 8, 7, dark); rect(c, 8, 12, 6, 1, dark); rect(c, 8, 13, 6, 7, '#2b190f');
+  for (let j = 0; j < 8; j++) {
+    const w = 7 + j * 2;
+    rect(c, 11 - (w >> 1), 1 + j, w, 1, shade(roof, 0.5));
+    if (j > 0) rect(c, 12 - (w >> 1), 1 + j, w - 2, 1, j === 7 ? shade(roof, 0.72) : j % 3 === 0 ? shade(roof, 0.84) : hot ? shade(roof, 1.08) : roof);
+  }
   return el;
 }
-function roofRow(c: Ctx, x: number, y: number, w: number, j: number, color: string): void {
-  rect(c, x - 1, y, w + 2, 1, shade(color, 0.5));
-  if (j < 9) rect(c, x, y, w, 1, j % 3 === 2 ? shade(color, 0.8) : j < 2 ? shade(color, 1.08) : color);
+
+/** The way out to the pasture, at the end of the path to the pens. It stands on row 22. */
+export const GATE_PIC = { w: 38, h: 25, x: 19, base: 22 };
+export function drawGate(hot: boolean): HTMLCanvasElement {
+  const { el, ctx: c } = canvas(GATE_PIC.w, GATE_PIC.h), wood = hot ? '#e0ad70' : '#c08a54', dark = '#6b4226', light = shade(wood, 1.1);
+  for (const [a, n] of [[1, 9], [28, 9]]) { rect(c, a + 1, 22, n, 1, SHADOW); for (const y of [12, 17]) { rect(c, a, y, n, 3, dark); rect(c, a, y, n, 2, wood); } }
+  // a wing that stands open
+  for (const y of [13, 18]) { rect(c, 26, y, 2, 3, dark); rect(c, 26, y, 2, 2, light); }
+  for (const x of [9, 26]) { rect(c, x, 4, 3, 19, dark); rect(c, x, 4, 2, 18, wood); rect(c, x + 3, 22, 3, 1, SHADOW); }
+  // a board with a paw
+  rect(c, 7, 0, 24, 9, dark); rect(c, 8, 1, 22, 7, wood); rect(c, 8, 1, 22, 1, light);
+  for (const [x, y, w, h] of [[15, 3, 1, 2], [17, 2, 1, 2], [20, 2, 1, 2], [22, 3, 1, 2], [17, 5, 4, 2], [16, 6, 6, 1]]) rect(c, x, y, w, h, '#fff4d6');
+  return el;
+}
+
+/** What a storm has left at the door: logs, branches and leaves. It lies on row 14. */
+export const WINDFALL = { w: 34, h: 17, x: 17, base: 14 };
+export function drawWindfall(oak: boolean, hot: boolean): HTMLCanvasElement {
+  const { el, ctx: c } = canvas(WINDFALL.w, WINDFALL.h);
+  rect(c, 3, 14, 29, 2, SHADOW);
+  const log = (x: number, y: number, n: number, bark: string, end: string): void => {
+    const b = hot ? shade(bark, 1.08) : bark;
+    rect(c, x, y, n, 5, shade(bark, 0.6)); rect(c, x, y, n, 4, b); rect(c, x, y, n, 1, shade(b, 1.12));
+    for (let i = 5; i < n - 3; i += 6) rect(c, x + i, y + 1 + (i % 2), 2, 1, shade(bark, 0.6));
+    rect(c, x - 1, y, 3, 5, shade(end, 0.6)); rect(c, x - 1, y + 1, 2, 3, end);
+  };
+  log(6, 9, 21, '#e9e4d8', '#f0d2a0');
+  log(13, 5, 17, oak ? '#8a5a35' : '#e9e4d8', '#f0d2a0');
+  // twigs and leaves
+  for (const [x, y, w, h] of [[2, 7, 8, 1], [3, 5, 1, 3], [6, 4, 1, 4], [24, 12, 8, 1], [30, 9, 1, 4], [27, 10, 1, 3], [18, 2, 1, 4], [21, 3, 1, 3]]) rect(c, x, y, w, h, '#6b4226');
+  for (const [x, y, k] of [[1, 4, 0], [4, 3, 1], [6, 2, 0], [16, 1, 1], [20, 1, 0], [22, 2, 2], [29, 7, 0], [31, 9, 1], [26, 9, 2], [9, 13, 1], [2, 10, 2]]) { rect(c, x, y, 3, 2, ['#8fce4e', '#5fae3c', '#3f822f'][k]); rect(c, x + 1, y - 1, 1, 1, '#8fce4e'); }
+  return el;
 }

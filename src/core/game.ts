@@ -1876,6 +1876,11 @@ export class Game {
     return undefined;
   }
 
+  /** Strokes of the axe a giant pumpkin takes. A good axe needs fewer. */
+  get giantHits(): number {
+    return GIANT.hits - this.metal('axe');
+  }
+
   /** The axe is through. There is more in a giant pumpkin than in four small ones. */
   openGiant(i: number): Result<{ amount: number; kg: number; record: boolean }> {
     const giant = this.giantAt(i), { state } = this, { counts } = state;
@@ -1907,6 +1912,12 @@ export class Game {
       state.crow = { plot: plots[Math.floor(this.random() * plots.length)], until: now + CROW.stay };
       this.emit({ type: 'change' });
     }
+  }
+
+  /** Tiles where the crow can sit, if there is one: next to a plant, if possible not on a giant pumpkin. */
+  get perches(): number[] {
+    const { crow, tiles } = this.state, first = (crow?.plot ?? 0) * TILES_PER_PLOT, all = crow ? Array.from({ length: TILES_PER_PLOT }, (_, k) => first + k).filter((i) => tiles[i]) : [], free = all.filter((i) => !this.giantAt(i));
+    return free.length ? free : all;
   }
 
   /** The crow has had enough and flies away. Another one comes later. */

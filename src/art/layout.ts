@@ -1,5 +1,5 @@
 import { PENS, type PenId } from '../core/animals';
-import { PLOT_COLS, TILES_PER_PLOT, TILES_X, TILES_Y, type BuildingId } from '../core/balance';
+import { PLOT_COLS, TILES_PER_PLOT, TILES_X, TILES_Y, UPGRADES, type BuildingId } from '../core/balance';
 
 /** Everything is measured in art pixels. */
 export const WORLD = { w: 680, h: 416 };
@@ -44,4 +44,9 @@ export const BOARD = { x: 82, y: GROUND + 2 };
 /** The fenced meadow in front of a pen. */
 export const MEADOW = { x: -39, y: 0, w: 78, h: 34 };
 export const PEN_IDS: readonly PenId[] = PENS.map((p) => p.id);
+/** The kennel of the farm dog, between the field and the coop. */
+export const KENNEL_AT = { x: 456, y: 192 };
+/** The path along the pens ends at the gate to the pasture. The more pens there are, the longer it is. */
+export const GATE_X = 551;
+export const gateAt = (level: number): number => Math.max(...PEN_IDS.filter((id) => level >= UPGRADES[id][0].farm).map((id) => SITES[id].y)) + 42;
 

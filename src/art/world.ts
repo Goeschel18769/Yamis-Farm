@@ -1,11 +1,11 @@
 import { TANKS_AT } from '../core/fish';
 import { ORDERS_FARM, PLOTS_AT, PLOT_ORDER, UPGRADES, type BuildingId } from '../core/balance';
-import type { PenId } from '../core/animals';
+import { DOG_AT, type PenId } from '../core/animals';
 import { WOODS_AT, type WildKind } from '../core/materials';
 import { QUARRY } from '../core/rock';
 import type { Season } from '../core/seasons';
 import { BLOSSOM, dress } from './seasons';
-import { GROUND, MEADOW, PEN_IDS, PLOT, SITES, TILE, WORLD, plotPos } from './layout';
+import { GATE_X, GROUND, MEADOW, PEN_IDS, PLOT, SITES, TILE, WORLD, gateAt, plotPos } from './layout';
 import { blob, canvas, random, rect, shade, type Ctx } from './pixel';
 import { BARK, LEAVES } from './woods';
 
@@ -167,7 +167,7 @@ export function drawWorld(level: number, sheds: Record<BuildingId, number>, seas
   if (level >= 2) paths.push([POND.x + 6, GROUND + 6, 11, POND.y - GROUND - 8 - (pondSize(level)?.ry ?? 0)]);
   // between barn and silo to the quarry
   if (level >= QUARRY.level) paths.push([429, PIT.y + 2, 9, GROUND + 6 - PIT.y], [PIT.x - 34, PIT.y, 72, 7]);
-  if (pens.length) paths.push([546, GROUND + 6, 10, Math.max(...pens.map((id) => SITES[id].y)) - GROUND + 12]);
+  if (pens.length) paths.push([GATE_X - 5, GROUND + 6, 10, gateAt(level) - GROUND - 6 - (level < DOG_AT ? 24 : 0)]);
   for (const [x, y, w, h] of paths) rect(c, x - 1, y - 1, w + 2, h + 2, '#a9844f');
   for (const [x, y, w, h] of paths) {
     rect(c, x, y, w, h, '#d9b877');
@@ -249,6 +249,7 @@ export function drawWorld(level: number, sheds: Record<BuildingId, number>, seas
   if (level >= 5) keep.push([166, 268, 30, 34]);
   if (level >= UPGRADES.greenhouse[0].farm) keep.push([58, 282, 104, 74]);
   if (level >= 7) keep.push([198, 362, 236, 36]);
+  if (level >= DOG_AT) keep.push([GATE_X - 20, gateAt(level) - 24, 40, 30]);
   for (const id of pens) keep.push([SITES[id].x + MEADOW.x, SITES[id].y - 30, MEADOW.w, MEADOW.h + 36]);
   const cleared = (x: number, y: number): boolean =>
     ((x - 312) / (112 + level * 20)) ** 2 + ((y - 178) / (70 + level * 17)) ** 2 < 1 || keep.some(([a, b, w, h]) => x > a - 12 && x < a + w + 10 && y > b - 2 && y - 32 < b + h);

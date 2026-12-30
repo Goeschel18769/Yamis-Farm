@@ -2,13 +2,15 @@ import * as Phaser from 'phaser';
 import {
   AFRAME, BODY, HEAD, UDDER, drawAnimal, drawPart, partsOf, scaleOf, type PartBox, type Size,
 } from '../art/animals';
-import { cursor, type CursorId } from '../art/cursors';
-import { bubble, itemIcon } from '../art/icons';
+import { cursor, paintCursor, type CursorId } from '../art/cursors';
+import { bubble, heartIcon, itemIcon } from '../art/icons';
 import {
   FOCUS, FOCUS_TALL, PWORLD, TROUGH, drawEgg, drawMound, drawNest, drawPail, drawPenGround, drawTrough, nestPos, setTall, spotOf,
 } from '../art/pens';
+import { canvas } from '../art/pixel';
 import { dress } from '../art/seasons';
-import { pen, sizeOf, type PenId } from '../core/animals';
+import { LOVE, pen, sizeOf, type PenId } from '../core/animals';
+import { dayAt } from '../core/clock';
 import { crop } from '../core/crops';
 import type { Game } from '../core/game';
 import type { Animal } from '../core/state';
@@ -27,14 +29,18 @@ const DRAW_UP = 13;
 /** Going to the trough, eating, and back again. */
 const MEAL_MS = 3_200;
 
+/** How far to stroke over an animal until it shines, in widths of it, and how far a click may slip, in art pixels. */
+const SHINE = 3.4, SLIP = TOUCH ? 7 : 4;
+
 type Stroke =
   | { kind: 'gather' | 'shear'; last: Point; warned: boolean }
+  | { kind: 'brush'; i: number; card: boolean; last: Point; way: number }
   | { kind: 'milk'; i: number; from: number }
   | { kind: 'draw'; i: number; part: number; from: number };
 /** What the mouse is over. */
 type Target =
   | { kind: 'part'; i: number; part: number }
-  | { kind: 'udder' | 'mound' | 'animal'; i: number }
+  | { kind: 'udder' | 'mound' | 'animal' | 'coat'; i: number }
   | { kind: 'stable' };
 
 const within = (p: Point, x: number, y: number, b: PartBox, s = 1, slack = 0): boolean =>
@@ -66,6 +72,9 @@ export class PenScene extends Phaser.Scene {
   private mouse: Point | undefined;
   /** Parts already taken from an animal: a bit for each. */
   private taken = new WeakMap<Animal, number>();
+  /** How much an animal was brushed so far, from 0 to 1. */
+  private shine = new WeakMap<Animal, number>();
+  private brush!: Phaser.GameObjects.Image;
   private meal: { from: number; color: string; eaters: Animal[] } | undefined;
   /** A crop is being dragged over the pen. */
   private feeding = 0;
@@ -90,7 +99,11 @@ export class PenScene extends Phaser.Scene {
       });
     }
     this.trough = this.add.image(TROUGH.x, TROUGH.y + TROUGH.h / 2 + 5, '__DEFAULT').setOrigin(0.5, 1).setDepth(TROUGH.y);
-    this.gauge = this.add.graphics().setDepth(4000);
+    this.gauge = this.add.graphics().setDepth(8100);
+    const held = canvas(12, 12);
+    paintCursor(held.ctx, 'brush', 0, 0);
+    this.textures.addCanvas('pen-brush', held.el);
+    this.brush = this.add.image(0, 0, 'pen-brush').setOrigin(0.5, 0.75).setDepth(8000).setVisible(false);
     this.drift = new Drift(this, 8900, this.calm);
     this.light = this.add.rectangle(0, 0, PWORLD.w, PWORLD.h, 0xffffff).setOrigin(0).setDepth(9000).setBlendMode(Phaser.BlendModes.MULTIPLY);
 
@@ -194,6 +207,8 @@ export class PenScene extends Phaser.Scene {
         if (part !== undefined) return { kind: 'part', i, part };
       }
       if (within(p, x, y, left.length && id !== 'coop' && id !== 'pigpen' ? HEAD[id] : BODY[id], s)) return { kind: 'animal', i };
+      // There is room for the brush next to the udder.
+      if (left.length && pen(id).action === 'milk' && within(p, x, y, BODY[id], s)) return { kind: 'coat', i };
     }
     return id !== 'hives' && p.y < (this.tall ? 106 : 134) && p.y > 34 && p.x > 150 && p.x < 490 ? { kind: 'stable' } : undefined;
   }
@@ -206,6 +221,7 @@ export class PenScene extends Phaser.Scene {
     const at = this.toWorld(spot(p).x, spot(p).y), t = this.targetAt(at);
     const { action } = pen(this.id);
     if (t?.kind === 'stable') this.ui.openPen(this.id);
+    else if (t?.kind === 'coat' || (t?.kind === 'animal' && pen(this.id).feed)) this.stroke = { kind: 'brush', i: t.i, card: t.kind === 'animal', last: at, way: 0 };
     else if (t?.kind === 'animal') this.ui.openAnimal(this.id, this.herd[t.i]);
     else if (t?.kind === 'udder') this.stroke = { kind: 'milk', i: t.i, from: performance.now() };
     else if (t?.kind === 'mound') this.takePart(t.i, this.left(t.i)[0]);
@@ -228,8 +244,13 @@ export class PenScene extends Phaser.Scene {
       this.takePart(s.i, s.part);
     } else if (s.kind !== 'milk') {
       // every point on the way, so fast strokes leave no gaps
-      const from = s.last, steps = Math.max(1, Math.ceil(Math.hypot(at.x - from.x, at.y - from.y) / 3));
-      for (let k = 1; k <= steps; k++) this.sweepAt({ x: from.x + ((at.x - from.x) * k) / steps, y: from.y + ((at.y - from.y) * k) / steps });
+      const from = s.last, far = Math.hypot(at.x - from.x, at.y - from.y), steps = Math.max(1, Math.ceil(far / 3));
+      if (s.kind === 'brush') s.way += far;
+      for (let k = 1; k <= steps; k++) {
+        const p = { x: from.x + ((at.x - from.x) * k) / steps, y: from.y + ((at.y - from.y) * k) / steps };
+        if (s.kind !== 'brush') this.sweepAt(p);
+        else if (s.way > SLIP) this.brushAt(p, far / steps);
+      }
       s.last = at;
     }
   }
@@ -237,6 +258,8 @@ export class PenScene extends Phaser.Scene {
   private onUp(): void {
     const s = this.stroke;
     this.stroke = undefined;
+    // A click without a stroke wants to know more.
+    if (s?.kind === 'brush' && s.card && s.way <= SLIP && this.herd[s.i]) return this.ui.openAnimal(this.id, this.herd[s.i]);
     if (s?.kind !== 'milk') return;
     const part = this.left(s.i)[0];
     if (part !== undefined && this.squeeze(s.from) >= GOOD) this.takePart(s.i, part);
@@ -251,6 +274,32 @@ export class PenScene extends Phaser.Scene {
   private sweepAt(p: Point): void {
     const t = this.targetAt(p);
     if (t?.kind === 'part') this.takePart(t.i, t.part);
+  }
+
+  /** Strokes over the coat of whoever stands there. Once a farm day that makes it shine. */
+  private brushAt(p: Point, far: number): void {
+    const { herd, id, farm } = this, i = herd.findLastIndex((a, k) => { const { x, y } = this.place(k); return within(p, x, y, BODY[id], scaleOf(this.size(a)), 2); }), a = herd[i];
+    if (!a) return;
+    this.ui.sound.play('bristle', 0.17);
+    const k = scaleOf(this.size(a)), { x, y } = this.place(i), body = BODY[id];
+    if (Math.random() < far / 9) this.fluff(p.x, p.y);
+    if (!farm.isRuffled(id, a)) return;
+    const now = (this.shine.get(a) ?? 0) + far / (body.w * k * SHINE);
+    this.shine.set(a, now);
+    if (now < 1) return;
+    this.shine.delete(a);
+    const r = farm.groom(id, a);
+    if (!r.ok) return;
+    const top = this.toScreen(x + (body.x + body.w / 2) * k, y + body.y * k);
+    this.ui.float(top.x, top.y, heartIcon(r.loved ? 1 : 2), r.loved ? `+${LOVE * 100}%` : 'Shiny');
+    this.burst(x + (body.x + body.w / 2) * k, y + (body.y + body.h * 0.4) * k, ['#ffffff', '#ffe066', '#ff9a86']);
+  }
+
+  /** A hair or two. */
+  private fluff(x: number, y: number): void {
+    if (this.calm.matches) return;
+    const bit = this.add.rectangle(x, y, 2, 1, 0xfff4e0).setDepth(3500).setAlpha(0.9);
+    this.tweens.add({ targets: bit, x: x + Phaser.Math.Between(-12, 12), y: y - Phaser.Math.Between(6, 14), alpha: 0, duration: 520, ease: 'Quad.out', onComplete: () => bit.destroy() });
   }
 
   /** Takes one part. The last one brings the whole product into the barn. */
@@ -326,6 +375,7 @@ export class PenScene extends Phaser.Scene {
     this.drawHerd(time);
     this.drawTrough(time);
     this.drawGauge();
+    this.drawShine(time);
     this.drawHover();
     this.drawGuide();
     const hour = hourAt(this.farm.now());
@@ -427,6 +477,30 @@ export class PenScene extends Phaser.Scene {
     g.fillStyle(0x3a2314).fillRect(X - 2, top - 1, 10, 2);
   }
 
+  /** The brush below a finger, how far it is, and a glint now and then on everybody who was brushed today. */
+  private drawShine(time: number): void {
+    const g = this.gauge, { id, herd, farm, stroke, mouse } = this, brushing = stroke?.kind === 'brush' && stroke.way > SLIP, today = dayAt(farm.now());
+    this.brush.setVisible(brushing && TOUCH && mouse !== undefined);
+    if (this.brush.visible) {
+      const at = this.toWorld(mouse!.x, mouse!.y), z = zoomOf(this.cameras.main);
+      this.brush.setScale(Math.max(1, Math.round(34 / (12 * z)))).setPosition(at.x, at.y - 24 / z);
+    }
+    herd.forEach((a, i) => {
+      const k = scaleOf(this.size(a)), b = BODY[id], { x, y } = this.place(i), part = this.shine.get(a) ?? 0;
+      if (brushing && part > 0) {
+        // over its back, next to what it thinks of
+        const X = Math.round(x + Math.max((b.x + b.w) * k - 28, (HEAD[id].x + HEAD[id].w / 2) * k + 11)), Y = Math.round(y + b.y * k) - 7;
+        g.fillStyle(0x3a2314).fillRect(X - 1, Y - 1, 30, 5).fillStyle(0xdcbf8b).fillRect(X, Y, 28, 3).fillStyle(0xe0402f).fillRect(X, Y, Math.round(28 * part), 3);
+      }
+      if (a.groomed !== today) return;
+      // Another place every time.
+      const slot = Math.floor(time / 700 + i * 1.7), t = this.calm.matches ? 0.5 : (time / 700 + i * 1.7) % 1, r = (n: number): number => { const v = Math.sin(slot * 12.9898 + i * 4.1 + n * 78.233) * 43758.5453; return v - Math.floor(v); };
+      if (!this.calm.matches && r(1) > 0.45) return;
+      const X = Math.round(x + (b.x + b.w * (0.2 + 0.6 * r(2))) * k), Y = Math.round(y + (b.y + b.h * (0.2 + 0.35 * r(3))) * k), n = t > 0.25 && t < 0.75 ? 2 : 1;
+      g.fillStyle(0xffffff).fillRect(X - n, Y, n * 2 + 1, 1).fillRect(X, Y - n, 1, n * 2 + 1);
+    });
+  }
+
   private drawHover(): void {
     const { mouse, ui } = this;
     const show = (c: CursorId | 'default'): void => { this.game.canvas.style.cursor = c === 'default' ? 'default' : cursor(c); };
@@ -436,13 +510,13 @@ export class PenScene extends Phaser.Scene {
     }
     if (this.stroke) {
       ui.hideTip();
-      return show(this.stroke.kind === 'shear' ? 'shears' : this.stroke.kind === 'gather' ? 'hand' : 'grab');
+      return show(this.stroke.kind === 'shear' ? 'shears' : this.stroke.kind === 'gather' ? 'hand' : this.stroke.kind === 'brush' ? 'brush' : 'grab');
     }
     const t = this.targetAt(this.toWorld(mouse.x, mouse.y));
-    if (t && 'i' in t && t.kind === 'animal') ui.showAnimalTip(mouse.x, mouse.y, this.id, this.herd[t.i]);
+    if (t && 'i' in t && (t.kind === 'animal' || t.kind === 'coat')) ui.showAnimalTip(mouse.x, mouse.y, this.id, this.herd[t.i]);
     else ui.hideTip();
     const { action } = pen(this.id);
-    show(!t ? 'default' : t.kind === 'udder' ? 'grab' : t.kind === 'mound' ? 'shovel' : t.kind === 'part' ? (action === 'shear' ? 'shears' : action === 'draw' ? 'grab' : 'hand') : 'hand');
+    show(!t ? 'default' : (t.kind === 'animal' || t.kind === 'coat') && this.farm.isRuffled(this.id, this.herd[t.i]) ? 'brush' : t.kind === 'udder' ? 'grab' : t.kind === 'mound' ? 'shovel' : t.kind === 'part' ? (action === 'shear' ? 'shears' : action === 'draw' ? 'grab' : 'hand') : 'hand');
   }
 
   /** A hand shows how to feed, and every new gesture once. */
@@ -465,6 +539,12 @@ export class PenScene extends Phaser.Scene {
     if (from && !learned.includes('feed') && herd.some((a) => farm.status(a) === 'hungry')) {
       const to = this.toScreen(TROUGH.x, TROUGH.y);
       return ui.guide({ kind: 'sow', ...from, via: { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, to });
+    }
+    // The brush comes last, when there is nothing else to do.
+    const ruffled = learned.includes('brush') || !learned.includes(action) || i >= 0 ? -1 : herd.findIndex((a) => farm.isRuffled(id, a));
+    if (ruffled >= 0) {
+      const { x, y } = this.place(ruffled), b = BODY[id], k = scaleOf(this.size(herd[ruffled])), side = (part: number): Point => this.toScreen(x + (b.x + b.w * part) * k, y + (b.y + b.h * 0.45) * k);
+      return ui.guide({ kind: 'sow', ...side(0.2), via: side(0.85), to: side(0.2) });
     }
     ui.guide();
   }

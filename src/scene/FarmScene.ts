@@ -15,6 +15,7 @@ import type { Season } from '../core/seasons';
 import { isOrder } from '../core/state';
 import { duration, h } from '../ui/dom';
 import type { Guide, PitId, Ui } from '../ui/ui';
+import { Around } from './Around';
 import { Drift } from './Drift';
 import { clockText, hourAt, isDark, tintAt } from './daylight';
 import { PlotSign } from './PlotSign';
@@ -58,6 +59,7 @@ export class FarmScene extends Phaser.Scene {
   private pit!: Phaser.GameObjects.Image;
   private boardBadge = h('div', { className: 'badge site' });
   private drift!: Drift;
+  private around!: Around;
   private season: Season | undefined;
   private badges: (HTMLElement | undefined)[] = [];
   private walkers = {} as Record<PenId, Walker[]>;
@@ -100,6 +102,7 @@ export class FarmScene extends Phaser.Scene {
     this.signpost = this.add.image(WOODS.x - 14, WOODS.y - 28, '__DEFAULT').setOrigin(0).setDepth(6).setVisible(false);
     this.pit = this.add.image(PIT.x - 52, PIT.y - 56, '__DEFAULT').setOrigin(0).setDepth(4).setVisible(false);
     this.drift = new Drift(this, 940, this.calm);
+    this.around = new Around(this, this.farm, this.ui, this.calm);
     for (const id of PEN_IDS) this.walkers[id] = [];
     for (let i = 0; i < 14; i++) this.bees.push(this.add.rectangle(0, 0, 1, 1, i % 3 ? 0xffd84a : 0x2b190f).setDepth(8).setVisible(false));
     this.hover = this.add.rectangle(0, 0, PLOT.w, PLOT.h).setOrigin(0).setStrokeStyle(1, 0xfff4d6).setDepth(8).setVisible(false);
@@ -130,6 +133,7 @@ export class FarmScene extends Phaser.Scene {
       this.badges.forEach((b) => b?.remove());
       for (const id of IDS) this.sites[id].badge.remove();
       this.boardBadge.remove();
+      this.around.clear();
       this.badges = [];
       this.pan = this.pinch = this.mouse = undefined;
       this.glide = { x: 0, y: 0 };
@@ -331,9 +335,10 @@ export class FarmScene extends Phaser.Scene {
     this.pan = undefined;
     if (!clicked) return;
     const { x, y } = this.toWorld(spot(p).x, spot(p).y);
-    const site = this.siteAt(x, y), pit = this.pitAt(x, y);
+    const site = this.siteAt(x, y), pit = this.pitAt(x, y), thing = this.around.thingAt(x, y);
     const plot = plotAt(x, y);
-    if (this.onBoard(x, y)) this.ui.openOrders();
+    if (thing) this.around.open(thing, (a, b) => this.toScreen(a, b));
+    else if (this.onBoard(x, y)) this.ui.openOrders();
     else if (this.onWoods(x, y)) this.ui.enterWoods();
     else if (site) this.ui.openBuilding(site);
     else if (pit) this.ui.enterPit(pit);
@@ -357,7 +362,7 @@ export class FarmScene extends Phaser.Scene {
     this.sign.update(next === undefined ? undefined : this.plotCenter(next));
     this.drawAnimals(time, delta);
     this.drawBadges();
-    this.drawHover(time);
+    this.drawHover(time, delta);
     this.drawGuide();
     this.drawAmbience(time);
     this.drift.update(time, this.season);
@@ -394,7 +399,7 @@ export class FarmScene extends Phaser.Scene {
       const kind = state.wild[i], v = i % 3;
       this.soil[i].setVisible(this.farm.ownsTile(i)).setTexture(kind ? this.dressed(`${kind}${v}`, () => drawWildTile(kind, v)) : this.dressed('soil', drawSoil));
       const t = state.tiles[i], img = this.plants[i];
-      img.setVisible(t !== null);
+      img.setVisible(t !== null && !this.farm.giantAt(i));
       if (!t) continue;
       const progress = this.farm.progress(t);
       const stage = progress >= 1 ? STAGES - 1 : t.regrow ? 2 : Math.floor(progress * (STAGES - 1));
@@ -520,16 +525,18 @@ export class FarmScene extends Phaser.Scene {
     return `${key}-snow`;
   }
 
-  private drawHover(time: number): void {
+  private drawHover(time: number, delta: number): void {
     const { mouse, farm, ui } = this;
     const idle = !mouse || ui.busy || this.pinch !== undefined || this.pan?.moved;
     const at = mouse && this.toWorld(mouse.x, mouse.y);
-    const board = !idle && at !== undefined && this.onBoard(at.x, at.y);
+    const thing = idle || !at ? undefined : this.around.thingAt(at.x, at.y);
+    this.around.update(time, delta, thing, (el, x, y, up) => this.place(el, x, y, up));
+    const board = !idle && !thing && at !== undefined && this.onBoard(at.x, at.y);
     this.drawBoard(board);
-    const woods = !idle && !board && at !== undefined && this.onWoods(at.x, at.y);
+    const woods = !idle && !thing && !board && at !== undefined && this.onWoods(at.x, at.y);
     this.signpost.setVisible(farm.hasWoods).setY(WOODS.y - 28 - (woods && !this.calm.matches ? 2 : 0));
     if (farm.hasWoods) this.signpost.setTexture(this.signTexture(woods));
-    const site = idle || !at || board || woods ? undefined : this.siteAt(at.x, at.y), pit = idle || !at || site ? undefined : this.pitAt(at.x, at.y);
+    const site = idle || !at || thing || board || woods ? undefined : this.siteAt(at.x, at.y), pit = idle || !at || thing || site ? undefined : this.pitAt(at.x, at.y);
     this.pit.setVisible(farm.hasQuarry);
     if (farm.hasQuarry) this.pit.setTexture(this.pitTexture(pit));
     for (const id of IDS) {
@@ -553,7 +560,8 @@ export class FarmScene extends Phaser.Scene {
     }
     const plot = plotAt(at.x, at.y);
     let cursor = 'pointer';
-    if (board) ui.showNameTip(mouse.x, mouse.y, 'Orders');
+    if (thing) ui.showNameTip(mouse.x, mouse.y, this.around.name(thing));
+    else if (board) ui.showNameTip(mouse.x, mouse.y, 'Orders');
     else if (woods) ui.showNameTip(mouse.x, mouse.y, 'Woods');
     else if (site) ui.showBuildingTip(mouse.x, mouse.y, site);
     else if (pit) ui.showNameTip(mouse.x, mouse.y, pit === 'mine' ? 'Mine' : 'Quarry');
@@ -582,6 +590,7 @@ export class FarmScene extends Phaser.Scene {
     else if (!stats.cooked) ui.guide(farm.amount('wheat') > 1 ? roof('farmhouse') : undefined);
     else if (farm.level === 1 && farm.blocker('oak') === undefined) ui.guide(roof('oak'));
     else if (farm.hasWoods && !farm.state.counts.felled) ui.guide(this.showWay(this.toScreen(WOODS.x, WOODS.y - 14)));
+    else if (farm.puppy) ui.guide(this.showWay(this.toScreen(this.around.spot('dog').x, this.around.spot('dog').y)));
     else if (farm.hasQuarry && !farm.state.counts.dug) ui.guide(this.showWay(this.toScreen(PIT.x - 20, PIT.y - 22)));
     else if (farm.hasMine && !farm.state.mine.depth) ui.guide(this.showWay(this.toScreen(PIT.x + MINE_BOX.x + MINE_BOX.w / 2, PIT.y - 10)));
     else ui.guide();

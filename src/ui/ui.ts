@@ -1,4 +1,4 @@
-import { BREEDING, DOG_AT, MAX_NAME, PENS, SWING_MS, ageOf, isGrazerId, isPenId, pen, penSpeed, sizeOf, type GrazerId, type PenId } from '../core/animals';
+import { BREEDING, DOG_AT, LOVE, MAX_NAME, PENS, SWING_MS, ageOf, isGrazerId, isPenId, pen, penSpeed, sizeOf, type GrazerId, type PenId } from '../core/animals';
 import { BUILDERS, BUILDING_NAMES, CHEST_COLS, DISH_BONUS, DISH_BONUS_AT, FASTER, FORECAST_AT, HELPER_AT, ORDERS_AT, ORDERS_FARM, PLACES, PLOTS_AT, PLOT_COUNT, PRESENT_EVERY, SWAP_MS, TILES_PER_PLOT, STORE_AT, SUPPLY_AT, UPGRADES, isGlassPlot, type BuildingId, type SiteJob } from '../core/balance';
 import { CROPS, crop, growMs, type Crop } from '../core/crops';
 import { FISH, HOURS_TEXT, LEGENDS_AT, isFishId, STRONG_TRAPS_AT, TANK, TANKS_AT, TRAPS_AT, TRAP_MS, TRAP_PRICE, WATERS, canBreed, fish, isWaterId, water, weightText, type WaterId } from '../core/fish';
@@ -90,7 +90,7 @@ export class Ui {
 
   /** Everything that can be heard. */
   readonly sound = new Sound(() => this.scene());
-  private gem = gemIcon();
+  readonly gem = gemIcon();
   private gems = h('b');
   private gemChip = h('button', { className: 'chip gem-chip', title: 'Achievements (T)', onclick: () => this.openBook('goals') }, icon(this.gem, 20), this.gems);
   /** What is left in the silo or the barn, whichever this place needs. */
@@ -897,6 +897,11 @@ export class Ui {
     if (fish(id).rarity === 'legendary') this.sound.play('rare');
   }
 
+  /** A giant pumpkin was opened. */
+  showGiant(kg: number, record: boolean): void {
+    this.showCard(h('img', { src: giantImage(), alt: '', width: 140, height: 132, className: 'px', draggable: false }), 'Giant pumpkin', h('b', {}, `${kg} kg`), record && h('span', { className: 'news' }, 'New record'));
+  }
+
   /** A card about something that turned up. Goes away by itself, or with the next one. */
   showCard(img: HTMLElement, name: string, ...more: Child[]): void {
     this.clearCatch();
@@ -958,10 +963,11 @@ export class Ui {
   showAnimalTip(x: number, y: number, id: PenId, a: Animal): void {
     const { game } = this, p = pen(id);
     const status = game.status(a), left = status === 'busy' ? duration(a.done! - game.now()) : status === 'ready' ? 'Ready' : 'Hungry';
-    this.openTip(x, y, `${id}${a.name}${a.meals}${left}${p.grown ? '' : a.from}`, () => [
+    this.openTip(x, y, `${id}${a.name}${a.meals}${left}${p.grown ? '' : a.from}${a.love}${game.isRuffled(id, a)}`, () => [
       h('b', {}, a.name ?? p.animal),
       h('div', { className: 'grows' }, icon(itemIcon(p.product.id), 24), status === 'busy' && this.meter((game.now() - a.from!) / (a.done! - a.from!)), h('b', {}, left)),
       p.grown > 0 && h('span', {}, a.meals < p.grown ? `${ageOf(p, a.meals)}, ${a.meals}/${p.grown} meals` : ageOf(p, a.meals)),
+      p.feed && h('div', { className: 'grows' }, this.care.hearts(a.love, 16), game.isRuffled(id, a) && icon(bristleIcon(), 18)),
     ]);
   }
 
@@ -1345,6 +1351,7 @@ export class Ui {
           h('div', { className: 'facts' },
             ...(p.grown ? [fact('Age', h('span', { className: 'row' }, ageOf(p, a.meals), a.meals < p.grown && this.meter(a.meals / p.grown)))] : []),
             fact('Meals', num(a.meals)),
+            p.feed && fact('Hearts', h('span', { className: 'row' }, this.care.hearts(a.love), !!a.love && `+${Math.round(a.love * LOVE * 100)}%`)),
             fact('Gives', h('span', { className: 'cost' }, icon(itemIcon(got.id), 24), units(got.n, got.id))),
             fact(status === 'busy' ? 'Ready in' : 'Now', status === 'busy' ? this.liveText(() => (a.done! > game.now() ? duration(a.done! - game.now()) : 'Ready')) : status === 'ready' ? 'Ready' : 'Hungry')))),
         h('div', { className: 'upgrade' }, h('div', { className: 'row between foot' },
