@@ -165,15 +165,21 @@ const SCENERY: Record<WoodId, Scenery> = {
     bush: ['#5f9a5a', '#3f7a48', '#2c5f3a', '#1c452c'], floor: '#5b9440', blades: ['#4e8636', '#79b552', '#417730', '#69a546'], litter: ['#a8743a', '#8a5a35', '#c08a4a'],
   },
   oak: {
-    sky: ['#f4f6cc', '#e8eeb8', '#d8e2a0', '#c8d68c'],
+    sky: ['#e9f6c4', '#e2eeb6', '#d8e2a0', '#c8d68c'],
     rows: [[0.62, '#b9b07e', '#a79e6c', 4, ['#d2de96', '#c2d284', '#b0c472', '#9eb262']], [0.8, '#8f7a50', '#7a6742', 6, ['#a6c462', '#92b252', '#7c9e44', '#688838']]],
     bush: ['#8fce4e', '#5fa63a', '#3f822f', '#2a5c28'], floor: '#639c3a', blades: ['#558c30', '#86c250', '#47792a', '#74b044'], litter: ['#a8643a', '#8a5a35', '#d09a4a'],
   },
 };
 
+/** Needles stay on in winter, so the snow lies on the far pines as well. */
+const SNOWY: Scenery = {
+  ...SCENERY.pine, sky: ['#eef5f8', '#e2edf2', '#d3e2e8', '#c4d6dd'],
+  rows: [[0.62, '#a9bfc2', '#9ab0b5', 2, ['#f2f8fb', '#dbe8ee', '#b3cdd0', '#9dbcc0']], [0.8, '#7f9a9a', '#6f8a8c', 3, ['#eaf3f7', '#c6d9e0', '#7ba19c', '#5f8783']]],
+};
+
 /** The edge of the woods: pale far away, darker towards the front. The trees stand on the lines in `grounds`. */
-export function drawForest(w: number, h: number, grounds: readonly number[], id: WoodId): HTMLCanvasElement {
-  const { el, ctx: c } = canvas(w, h), r = random(4), ground = grounds[0], s = SCENERY[id];
+export function drawForest(w: number, h: number, grounds: readonly number[], id: WoodId, winter = false): HTMLCanvasElement {
+  const { el, ctx: c } = canvas(w, h), r = random(4), ground = grounds[0], s = winter && id === 'pine' ? SNOWY : SCENERY[id];
   for (let y = 0; y < ground; y++) rect(c, 0, y, w, 1, s.sky[Math.min(3, Math.floor(y / (ground / 4)))]);
   s.rows.forEach(([k, light, dark, stem, leaf], n) => {
     for (let x = -6 + r() * 8; x < w + 10; x += (id === 'oak' ? 22 : 13) + r() * 12) {

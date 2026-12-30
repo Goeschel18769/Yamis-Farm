@@ -49,7 +49,8 @@ export class Woods implements Place {
   private at: { x: number; y: number }[] = [];
   private rockAt: { x: number; y: number }[] = [];
   private gap = 33;
-  private back!: HTMLCanvasElement;
+  /** Where the trees stand, one line for each group. */
+  private grounds: number[] = [];
   private made = new Map<string, HTMLCanvasElement | Picture>();
   private bits: Bits;
   private t = 0;
@@ -77,7 +78,7 @@ export class Woods implements Place {
   fit(): void {
     const { w, h, top, bottom } = this.view, { row: ROW, trees } = this.kind, edge = this.id === 'oak' ? 64 : 44, wide = w >= 330, low = h - bottom;
     const gap = this.gap = Math.min(this.id === 'oak' ? 68 : 46, wide ? (w - edge) / (ROW * 2 - 0.7) : (w - edge) / (ROW - 1));
-    const room = low - top, grounds = wide ? [low - 32] : [top + this.build.h + 8 + Math.max(0, room - 232) * 0.45, low - 30].map(Math.round);
+    const room = low - top, grounds = this.grounds = wide ? [low - 32] : [top + this.build.h + 8 + Math.max(0, room - 232) * 0.45, low - 30].map(Math.round);
     this.at = Array.from({ length: trees }, (_, i) => {
       const row = Math.floor(i / ROW), k = i % ROW, shift = ((i * 7) % 5) - 2;
       return wide ? { x: Math.round(w / 2 + (row ? 0.65 + k : k + 0.35 - ROW) * gap + shift), y: grounds[0] } : { x: Math.round(w / 2 + (k - (ROW - 1) / 2) * gap + shift), y: grounds[row] };
@@ -86,7 +87,6 @@ export class Woods implements Place {
       const a = this.at[(i >> 1) * ROW + (i % 2 ? 3 : 1)];
       return { x: Math.round(a.x + (i % 2 ? gap / 2 : -gap / 2)), y: a.y + 25 };
     });
-    this.back = drawForest(w, h, grounds, this.id);
     this.made.clear();
   }
 
@@ -303,7 +303,7 @@ export class Woods implements Place {
     this.quake = Math.max(0, this.quake - dt);
     c.save();
     if (this.quake) c.translate(Math.round(Math.sin(this.t * 90) * this.quake * 6), Math.round(Math.cos(this.t * 70) * this.quake * 4));
-    c.drawImage(this.pic('back', () => this.back), 0, 0);
+    c.drawImage(this.pic('back', () => drawForest(view.w, view.h, this.grounds, this.id, this.farm.season === 3)), 0, 0);
     // One group after the other, so that whatever falls stays in front of its own ground.
     for (let row = 0; row * ROW < trees; row++) {
       const list = Array.from({ length: ROW }, (_, k) => row * ROW + k);
