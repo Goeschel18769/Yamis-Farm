@@ -478,6 +478,9 @@ header { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-in
   .ways { gap: 6px; }
   .ways button { padding-inline: 9px; font-size: 18px; }
   .seeds .job-step + .slot:not(.job-step) { width: clamp(70px, 20vw, 80px); }
+  /* With something to eat in it, there are five of them. What only counts once goes away after that. */
+  .seeds:has([data-bar='lunch']) button.slot { width: clamp(60px, 18vw, 74px); }
+  .seeds .spent { display: none; }
   .toasts { bottom: 90px; }
   .toast { font-size: 19px; padding: 6px 14px; }
   .built { top: max(58px, calc(env(safe-area-inset-top) + 50px)); max-width: calc(100% - 16px); width: max-content; padding: 10px 14px 12px; }
@@ -538,6 +541,7 @@ header { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-in
   /* What was found takes the place of the pickaxe. */
   .seeds:has(.haul) [data-bar='gear'] { display: none; }
   .seeds .slot.haul { width: auto; min-width: 74px; grid: repeat(3, 1fr) / auto-flow auto; gap: 1px 8px; padding: 4px 7px; }
+  .seeds:has(.haul):has([data-bar='lunch']) button.slot { width: clamp(56px, 16vw, 74px); }
   .haul span { font-size: 18px; }
   .haul img { width: 17px; height: 17px; }
   .store { width: 42px; padding: 2px 4px !important; flex-direction: column; gap: 2px; }

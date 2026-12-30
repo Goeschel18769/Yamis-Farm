@@ -424,19 +424,25 @@ export class Game {
     return Math.max(0, (this.state.snacks[kind] ?? 0) - this.now());
   }
 
-  /** Eats a dish on the way. A stew is light for the lamp, everything else helps for a while. */
+  /** What a dish does on the way: a stew is light for the lamp, everything else helps for a while. */
+  snackOf(kind: Snack, id: string): { light: number; ms: number } {
+    const good = STAR_VALUE[starsOf(id)];
+    return kind === 'stew' ? { light: Math.round(SNACK.light * good), ms: 0 } : { light: 0, ms: Math.round(SNACK.ms * good) };
+  }
+
+  /** Eats a dish on the way. */
   eat(kind: Snack, id: string): Result<{ light: number; ms: number }> {
     if (!isDishId(id) || !isSnack(kind, id)) return fail('This is no help here');
     if (!this.amount(id)) return fail(`No ${nameOf(id)} left`);
     if (this.snackLeft(kind)) return fail('You are still full');
-    const good = STAR_VALUE[starsOf(id)], ms = kind === 'stew' ? 0 : SNACK.ms * good;
+    const { light, ms } = this.snackOf(kind, id);
     this.take(id, 1);
     if (ms) this.state.snacks[kind] = this.now() + ms;
     this.state.counts.snacks++;
     this.learn('snack');
     this.emit({ type: 'change' });
     this.did('snack', kind);
-    return { ok: true, light: kind === 'stew' ? SNACK.light * good : 0, ms };
+    return { ok: true, light, ms };
   }
 
   /** How much wider the green zones in the woods are after something sweet. */

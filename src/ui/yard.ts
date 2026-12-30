@@ -17,6 +17,8 @@ export interface Trip {
   full: number;
   /** Some resin went into the lamp already. Once is enough. */
   oiled: boolean;
+  /** Something hot was eaten on the way. That counts once, too. */
+  fed: boolean;
   /** Where the lift stands, 0 is the top. */
   stop: number;
   /** Metres below the ground. */
@@ -28,7 +30,7 @@ export interface Trip {
   /** Takes the lift to another stop. */
   go: (stop: number) => void;
 }
-export const newTrip = (go: Trip['go']): Trip => ({ lamp: LAMP, full: LAMP, oiled: false, stop: 0, depth: 0, over: false, got: new Map(), finds: [], go });
+export const newTrip = (go: Trip['go']): Trip => ({ lamp: LAMP, full: LAMP, oiled: false, fed: false, stop: 0, depth: 0, over: false, got: new Map(), finds: [], go });
 
 /** What the bar at the bottom shows. It is only drawn again when the key changes. */
 export interface Bar { key: string; slots: () => HTMLElement[] }
@@ -91,8 +93,8 @@ export class Yard {
   private woodsBar(id: WoodId): Bar {
     const { yard } = this.game.state, ids: MaterialId[] = id === 'birch' ? ['log', 'stone'] : id === 'pine' ? ['log', 'resin'] : ['hardwood'];
     return {
-      key: [id, ...ids.map((m) => yard[m]), this.gearKey('axe')].join(),
-      slots: () => [...ids.map((m) => this.info(m)), ...this.toolSlots('axe'), this.ui.slot('saw', toolPicture('saw'), 'Saw', '', () => {
+      key: [id, ...ids.map((m) => yard[m]), this.gearKey('axe'), this.ui.lunch.key('sweet')].join(),
+      slots: () => [...ids.map((m) => this.info(m)), ...this.toolSlots('axe'), ...this.ui.lunch.slot('sweet'), this.ui.slot('saw', toolPicture('saw'), 'Saw', '', () => {
         if (id === 'oak' && this.game.crafts('saw').some((c) => c.id === 'beam')) this.picks.saw = 'beam';
         this.ui.enterWorkshop('saw');
       })],
@@ -156,15 +158,22 @@ export class Yard {
     if (!trip) return { key: 'mine', slots: () => [] };
     const low = trip.lamp <= 8, haul = [...trip.got];
     return {
-      key: ['mine', trip.full, low, trip.oiled, resin, lifts, trip.stop, ...haul.flat(), this.gearKey('pickaxe')].join(),
+      key: ['mine', trip.full, low, trip.oiled, resin, lifts, trip.stop, ...haul.flat(), this.gearKey('pickaxe'), ui.lunch.key('stew')].join(),
       slots: () => [
         h('span', { className: low ? 'slot info poor' : 'slot info', title: 'Strokes until the lamp goes out' }, icon(lanternIcon(), 34), h('span', {}, 'Lamp'), h('small', {}, ui.barText(() => `${Math.max(0, trip.lamp)}/${trip.full}`))),
-        ui.slot('oil', itemIcon('resin'), trip.oiled ? 'Oiled' : `Oil +${OIL}`, trip.oiled ? '' : `${num(resin)} Resin`, () => this.pour(trip), !trip.oiled && !resin),
+        this.oilSlot(trip),
+        ...ui.lunch.slot('stew'),
         ui.slot('lift', mineImage(), 'Lift', lifts ? `to ${metres(stopRow(lifts))} m` : 'None yet', () => this.openLift()),
         ...this.toolSlots('pickaxe'),
         ...(haul.length ? [h('div', { className: 'slot info haul', title: 'What comes up with you' }, ...haul.map(([id, n]) => h('span', { title: material(id).name }, icon(itemIcon(id), 20), num(n))))] : []),
       ],
     };
+  }
+
+  private oilSlot(trip: Trip): HTMLElement {
+    const { resin } = this.game.state.yard, b = this.ui.slot('oil', itemIcon('resin'), trip.oiled ? 'Oiled' : `Oil +${OIL}`, trip.oiled ? '' : `${num(resin)} Resin`, () => this.pour(trip), !trip.oiled && !resin);
+    if (trip.oiled) b.classList.add('spent');
+    return b;
   }
 
   private pour(trip: Trip): void {

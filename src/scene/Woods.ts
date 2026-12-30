@@ -131,10 +131,10 @@ export class Woods implements Place {
 
   // ---- hands
 
-  /** Half of the green zone. Good axes make it wider. */
+  /** Half of the green zone. Good axes make it wider, and so does something sweet. */
   private get green(): number {
     const { farm } = this;
-    return Math.min(0.42, GREEN * farm.wide('axe') * (farm.metal('axe') >= GOLD ? 2 : 1));
+    return Math.min(0.42, GREEN * farm.wide('axe') * farm.patience * (farm.metal('axe') >= GOLD ? 2 : 1));
   }
 
   private get stumps(): (Regrow | null)[] {

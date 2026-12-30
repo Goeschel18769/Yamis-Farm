@@ -38,6 +38,7 @@ import { crateImage } from '../art/workshop';
 import { TOUCH, hinted, duration, h, icon, num } from './dom';
 import { HOW, howTo, type HowGroup } from './howto';
 import { Kitchen, starRow } from './kitchen';
+import { Lunch } from './lunch';
 import { Care } from './care';
 import { Yard } from './yard';
 
@@ -158,6 +159,8 @@ export class Ui {
   readonly yard: Yard;
   /** Everything about the dog, the pasture and hearts. */
   readonly care: Care;
+  /** Something to eat on the way. */
+  readonly lunch: Lunch;
 
   constructor(private game: Game, root: HTMLElement, private saveNow: () => void) {
     this.purse.append(icon(this.coin, 20), this.coins);
@@ -165,6 +168,7 @@ export class Ui {
     this.workshop = new Kitchen(game, this, 'butcher');
     this.yard = new Yard(game, this);
     this.care = new Care(game, this);
+    this.lunch = new Lunch(game, this);
     this.header = h('header', {},
       this.back,
       h('div', { className: 'money' }, this.purse, this.gemChip),
@@ -212,7 +216,7 @@ export class Ui {
       game.settle();
       this.live.forEach((fn) => fn());
       this.updateSeason();
-      if (isCraftId(this.view)) this.updatePenBar();
+      this.updatePenBar();
       if (game.state.crate.length && this.view === null && !this.dialog.open && !this.news.length) this.showCrate();
     }, 500);
     this.update();
@@ -683,7 +687,7 @@ export class Ui {
     const bait = game.amount('bait'), corn = game.amount(TANK.feed.id), out = game.state.traps.length, max = game.trapsMax;
     const pairs = view === 'tanks' ? game.contents('barn').filter((id) => canBreed(id)) : [];
     const poor = game.state.coins < TRAP_PRICE;
-    this.fill([view, jetty, bait, +this.baitOn, corn, out, +poor, game.level, rod.metal, rod.stars, ...pairs.map((id) => id + game.amount(id))].join(), () => {
+    this.fill([view, jetty, bait, +this.baitOn, corn, out, +poor, game.level, rod.metal, rod.stars, this.lunch.key('fish'), ...pairs.map((id) => id + game.amount(id))].join(), () => {
       const upgrade = slot('jetty', this.house('jetty'), 'Upgrade', `Level ${jetty}`, () => this.openJetty());
       if (view === 'tanks') {
         const meal = this.dragSlot('feed', TANK.feed.id, itemIcon(TANK.feed.id), nameOf(TANK.feed.id), num(corn), 'Drag it into a pond', corn < TANK.feed.n);
@@ -700,7 +704,7 @@ export class Ui {
       }, !bait);
       hook.setAttribute('aria-pressed', String(this.hasBait));
       const trap = this.dragSlot('trap', 'trap', trapImage(), `Trap ${max - out}/${max}`, this.price(TRAP_PRICE, 12), out < max ? 'Drag it into the water' : 'All your traps are out', poor || out >= max);
-      return [...(bait || game.level >= levelOf('bait') ? [hook] : []), ...(max ? [trap] : []), ...this.yard.toolSlots('rod'), view === 'cave' ? slot('mine', mineImage(), 'Mine', '', () => this.enterPit('mine')) : upgrade];
+      return [...(bait || game.level >= levelOf('bait') ? [hook] : []), ...(max ? [trap] : []), ...this.yard.toolSlots('rod'), ...this.lunch.slot('fish'), view === 'cave' ? slot('mine', mineImage(), 'Mine', '', () => this.enterPit('mine')) : upgrade];
     });
     const places = [...game.waters.map((w) => [w.id, w.name] as const), ...(game.tankCount ? [['tanks', 'Fish Ponds'] as const] : [])], key = [view, ...places.map(([id]) => id)].join();
     if (key === this.signKey) return;
