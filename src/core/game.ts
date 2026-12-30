@@ -2,8 +2,8 @@ import {
   BONE_MEAL, BUILDERS, BUILDING_NAMES, BUY_FACTOR, DISH_BONUS, DISH_BONUS_AT, FASTER, GIFT, GLUT, LEFTOVER, ORDERS_AT, PAINTS, PRESENT_EVERY, RICH_SOIL, SWAP_MS, HELPER_AT, PLACES, PLOTS_AT, PLOT_ORDER, RESTOCK_MS, STORE_AT, SUPPLY_AT,
   TILES_PER_PLOT, TIMING_BONUS, UPGRADES, YIELD, handJobs, handSteps, isGlassPlot, plotPrice, type BuildingId, type SiteJob, type Step,
 } from './balance';
-import { BREEDING, MAX_NAME, PENS, anyLook, pen, penSpeed, swing, worth, type Pen, type PenId } from './animals';
-import { dayAt, hourAt } from './clock';
+import { BREEDING, COLLARS, DOG_AT, LOVE, MAX_LOVE, MAX_NAME, PENS, anyLook, herdStars, isGrazerId, pen, penSpeed, swing, worth, type GrazerId, type Pen, type PenId } from './animals';
+import { DAY_MS, dayAt, hourAt, isDark } from './clock';
 import { CROPS, crop, growMs, isCropId, type Crop } from './crops';
 import { STRONG_TRAPS_AT, TANK, TANKS_AT, TRAPS_AT, TRAP_MS, TRAP_PRICE, WATERS, anyBite, canBreed, fish, tankMs, trapCatch, water, type Water, type WaterId } from './fish';
 import { AGAIN, CAN_FIELDS, METALS, MORE, MORE_AT, WIDE, gear, type GearId } from './gear';
@@ -20,6 +20,8 @@ import { DISHES, FREE, baseOf, basePrice, isDishId, isFree, nameOf, rate, recipe
 import {
   CHEST, DOUBLE, FINDS, FIND_GEMS, LAKE, LIFTS, MID, MINE, OIL, QUARRY, ROCKS, around, inCave, liftBill, metres, mineOf, mineRows, openings, quarryOf, rowLevel, stopRow, type Find, type RockId,
 } from './rock';
+import { CROW, GIANT, GIANT_TILES, giantOf } from './surprise';
+import { FOGGY, STORM_DAYS, WARM, isWet, stormWood, weather, weatherOf, type WeatherId } from './weather';
 import { emptyChest, isOrder, ownsPlot, store, type Animal, type Build, type Job, type Order, type Regrow, type State, type Tank, type Tile, type Trap } from './state';
 
 export type Result<T = object> = ({ ok: true } & T) | { ok: false; reason: string };
@@ -27,7 +29,8 @@ export type Result<T = object> = ({ ok: true } & T) | { ok: false; reason: strin
 export type Act =
   | 'sow' | 'meal' | 'uproot' | 'cut' | 'pick' | 'pull' | 'chop' | 'harvest' | 'plot' | 'buy' | 'sell' | 'deliver' | 'send' | 'present' | 'build' | 'hire' | 'place' | 'move'
   | 'cook' | 'hit' | 'miss' | 'collect' | 'feed' | 'gather' | 'animal' | 'butcher' | 'breed' | 'bite' | 'land' | 'trap' | 'haul' | 'stock' | 'net' | 'claim'
-  | 'water' | 'fill' | 'weed' | 'clear' | 'fell' | 'replant' | 'crack' | 'load' | 'made' | 'craft' | 'crate' | 'dig' | 'find' | 'oil' | 'lift' | 'gear';
+  | 'water' | 'fill' | 'weed' | 'clear' | 'fell' | 'replant' | 'crack' | 'load' | 'made' | 'craft' | 'crate' | 'dig' | 'find' | 'oil' | 'lift' | 'gear'
+  | 'dog' | 'graze' | 'herd' | 'groom' | 'wood' | 'crow' | 'giant';
 /** Upgrades finish by themselves or by hand. Then some of the material may be left over. */
 export interface Built { id: BuildingId; level: number; hand: boolean; back: Bill }
 export type GameEvent = { type: 'change' } | { type: 'did'; act: Act; id?: string } | { type: 'goals'; ids: string[] } | ({ type: 'built' } & Built) | { type: 'season'; season: Season; first: boolean };
@@ -596,11 +599,13 @@ export class Game {
     return { ok: true, lifts: this.state.mine.lifts };
   }
 
-  /** Finishes every upgrade whose time has come, brings young animals into the world, turns the seasons, hangs up orders and checks the goals. Call it regularly. */
+  /** Finishes every upgrade whose time has come, brings young animals into the world, lets it rain, turns the seasons, hangs up orders and checks the goals. Call it regularly. */
   settle(): void {
     this.settleWork();
     this.settleYard();
+    this.settleRain();
     this.settleWeeds();
+    this.settleCrow();
     this.settleSeason();
     this.settleOrders();
     this.settleGoals();
@@ -725,6 +730,78 @@ export class Game {
   /** Whether a tree rests until its season comes. */
   isResting(t: Tile): boolean {
     return t.at > this.now();
+  }
+
+  // ---- weather
+
+  /** The weather of a farm day. It starts with the first spring, and what the farm has no use for yet is a sunny day. */
+  weatherOn(day: number): WeatherId {
+    const { spring, sky } = this.state, start = day * DAY_MS;
+    if (sky?.day === day) return sky.weather;
+    if (spring === undefined || start + DAY_MS <= spring) return 'sun';
+    const id = weatherOf(day, (seasonCount(spring, start) % 4) as Season);
+    return weather(id).level <= this.level ? id : 'sun';
+  }
+
+  get weather(): WeatherId {
+    return this.weatherOn(dayAt(this.now()));
+  }
+
+  /** What tomorrow will be like. */
+  get forecast(): WeatherId {
+    return this.weatherOn(dayAt(this.now()) + 1);
+  }
+
+  /** Lets it rain on the fields. That works like the can, also while nobody was here. */
+  private settleRain(): void {
+    const { state } = this, now = this.now(), from = Math.max(state.rainAt, now - SEASON_MS * 8);
+    if (now <= state.rainAt) return;
+    state.rainAt = now;
+    let n = 0;
+    for (let day = dayAt(from); day <= dayAt(now); day++) {
+      if (!isWet(this.weatherOn(day))) continue;
+      const a = Math.max(from, day * DAY_MS), b = Math.min(now, (day + 1) * DAY_MS);
+      state.tiles.forEach((t, i) => { if (t && !isGlassPlot(Math.floor(i / TILES_PER_PLOT))) n += this.rainOn(t, a, b); });
+    }
+    if (!n) return;
+    state.counts.rained += n;
+    this.emit({ type: 'change' });
+  }
+
+  /** Rain on one plant from `a` to `b`. Every part of growing that is dry gets its water as soon as it begins. */
+  private rainOn(t: Tile, a: number, b: number): number {
+    const ms = growMs(crop(t.crop));
+    let n = 0;
+    for (let at = Math.max(a, t.at); at < b;) {
+      const part = (at - t.at) / ms, phase = Math.floor(part * WATER.phases);
+      if (part >= 1 || phase >= WATER.phases) break;
+      if ((t.wet ?? 0) & (1 << phase)) at = Math.max(at + 1, Math.ceil(t.at + ((phase + 1) / WATER.phases) * ms));
+      else {
+        t.wet = (t.wet ?? 0) | (1 << phase);
+        t.at -= Math.round(ms * WATER.saves);
+        n++;
+      }
+    }
+    return n;
+  }
+
+  /** Wood that the last storm left in front of the farmhouse. */
+  get windfall(): Bill | undefined {
+    const today = dayAt(this.now());
+    for (let day = today; day > Math.max(this.state.storm, today - STORM_DAYS); day--) if (this.weatherOn(day) === 'storm') return stormWood(this.level);
+    return undefined;
+  }
+
+  /** Carries it to the yard. */
+  takeWindfall(): Result<{ got: Bill }> {
+    const got = this.windfall;
+    if (!got) return fail('Nothing lies here');
+    this.pay(got, 1);
+    this.state.storm = dayAt(this.now());
+    this.state.counts.storms++;
+    this.emit({ type: 'change' });
+    this.did('wood');
+    return { ok: true, got };
   }
 
   // ---- silo and barn
@@ -1011,14 +1088,11 @@ export class Game {
     if (!p.feed || !this.feedsOf(p).includes(food)) return fail(`${p.animal === 'Sheep' ? 'Sheep do' : `A ${p.animal.toLowerCase()} does`} not eat this`);
     const hungry = this.state.pens[id].animals.filter((a) => this.status(a) === 'hungry');
     if (!hungry.length) return fail('Nobody is hungry');
-    const now = this.now();
     let fed = 0;
     for (const a of hungry) {
       if (this.amount(food) < p.feed.n) break;
       this.take(food, p.feed.n);
-      a.meals++;
-      a.from = now;
-      a.done = now + this.penMs(id);
+      this.meal(id, a);
       fed++;
     }
     if (!fed) return fail(`One meal is ${p.feed.n} ${nameOf(food)}`);
@@ -1028,6 +1102,13 @@ export class Game {
     return { ok: true, fed };
   }
 
+  /** An animal has eaten, and starts with its next milk, eggs or wool. */
+  private meal(id: PenId, a: Animal): void {
+    a.meals++;
+    a.from = this.now();
+    a.done = a.from + this.penMs(id);
+  }
+
   /** Bees bring a little more while flowers or fruit trees grow on the field. */
   get blossoms(): boolean {
     return this.state.tiles.some((t) => t && ['flower', 'tree'].includes(crop(t.crop).plant));
@@ -1035,19 +1116,22 @@ export class Game {
 
   productOf(id: PenId): { id: string; n: number } {
     const { product } = pen(id);
-    return id === 'hives' && this.blossoms ? { ...product, n: product.n + 1 } : product;
+    return id === 'hives' ? { ...product, n: product.n + +this.blossoms + (this.weather === 'heat' ? WARM : 0) } : product;
   }
 
-  /** Takes the product of one animal. Afterwards it is hungry again. */
-  gather(id: PenId, i: number): Result<{ id: string; n: number }> {
+  /** Takes the product of one animal. Afterwards it is hungry again, or it has found its next meal on the pasture. `extra` is what came from its hearts. */
+  gather(id: PenId, i: number): Result<{ id: string; n: number; extra?: number }> {
     const p = pen(id), a = this.state.pens[id].animals[i];
     if (!a || this.status(a) !== 'ready') return fail('Not ready yet');
-    const got = this.productOf(id);
-    if (this.room('barn') < got.n) return fail(FULL.barn);
-    store(this.state.barn, got.id, got.n);
+    const got = this.productOf(id), room = this.room('barn');
+    if (room < got.n) return fail(FULL.barn);
+    const more = got.n * LOVE * (a.love ?? 0), extra = Math.min(room - got.n, Math.floor(more) + +(this.random() < more % 1)), n = got.n + extra;
+    store(this.state.barn, got.id, n);
     if (p.feed) {
       delete a.done;
       delete a.from;
+      if (a.fed) this.meal(id, a);
+      delete a.fed;
     } else {
       a.from = this.now();
       a.done = a.from + this.penMs(id);
@@ -1056,7 +1140,85 @@ export class Game {
     this.learn(p.action);
     this.emit({ type: 'change' });
     this.did('gather', id);
-    return { ok: true, ...got };
+    return { ok: true, id: got.id, n, ...(extra && { extra }) };
+  }
+
+  // ---- care
+
+  /** A puppy waits on the farm until somebody takes it in. */
+  get puppy(): boolean {
+    return this.level >= DOG_AT && !this.state.dog;
+  }
+
+  get dogName(): string {
+    return this.state.dog?.name ?? 'Your dog';
+  }
+
+  /** Takes the puppy in, or gives the dog another name or collar. */
+  keepDog(name: string, collar: number): Result<{ first: boolean }> {
+    if (this.level < DOG_AT) return fail(`Needs farm level ${DOG_AT}`);
+    const first = !this.state.dog, clean = name.trim().slice(0, MAX_NAME);
+    this.state.dog = { collar: Math.min(COLLARS - 1, Math.max(0, Math.floor(collar))), ...(clean && { name: clean }) };
+    this.emit({ type: 'change' });
+    this.did('dog');
+    return { ok: true, first };
+  }
+
+  /** Half a heart more, for as long as there is room for it. */
+  private love(a: Animal): boolean {
+    if ((a.love ?? 0) >= MAX_LOVE) return false;
+    a.love = (a.love ?? 0) + 1;
+    return true;
+  }
+
+  /** Animals of a pen that were not out on the pasture today. */
+  inside(id: GrazerId): readonly Animal[] {
+    const today = dayAt(this.now());
+    return this.state.pens[id].animals.filter((a) => a.out !== today);
+  }
+
+  /** An animal went through the gate to the pasture. It finds its next meal there. */
+  graze(id: PenId, a: Animal): Result<{ loved: boolean }> {
+    if (!isGrazerId(id)) return fail('They would rather stay at home');
+    if (!this.state.dog) return fail('You have no dog yet');
+    if (!this.inside(id).includes(a)) return fail('It was out today already');
+    a.out = dayAt(this.now());
+    if (this.status(a) === 'hungry') this.meal(id, a);
+    else a.fed = true;
+    const loved = this.love(a);
+    this.state.counts.grazed++;
+    this.emit({ type: 'change' });
+    this.did('graze', id);
+    return { ok: true, loved };
+  }
+
+  /** All `n` of a herd are out. The quicker, the more stars, and every star leaves some compost behind. */
+  brought(id: GrazerId, n: number, seconds: number): { stars: number; compost: number } {
+    const stars = herdStars(id, n, seconds);
+    this.state.yard.compost += stars;
+    if (stars > 2) this.state.counts.herds++;
+    this.learn('herd');
+    this.emit({ type: 'change' });
+    this.did('herd', id);
+    return { stars, compost: stars };
+  }
+
+  /** Whether somebody could brush an animal today. */
+  isRuffled(id: PenId, a: Animal): boolean {
+    return pen(id).feed !== undefined && a.groomed !== dayAt(this.now());
+  }
+
+  /** An animal shines after brushing, once every farm day. */
+  groom(id: PenId, a: Animal): Result<{ loved: boolean }> {
+    if (!this.state.pens[id].animals.includes(a)) return fail('It is not here anymore');
+    if (!this.isRuffled(id, a)) return fail(pen(id).feed ? 'It shines already' : 'Better not');
+    a.groomed = dayAt(this.now());
+    const loved = this.love(a);
+    this.state.counts.brushed++;
+    this.learn('brush');
+    this.emit({ type: 'change' });
+    this.did('groom', id);
+    return { ok: true, loved };
   }
 
   isGrown(id: PenId, a: Animal): boolean {
@@ -1159,7 +1321,7 @@ export class Game {
     if (this.room('barn') < 1) return fail(FULL.barn);
     const used = bait && this.amount('bait') > 0, rod = this.metal('rod');
     if (used) this.take('bait', 1);
-    const got = anyBite(w, hourAt(this.now()), this.state.buildings.jetty, far * (rod > 0 ? LONG_CAST : 1), used, random, this.season, rod >= 4 ? 2 : 1);
+    const got = anyBite(w, hourAt(this.now()), this.state.buildings.jetty, far * (rod > 0 ? LONG_CAST : 1), used, random, this.season, (rod >= 4 ? 2 : 1) * (this.weather === 'fog' && w !== 'cave' ? FOGGY : 1));
     this.emit({ type: 'change' });
     this.did('bite');
     return { ok: true, ...got, bait: used };
@@ -1542,6 +1704,7 @@ export class Game {
   pick(i: number, part: number): Result<{ harvest?: Harvest }> {
     const t = this.state.tiles[i];
     if (!t || !this.isRipe(i)) return fail('Not ripe yet');
+    if (this.giantAt(i)) return fail('This one takes an axe');
     const { parts, action } = HARVEST[crop(t.crop).plant];
     const bit = 1 << part;
     if (part < 0 || part >= parts || (t.picked ?? 0) & bit) return fail('Already taken');
@@ -1672,6 +1835,7 @@ export class Game {
     const t = this.state.tiles[i];
     if (!t) return fail('Nothing grows here');
     if (!this.isRipe(i)) return fail('Not ripe yet');
+    if (this.giantAt(i)) return fail('This one takes an axe');
     const amount = this.yieldAt(i);
     if (this.room('silo') < amount) return fail(FULL.silo);
     const c = crop(t.crop);
@@ -1688,10 +1852,78 @@ export class Game {
   /** Clears a tile. Nothing comes back. */
   uproot(i: number): Result {
     if (!this.state.tiles[i]) return fail('Nothing to dig up here');
+    if (this.giantAt(i)) return fail('This one takes an axe');
     this.state.tiles[i] = null;
     this.emit({ type: 'change' });
     this.did('uproot');
     return { ok: true };
+  }
+
+  /** The giant pumpkin a tile is part of, if there is one. */
+  giantAt(i: number): { tiles: readonly number[]; kg: number } | undefined {
+    const { tiles } = this.state, first = Math.floor(i / TILES_PER_PLOT) * TILES_PER_PLOT;
+    if (tiles[i]?.crop !== GIANT.crop) return undefined;
+    for (const block of GIANT_TILES) {
+      const four = block.map((k) => first + k), all = four.flatMap((k) => (tiles[k]?.crop === GIANT.crop && this.isRipe(k) ? [tiles[k]] : []));
+      const giant = all.length === four.length ? giantOf(all.map((t) => t.at), all.filter((t) => t.meal).length) : undefined;
+      if (giant) return four.includes(i) ? { tiles: four, ...giant } : undefined;
+    }
+    return undefined;
+  }
+
+  /** The axe is through. There is more in a giant pumpkin than in four small ones. */
+  openGiant(i: number): Result<{ amount: number; kg: number; record: boolean }> {
+    const giant = this.giantAt(i), { state } = this, { counts } = state;
+    if (!giant) return fail('There is no giant pumpkin here');
+    const { tiles, kg } = giant, amount = GIANT.more * tiles.reduce((n, k) => n + this.yieldAt(k), 0), record = kg > counts.heaviest;
+    if (this.room('silo') < amount) return fail(FULL.silo);
+    store(state.silo, GIANT.crop, amount);
+    for (const k of tiles) state.tiles[k] = null;
+    state.stats.harvested += tiles.length;
+    if (!state.grown.includes(GIANT.crop)) state.grown.push(GIANT.crop);
+    counts.giants++;
+    counts.heaviest = Math.max(counts.heaviest, kg);
+    this.learn('giant');
+    this.emit({ type: 'change' });
+    this.did('giant');
+    return { ok: true, amount, kg, record };
+  }
+
+  // ---- crows
+
+  /** They come by day, one after the other, and sit down where something grows. */
+  private settleCrow(): void {
+    const { state } = this, { crow } = state, now = this.now();
+    const plots = crow || (state.crowAt <= now && this.level >= CROW.farm && !isDark(hourAt(now)))
+      ? state.plots.flatMap((own, p) => (own && state.tiles.slice(p * TILES_PER_PLOT, (p + 1) * TILES_PER_PLOT).some(Boolean) ? [p] : [])) : [];
+    if (crow) {
+      if (crow.until <= now || !plots.includes(crow.plot)) this.shooCrow();
+    } else if (plots.length) {
+      state.crow = { plot: plots[Math.floor(this.random() * plots.length)], until: now + CROW.stay };
+      this.emit({ type: 'change' });
+    }
+  }
+
+  /** The crow has had enough and flies away. Another one comes later. */
+  shooCrow(): void {
+    if (!this.state.crow) return;
+    delete this.state.crow;
+    this.state.crowAt = this.now() + CROW.every * (0.6 + 0.8 * this.random());
+    this.emit({ type: 'change' });
+  }
+
+  /** Somebody was quick enough. A crow leaves some feathers, or something shiny. */
+  catchCrow(): Result<{ feathers: number; gems: number }> {
+    if (!this.state.crow) return fail('It is gone');
+    if (this.room('barn') < CROW.feathers) return fail(FULL.barn);
+    const shiny = this.random() < CROW.shiny, got = { feathers: shiny ? 0 : CROW.feathers, gems: shiny ? CROW.gems : 0 };
+    if (got.feathers) store(this.state.barn, 'feathers', got.feathers);
+    this.state.gems += got.gems;
+    this.state.counts.crows++;
+    this.learn('crow');
+    this.shooCrow();
+    this.did('crow');
+    return { ok: true, ...got };
   }
 
   /** How many plants became ripe between the last save and now. */

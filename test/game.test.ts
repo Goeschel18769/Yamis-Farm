@@ -9,7 +9,7 @@ import { CROPS, crop } from '../src/core/crops';
 import { Game } from '../src/core/game';
 import { GOALS, GOAL_GROUPS } from '../src/core/goals';
 import { fromText, load, toText } from '../src/core/save';
-import { isOrder, newState, store, type Stack } from '../src/core/state';
+import { SAVE_VERSION, isOrder, newState, store, type Stack } from '../src/core/state';
 import { DISHES, FREE, RECIPES, STATIONS, basePrice, isDishId, isFree, isGoodId, levelOf, rate, recipe, yieldOf } from '../src/core/recipes';
 import { CHEATS } from '../src/core/dev';
 import { newOrder, wishes } from '../src/core/orders';
@@ -765,7 +765,7 @@ describe('saves', () => {
   it('from earlier versions keep goods, land, crops and tools', () => {
     const { silo: _, buildings: _b, builds: _c, barn: _d, kitchen: _e, builders: _f, pens: _g, traps: _h, tanks: _i, caught: _j, ...rest } = game.state;
     const v1 = fromText(JSON.stringify({ ...rest, version: 1, xp: 185, coins: 77, barn: 0, stock: { wheat: 12, carrot: 3 } }), clock);
-    expect(v1).toMatchObject({ version: 11, coins: 77, builders: 1, buildings: { oak: 2, farmhouse: 2, silo: 1, barn: 1, toolshed: 0, butcher: 0, coop: 0 } });
+    expect(v1).toMatchObject({ version: SAVE_VERSION, coins: 77, builders: 1, buildings: { oak: 2, farmhouse: 2, silo: 1, barn: 1, toolshed: 0, butcher: 0, coop: 0 } });
     expect(v1.silo.slice(0, 3)).toEqual([{ id: 'wheat', n: 12 }, { id: 'carrot', n: 3 }, null]);
     // level 14 with ten plots and the third barn
     const plots = game.state.plots.map((_, i) => i < 10);

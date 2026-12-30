@@ -5,7 +5,8 @@ import { hertz, hiss, tone, type Desk } from './synth';
 /** Sounds that do not belong to a rule of the game. */
 type Extra =
   | 'tap' | 'open' | 'shut' | 'step' | 'grab' | 'no' | 'built' | 'season' | 'goal' | 'chop-hit' | 'part' | 'squirt' | 'snip' | 'dig' | 'swing' | 'plop' | 'dive' | 'strike' | 'reel' | 'tug' | 'escape' | 'rare'
-  | 'creak' | 'timber' | 'pickaxe' | 'rasp' | 'nail' | 'dull' | 'brush' | 'brick' | 'shingle' | 'hoist' | 'light' | 'spark' | 'dim' | 'mould' | 'bellows' | 'blow' | 'clang' | 'pour' | 'steam';
+  | 'creak' | 'timber' | 'pickaxe' | 'rasp' | 'nail' | 'dull' | 'brush' | 'brick' | 'shingle' | 'hoist' | 'light' | 'spark' | 'dim' | 'mould' | 'bellows' | 'blow' | 'clang' | 'pour' | 'steam'
+  | 'bark' | 'bristle' | 'heart' | 'caw' | 'flutter' | 'thud';
 export type EffectId = Act | Extra;
 
 type Effect = (d: Desk, t: number) => void;
@@ -35,6 +36,16 @@ const earth = (d: Desk, t: number, vol: number): void => {
   hiss(d, t, { len: 0.1, vol, from: about(420, 0.2), q: 0.8 });
   hiss(d, t + 0.03, { len: 0.07, vol: vol * 0.5, from: about(1_400, 0.3), q: 1 });
 };
+
+const bark = (d: Desk, t: number, f: number, vol: number): void => {
+  tone(d, t, { from: about(f, 0.06), to: f * 0.62, len: 0.11, vol, type: 'sawtooth', soft: 1_500, attack: 0.008 });
+  hiss(d, t, { len: 0.07, vol: vol * 0.7, from: f * 3.2, q: 1.1, attack: 0.006 });
+};
+const caw = (d: Desk, t: number, vol: number): void => {
+  tone(d, t, { from: about(520, 0.05), to: 400, len: 0.24, vol, type: 'sawtooth', soft: 1_900, attack: 0.02, shake: [34, 0.12] });
+  hiss(d, t, { len: 0.22, vol: vol * 0.5, from: 1_500, to: 1_000, q: 1.6, attack: 0.02 });
+};
+const flutter = (d: Desk, t: number, vol: number): void => { for (let k = 0; k < 6; k++) hiss(d, t + k * 0.06, { len: 0.045, vol: vol * (1 - k * 0.12), from: about(900, 0.2), q: 0.8, attack: 0.01 }); };
 
 export const EFFECTS: Record<EffectId, Effect> = {
   // buttons and dialogs
@@ -88,6 +99,19 @@ export const EFFECTS: Record<EffectId, Effect> = {
   squirt: (d, t) => { hiss(d, t, { len: 0.16, vol: 0.2, from: 3_400, to: 1_900, q: 2, attack: 0.02 }); tone(d, t + 0.06, { from: 420, to: 520, len: 0.09, vol: 0.1 }); },
   snip: (d, t) => { for (const k of [0, 1]) hiss(d, t + k * 0.055, { len: 0.03, vol: 0.24, from: k ? 5_200 : 4_200, q: 3 }); },
   dig: (d, t) => { earth(d, t, 0.22); tone(d, t, { from: 140, to: 85, len: 0.1, vol: 0.14 }); },
+  bark: (d, t) => bark(d, t, 430, 0.13),
+  dog: (d, t) => { bark(d, t, 620, 0.1); bark(d, t + 0.17, 680, 0.1); notes(d, t + 0.4, [72, 76, 79, 84], 0.09, 0.09, 0.4); },
+  bristle: (d, t) => hiss(d, t, { len: 0.16, vol: 0.11, from: about(2_600, 0.12), to: about(3_600, 0.12), q: 1.2, attack: 0.04 }),
+  heart: (d, t) => { tone(d, t, { from: 392, to: 588, len: 0.12, vol: 0.09, type: 'triangle' }); tone(d, t + 0.09, { from: 784, len: 0.22, vol: 0.06, type: 'triangle' }); },
+  groom: (d, t) => notes(d, t, [79, 84, 88, 91], 0.055, 0.055, 0.35),
+  graze: (d, t) => { rustle(d, t, 0.08); notes(d, t + 0.03, [76, 81], 0.06, 0.055, 0.22); },
+  herd: (d, t) => { for (const k of [0, 0.22]) tone(d, t + k, { from: 1_900, to: k ? 2_700 : 2_300, len: 0.18, vol: 0.045, attack: 0.03 }); notes(d, t + 0.45, [67, 72, 76, 79], 0.09, 0.09, 0.5); },
+  wood: (d, t) => { for (const k of [0, 1, 2]) knock(d, t + k * 0.1, 260 + k * 45, 0.17); notes(d, t + 0.3, [74, 79], 0.07, 0.06, 0.25); },
+  caw: (d, t) => { for (const k of [0, 1]) caw(d, t + k * 0.32, 0.075); },
+  flutter: (d, t) => flutter(d, t, 0.13),
+  crow: (d, t) => { caw(d, t, 0.08); flutter(d, t + 0.1, 0.13); notes(d, t + 0.3, [79, 86], 0.07, 0.07, 0.3); },
+  thud: (d, t) => { tone(d, t, { from: about(170, 0.06), to: 85, len: 0.16, vol: 0.3 }); hiss(d, t, { len: 0.07, vol: 0.16, from: about(900, 0.2), q: 0.8 }); },
+  giant: (d, t) => { for (let k = 0; k < 5; k++) tone(d, t + k * 0.05, { from: about(210, 0.25), to: 110, len: 0.08, vol: 0.13, type: 'sawtooth', soft: 800 }); tone(d, t + 0.24, { from: 130, to: 46, len: 0.35, vol: 0.4 }); splash(d, t + 0.26, 0.16, 0.25); notes(d, t + 0.5, [67, 72, 76, 79, 84], 0.08, 0.1, 0.5); },
   animal: (d, t) => { coin(d, t, 0.08); hiss(d, t + 0.1, { len: 0.2, vol: 0.05, from: 900, q: 0.7, attack: 0.05 }); },
   butcher: (d, t) => { knock(d, t, 240, 0.18); knock(d, t + 0.2, 240, 0.16); },
   breed: (d, t) => notes(d, t, [76, 79, 83, 88], 0.12, 0.08, 0.6),

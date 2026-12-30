@@ -19,7 +19,6 @@ const overlay = document.getElementById('ui')!;
 const loaded = load(Date.now());
 const away = Date.now() - loaded.state.savedAt;
 const game = new Game(loaded.state);
-const ripened = game.ripenedSince(loaded.state.savedAt);
 
 const ui = new Ui(game, overlay, () => autosave.save());
 let warned = false;
@@ -35,8 +34,11 @@ const autosave = new AutoSave(
   },
 );
 
+const { savedAt } = loaded.state;
 ui.saves = autosave;
 game.settle();
+// It may have rained in the meantime.
+const ripened = game.ripenedSince(savedAt);
 
 const fishing = new FishScene(game, ui), crafting = new CraftScene(game, ui);
 const phaser = new Phaser.Game({

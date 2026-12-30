@@ -3,10 +3,14 @@ import { CROPS, crop, growMs } from './crops';
 import type { Game } from './game';
 import { METALS } from './gear';
 import { GOODS } from './goods';
-import { PENS, anyLook, pen } from './animals';
+import { TILES_PER_PLOT, isGlassPlot } from './balance';
+import { MAX_LOVE, PENS, anyLook, pen } from './animals';
+import { dayAt } from './clock';
 import { MATERIALS } from './materials';
 import { DISHES } from './recipes';
 import { store } from './state';
+import { GIANT, giantOf } from './surprise';
+import { WEATHER } from './weather';
 
 /** Finishes the next upgrade of a building at once and for free. */
 function raise(g: Game, id: BuildingId): void {
@@ -53,6 +57,17 @@ export const CHEATS: readonly { name: string; run: (game: Game) => void }[] = [
   { name: '+100 material', run: (g) => g.edit((s) => { for (const m of MATERIALS) s.yard[m.id] += 100; }) },
   { name: 'Better tools', run: (g) => g.edit((s) => { for (const k of Object.values(s.gear)) { k.metal = Math.min(k.metal + 1, METALS.length - 1); k.stars = 3; } }) },
   { name: 'Weeds', run: (g) => g.edit((s) => { for (const t of s.tiles) if (t && Math.random() < 0.4) t.weed = true; }) },
+  { name: 'Next weather', run: (g) => g.edit((s) => { const now = g.weather; s.sky = { day: dayAt(g.now()), weather: WEATHER[(WEATHER.findIndex((w) => w.id === now) + 1) % WEATHER.length].id }; }) },
+  { name: 'New day for animals', run: (g) => g.edit((s) => { for (const p of Object.values(s.pens)) for (const a of p.animals) { delete a.out; delete a.groomed; } }) },
+  { name: 'Full hearts', run: (g) => g.edit((s) => { for (const p of PENS) if (p.feed) for (const a of s.pens[p.id].animals) a.love = MAX_LOVE; }) },
+  { name: 'Crow', run: (g) => g.edit((s) => { const plot = s.tiles.findIndex((t, i) => t && !isGlassPlot(Math.floor(i / TILES_PER_PLOT))); if (plot >= 0) s.crow = { plot: Math.floor(plot / TILES_PER_PLOT), until: g.now() + 600_000 }; }) },
+  { name: 'Giant pumpkins', run: (g) => g.edit((s) => {
+    // Pumpkins on the first land that has nothing on it, sown at a lucky moment.
+    const plot = s.plots.findIndex((own, p) => own && !s.tiles.slice(p * TILES_PER_PLOT, (p + 1) * TILES_PER_PLOT).some(Boolean));
+    let at = g.now() - growMs(crop(GIANT.crop));
+    while (!giantOf([at, at, at, at], 0)) at -= 1_000;
+    if (plot >= 0) for (let i = 0; i < TILES_PER_PLOT; i++) { s.wild[plot * TILES_PER_PLOT + i] = null; s.tiles[plot * TILES_PER_PLOT + i] = { crop: GIANT.crop, at }; }
+  }) },
   { name: 'Ripen all', run: (g) => g.edit((s) => { for (const t of s.tiles) if (t) t.at = Math.min(t.at, g.now() - growMs(crop(t.crop))); }) },
   { name: 'All land', run: (g) => g.edit((s) => { while (g.nextPlot !== undefined) s.plots[g.nextPlot] = true; }) },
   { name: 'All places', run: (g) => g.edit((s) => { for (const k of Object.values(s.kitchen)) k.places = MAX_PLACES; }) },

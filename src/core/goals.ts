@@ -1,4 +1,4 @@
-import { PENS } from './animals';
+import { MAX_LOVE, PENS } from './animals';
 import { CROPS } from './crops';
 import { FISH, fish } from './fish';
 import type { Game } from './game';
@@ -7,9 +7,9 @@ import { WOODS } from './materials';
 import { DISHES, starsOf } from './recipes';
 import { FINDS, MINE, metres } from './rock';
 
-export type GoalGroup = 'field' | 'kitchen' | 'animals' | 'water' | 'village' | 'craft' | 'deep';
+export type GoalGroup = 'field' | 'kitchen' | 'animals' | 'water' | 'village' | 'craft' | 'deep' | 'care';
 export const GOAL_GROUPS: readonly (readonly [GoalGroup, string])[] = [
-  ['field', 'Field'], ['kitchen', 'Kitchen'], ['animals', 'Animals'], ['water', 'Water'], ['village', 'Village'], ['craft', 'Handiwork'], ['deep', 'Below Ground'],
+  ['field', 'Field'], ['kitchen', 'Kitchen'], ['animals', 'Animals'], ['water', 'Water'], ['village', 'Village'], ['craft', 'Handiwork'], ['deep', 'Below Ground'], ['care', 'Care and Weather'],
 ];
 
 /** Something to reach once. It pays gems, the second currency. */
@@ -109,6 +109,17 @@ const ROWS: Record<GoalGroup, Row[]> = {
     ['Masterpiece', 'Forge a tool with three stars', 'tool:hammer', 1, 20, (g) => +Object.values(g.state.gear).some((k) => k.stars >= MORE_AT)],
     ['Clear as Crystal', 'Own all # tools in crystal', 'tool:axe:4', GEAR.length, 100, (g) => Object.values(g.state.gear).filter((k) => k.metal === METALS.length - 1).length],
   ],
+  care: [
+    ['Wet Nose', 'Give the puppy a home', 'dog', 1, 5, (g) => +(g.state.dog !== undefined)],
+    ['Fresh Air', 'Bring animals to the pasture # times', 'animal:fold', 100, 10, (g) => g.state.counts.grazed],
+    ['Shepherd', 'Bring a herd in with three stars # times', 'whistle', 15, 20, (g) => g.state.counts.herds],
+    ['Shiny Coats', 'Brush your animals # times', 'brush', 100, 10, (g) => g.state.counts.brushed],
+    ['Best Friends', 'Have # animals with five hearts', 'heart', 8, 50, (g) => PENS.reduce((n, p) => n + g.state.pens[p.id].animals.filter((a) => a.love === MAX_LOVE).length, 0)],
+    ['Let It Rain', 'Let the rain water # plants', 'weather:rain', 150, 10, (g) => g.state.counts.rained],
+    ['After the Storm', 'Carry away the wood of # storms', 'weather:storm', 6, 20, (g) => g.state.counts.storms],
+    ['Quick Hands', 'Catch # crows', 'crow', 15, 20, (g) => g.state.counts.crows],
+    ['Too Big for the Cart', 'Open # giant pumpkins', 'giant', 3, 50, (g) => g.state.counts.giants],
+  ],
 };
 
 export const GOALS: readonly Goal[] = GOAL_GROUPS.flatMap(([group]) => ROWS[group].map(([name, text, icon, target, gems, value]) => ({
@@ -116,6 +127,6 @@ export const GOALS: readonly Goal[] = GOAL_GROUPS.flatMap(([group]) => ROWS[grou
 })));
 export const goal = (id: string): Goal => GOALS.find((g) => g.id === id)!;
 
-/** What is counted only for goals. "row" is the longest row of trees that came down in one go, "slide" the same for blocks in the quarry. */
-export const COUNTS = ['hits', 'gathered', 'spread', 'traps', 'netted', 'watered', 'weeded', 'cleared', 'felled', 'row', 'sawn', 'handmade', 'lanterns', 'dug', 'slide', 'fired', 'forged'] as const;
+/** What is counted only for goals. "row" is the longest row of trees that came down in one go, "slide" the same for blocks in the quarry, and "heaviest" the best giant pumpkin in kg. */
+export const COUNTS = ['hits', 'gathered', 'spread', 'traps', 'netted', 'watered', 'weeded', 'cleared', 'felled', 'row', 'sawn', 'handmade', 'lanterns', 'dug', 'slide', 'fired', 'forged', 'grazed', 'herds', 'brushed', 'rained', 'storms', 'crows', 'giants', 'heaviest'] as const;
 export type Count = (typeof COUNTS)[number];

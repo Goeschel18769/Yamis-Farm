@@ -2,7 +2,8 @@ import {
   CHEST_COLS, CHEST_ROWS, BUILDERS, GLASS_PLOTS, GLUT, MAX_PLACES, ORDERS_AT, PAINTS, PLOTS_AT, PRESENT_EVERY, PLOT_COUNT, START_COINS, START_PLACES, START_PLOT, START_WHEAT, STORE_AT, SUPPLY_AT, SWAP_MS, TILE_COUNT, TILES_PER_PLOT, UPGRADES,
   crateFor, handSteps, isGlassPlot, type BuildingId,
 } from './balance';
-import { BREEDING, LOOKS, MAX_NAME, PENS, type PenId } from './animals';
+import { BREEDING, COLLARS, LOOKS, MAX_LOVE, MAX_NAME, PENS, isGrazerId, type PenId } from './animals';
+import { dayAt } from './clock';
 import { CROPS, crop, isCropId } from './crops';
 import { FISH, MAX_TANKS, TANKS_AT, TRAPS_AT, TRAP_MS, canBreed, fish, isWaterId, tankMs, water, type WaterId } from './fish';
 import { COUNTS, GOALS, goal, type Count } from './goals';
@@ -12,8 +13,10 @@ import { BENCHES, BOULDERS, MATERIALS, REGROW_MS, WATER, WEED_MS, WOODS, craft, 
 import { DISHES, STATIONS, baseOf, isDishId, isGoodId, recipe, type StationId } from './recipes';
 import { FINDS, LIFTS, MINE, QUARRY, metres } from './rock';
 import { SEASON_MS, YEAR_MS, seasonCount } from './seasons';
+import { CROW } from './surprise';
+import { isWeatherId, type WeatherId } from './weather';
 
-export const SAVE_VERSION = 11;
+export const SAVE_VERSION = 12;
 
 export interface Tile {
   crop: string;
@@ -43,12 +46,25 @@ export interface Animal {
   done?: number;
   /** When it was fed, for the progress bar. */
   from?: number;
+  /** Half hearts. */
+  love?: number;
+  /** Farm days on which it was out on the pasture, and on which it was brushed. */
+  out?: number;
+  groomed?: number;
+  /** It has eaten for the next time already, out on the pasture. */
+  fed?: true;
 }
 
 export interface Herd {
   animals: Animal[];
   /** When a young one is born. */
   baby?: number;
+}
+
+/** The farm dog. */
+export interface Dog {
+  name?: string;
+  collar: number;
 }
 
 export interface Trap {
@@ -165,6 +181,8 @@ export interface State {
   barn: (Stack | null)[];
   kitchen: Record<StationId, Station>;
   pens: Record<PenId, Herd>;
+  /** Missing until somebody takes the puppy in. */
+  dog?: Dog;
   /** The fish book: everything that was ever on the hook. */
   caught: Record<string, Catch>;
   traps: Trap[];
@@ -191,6 +209,15 @@ export interface State {
   /** Water left in the can, and when the next weed comes up. */
   can: number;
   weedAt: number;
+  /** A crow that sits in the field, and when the next one comes. */
+  crow?: { plot: number; until: number };
+  crowAt: number;
+  /** Until when it has rained on the fields. The rest is made up for when somebody comes back. */
+  rainAt: number;
+  /** Farm day up to which the wood of all storms was carried away. */
+  storm: number;
+  /** Other weather than usual on one farm day. Only for the test farm. */
+  sky?: { day: number; weather: WeatherId };
   /** Everything from logs to gold bars. */
   yard: Record<MaterialId, number>;
   /** What stands in the woods is null. */
@@ -266,6 +293,9 @@ export function newState(now: number): State {
     rich: [],
     can: WATER.can,
     weedAt: now + WEED_MS,
+    crowAt: now + CROW.every,
+    rainAt: now,
+    storm: dayAt(now),
     yard: Object.fromEntries(MATERIALS.map((m) => [m.id, 0])) as State['yard'],
     trees: Object.fromEntries(WOODS.map((w) => [w.id, Array.from({ length: w.trees }, () => null)])) as unknown as State['trees'],
     boulders: Array.from({ length: BOULDERS }, () => null),
@@ -385,7 +415,7 @@ export function parseState(input: unknown, now: number): State {
   if (typeof input.version !== 'number' || input.version > SAVE_VERSION) throw new Error('This save comes from a newer version of the game.');
   const raw = upgrade(input);
 
-  const state = newState(now);
+  const state = newState(now), today = dayAt(now);
   state.coins = count(raw.coins);
   state.gems = count(raw.gems);
   const known = (list: unknown, of: readonly { id: string }[]): string[] => (Array.isArray(list) ? of.map((k) => k.id).filter((id) => (list as unknown[]).includes(id)) : []);
@@ -450,6 +480,10 @@ export function parseState(input: unknown, now: number): State {
   const holds = WATER.can * CAN_FIELDS[state.gear.can.metal];
   state.can = Math.min(count(raw.can, holds), holds);
   state.weedAt = Math.min(count(raw.weedAt, now + WEED_MS), now + WEED_MS);
+  state.crowAt = Math.min(count(raw.crowAt, now + CROW.every), now + CROW.every * 2);
+  state.rainAt = Math.min(count(raw.rainAt, now), now);
+  state.storm = Math.min(count(raw.storm, today), today);
+  if (isRecord(raw.sky) && isWeatherId(raw.sky.weather) && count(raw.sky.day) >= today) state.sky = { day: count(raw.sky.day), weather: raw.sky.weather };
   state.silo = readChest(raw.silo, isCropId);
   state.barn = readChest(raw.barn, isGoodId);
   if (isRecord(raw.kitchen)) for (const { id } of STATIONS) {
@@ -475,6 +509,11 @@ export function parseState(input: unknown, now: number): State {
       if (!isRecord(a)) continue;
       const animal: Animal = { look: count(a.look) % LOOKS, meals: count(a.meals) };
       if (typeof a.name === 'string' && a.name.trim()) animal.name = a.name.trim().slice(0, MAX_NAME);
+      // Version 12 brought hearts. Whoever has lived here for a while already likes it.
+      const love = p.feed ? Math.min(MAX_LOVE, (input.version as number) < 12 ? Math.min(4, Math.floor(animal.meals / 5)) : count(a.love)) : 0;
+      if (love) animal.love = love;
+      for (const k of ['out', 'groomed'] as const) if (a[k] !== undefined && count(a[k]) <= today) animal[k] = count(a[k]);
+      if (a.fed === true && isGrazerId(p.id)) animal.fed = true;
       if (a.done !== undefined || !p.feed) {
         animal.from = Math.min(count(a.from, now), now);
         animal.done = Math.min(count(a.done, now), animal.from + ms);
@@ -483,6 +522,7 @@ export function parseState(input: unknown, now: number): State {
     }
     if (herd.baby !== undefined && at.animals.length < p.places(state.buildings[p.id])) at.baby = Math.min(count(herd.baby, now), now + BREEDING.minutes * 60_000);
   }
+  if (isRecord(raw.dog)) state.dog = { collar: count(raw.dog.collar) % COLLARS, ...(typeof raw.dog.name === 'string' && raw.dog.name.trim() && { name: raw.dog.name.trim().slice(0, MAX_NAME) }) };
   const { jetty } = state.buildings;
   if (isRecord(raw.caught)) for (const f of FISH) {
     const c = raw.caught[f.id];
@@ -525,6 +565,7 @@ export function parseState(input: unknown, now: number): State {
   }
   const { plots, tiles } = raw as { plots: unknown[]; tiles: unknown[] };
   state.plots = state.plots.map((start, i) => start || plots[i] === true);
+  if (isRecord(raw.crow) && state.plots[count(raw.crow.plot, -1)]) state.crow = { plot: count(raw.crow.plot), until: Math.min(count(raw.crow.until), now + CROW.stay) };
   if (Array.isArray(raw.wild)) state.wild = state.wild.map((_, i) => { const k = (raw.wild as unknown[])[i]; return isWildKind(k) && state.plots[Math.floor(i / TILES_PER_PLOT)] ? k : null; });
   state.tiles = state.tiles.map((_, i) => {
     const t: unknown = tiles[i];

@@ -13,11 +13,14 @@ export type WaterAction = 'cast' | 'strike' | 'wind' | 'trap' | 'stock' | 'net';
 export type WorkAction = 'water' | 'fill' | 'weed' | 'clear' | 'fell' | 'trim' | 'replant' | 'crack' | 'saw' | 'stones' | 'beams' | 'boards' | 'roof' | 'paint' | 'lantern';
 /** Rock and fire: break blocks and build lifts, then mould, fire, blow, hammer, pour and quench what came out of them. */
 export type ForgeAction = 'quarry' | 'mine' | 'lift' | 'mould' | 'fire' | 'blow' | 'hammer' | 'pour' | 'quench';
-export type Action = PlantAction | AnimalAction | WaterAction | WorkAction | ForgeAction;
+/** For friends and guests: brush an animal, drive a herd with the dog, catch a crow, open a giant pumpkin. */
+export type CareAction = 'brush' | 'herd' | 'crow' | 'giant';
+export type Action = PlantAction | AnimalAction | WaterAction | WorkAction | ForgeAction | CareAction;
 export const ACTIONS: readonly Action[] = [
   'cut', 'pick', 'pull', 'chop', 'feed', 'gather', 'milk', 'shear', 'dig', 'draw', 'cast', 'strike', 'wind', 'trap', 'stock', 'net',
   'water', 'fill', 'weed', 'clear', 'fell', 'trim', 'replant', 'crack', 'saw', 'stones', 'beams', 'boards', 'roof', 'paint', 'lantern',
   'quarry', 'mine', 'lift', 'mould', 'fire', 'blow', 'hammer', 'pour', 'quench',
+  'brush', 'herd', 'crow', 'giant',
 ];
 
 /** Tools that harvest. The seed drill sows. */

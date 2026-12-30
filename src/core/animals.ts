@@ -67,6 +67,21 @@ export function worth(p: Pen, meals: number): number {
   return 1.3 - 0.3 * Math.min(1, Math.max(0, meals / p.grown - 2));
 }
 
+/** Every heart is worth a tenth more milk, eggs or wool. They are counted in halves, and nobody ever loses one. */
+export const MAX_LOVE = 10, LOVE = 0.05;
+/** Once a farm day the dog brings them out to the pasture, where they look for food on their own. Pigs and bees stay at home. */
+export type GrazerId = 'coop' | 'cowbarn' | 'goatshed' | 'fold';
+export const GRAZERS: readonly GrazerId[] = ['coop', 'cowbarn', 'goatshed', 'fold'];
+export const isGrazerId = (id: unknown): id is GrazerId => (GRAZERS as readonly unknown[]).includes(id);
+/** The puppy comes with this farm level. */
+export const DOG_AT = 3;
+/** Colours to choose from for its collar. */
+export const COLLARS = 6;
+/** Seconds for three stars: some to begin with, and some for every animal. Twice as many are still good for two. Every star leaves a bit of compost behind. */
+export const HERDING: Record<GrazerId, readonly [start: number, each: number]> = { coop: [14, 1.6], cowbarn: [18, 4], goatshed: [18, 3.4], fold: [16, 2.6] };
+export const herdTime = (id: GrazerId, n: number): number => HERDING[id][0] + HERDING[id][1] * n;
+export const herdStars = (id: GrazerId, n: number, seconds: number): number => (seconds <= herdTime(id, n) ? 3 : seconds <= herdTime(id, n) * 2 ? 2 : 1);
+
 /** Two grown animals can have a young one from this farm level. It takes four extra meals and some time. */
 export const BREEDING = { farm: 8, meals: 4, minutes: 480 };
 export const MAX_NAME = 14;
