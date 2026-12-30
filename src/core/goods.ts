@@ -2,7 +2,7 @@ import { FISH, type FishBody } from './fish';
 
 /** Things in the barn that come from animals, from the water and from the woods rather than from the stove. */
 export type GoodShape = FishBody | 'lure' | 'egg' | 'milk' | 'wool' | 'truffle' | 'honey' | 'meat' | 'drumstick' | 'hide' | 'feather' | 'bone' | 'organ' | 'leather' | 'meal'
-  | 'leaves' | 'berry' | 'berries' | 'nut' | 'spiky' | 'cone' | 'mushroom' | 'bunch';
+  | 'leaves' | 'berry' | 'berries' | 'nut' | 'spiky' | 'cone' | 'morel' | 'funnel' | 'mushroom' | 'bunch';
 
 export interface Good {
   id: string;
@@ -52,8 +52,8 @@ const ROWS: Row[] = [
   ['Raspberry', 4, 2, 'berry', '#e0305a', 'wild'],
   ['Hazelnut', 4, 2, 'nut', '#b9803f', 'wild'],
   ['Juniper', 5, 2, 'berries', '#3f5a8f', 'wild'],
-  ['Morel', 8, 4, 'cone', '#b98a55', 'wild'],
-  ['Chanterelle', 6, 4, 'mushroom', '#f0a81f', 'wild'],
+  ['Morel', 8, 4, 'morel', '#b98a55', 'wild'],
+  ['Chanterelle', 6, 4, 'funnel', '#f0a81f', 'wild'],
   ['Porcini', 7, 4, 'mushroom', '#a8643a', 'wild'],
   ['Pine Nut', 6, 4, 'cone', '#8a6242', 'wild'],
   ['Elderflower', 5, 6, 'bunch', '#fff4e0', 'wild'],

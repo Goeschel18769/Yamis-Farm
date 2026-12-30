@@ -7,7 +7,7 @@ type Extra =
   | 'tap' | 'open' | 'shut' | 'step' | 'grab' | 'no' | 'built' | 'season' | 'goal' | 'chop-hit' | 'part' | 'squirt' | 'snip' | 'dig' | 'swing' | 'plop' | 'dive' | 'strike' | 'reel' | 'tug' | 'escape' | 'rare'
   | 'creak' | 'timber' | 'pickaxe' | 'rasp' | 'nail' | 'dull' | 'brush' | 'brick' | 'shingle' | 'hoist' | 'light' | 'spark' | 'dim' | 'mould' | 'bellows' | 'blow' | 'clang' | 'pour' | 'steam'
   | 'bark' | 'bristle' | 'heart' | 'caw' | 'flutter' | 'thud'
-  | 'grind' | 'knead' | 'bubble' | 'stir' | 'flip' | 'sizzle' | 'slice' | 'plunge' | 'tick' | 'screw' | 'squeeze' | 'lid';
+  | 'grind' | 'knead' | 'bubble' | 'stir' | 'flip' | 'sizzle' | 'slice' | 'plunge' | 'tick' | 'screw' | 'squeeze' | 'lid' | 'snow';
 export type EffectId = Act | Extra;
 
 type Effect = (d: Desk, t: number) => void;
@@ -103,6 +103,7 @@ export const EFFECTS: Record<EffectId, Effect> = {
   tick: (d, t) => tone(d, t, { from: 1_250, len: 0.035, vol: 0.08, type: 'triangle' }),
   screw: (d, t) => { tone(d, t, { from: about(290, 0.15), to: 235, len: 0.09, vol: 0.08, type: 'sawtooth', soft: 900 }); hiss(d, t, { len: 0.02, vol: 0.08, from: about(2_200, 0.2), q: 3 }); },
   squeeze: (d, t) => { hiss(d, t, { len: 0.3, vol: 0.13, from: 950, to: 400, q: 0.8, attack: 0.04 }); tone(d, t, { from: 160, to: 105, len: 0.16, vol: 0.18 }); },
+  snow: (d, t) => { hiss(d, t, { len: 0.16, vol: 0.2, from: about(2_600, 0.12), to: 1_500, q: 0.7, attack: 0.05 }); hiss(d, t + 0.07, { len: 0.1, vol: 0.12, from: 1_700, to: 1_100, q: 0.8, attack: 0.03 }); },
   lid: (d, t) => { tone(d, t, { from: about(980, 0.03), len: 0.12, vol: 0.08, type: 'triangle' }); tone(d, t + 0.05, { from: 1_470, len: 0.2, vol: 0.06 }); hiss(d, t, { len: 0.03, vol: 0.1, from: 2_600, q: 2 }); },
 
   // animals

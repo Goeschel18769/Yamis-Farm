@@ -46,11 +46,13 @@ const GOODS: Record<GoodShape, string> = {
   leaves: '...22.....|..2312....|..23112...|..231122..|.2231112..|231221122.|2311221122|.2112.2112|..21w..212|...www..2.',
   berry: '....GG....|...GGGG...|..231312..|.23131312.|.21313132.|.23131312.|..213132..|..231312..|...2132...|....22....',
   berries: '.....GG...|...GGG....|..2222....|.233112...|.2311122..|.21112332.|..22223112|....231112|....211122|.....2222.',
-  nut: '..........|....22....|...3113...|..311112..|.31111112.|.31111122.|.31111122.|.wwwwwww..|..wwwww...|..........',
+  nut: '....22....|...2332...|..231112..|.23111112.|.23111112.|.21111112.|.2wwwwww2.|..2xxxx2..|...2222...|..........',
   spiky: '.1..1..1..|..1.11.1..|.1122221..|11244442.1|.24434442.|12443444211|.24444442.|1.244442.1|..122221..|.1..1..1..',
   cone: '...2222...|..212121..|.21312121.|.12131212.|.21213121.|.12121212.|..212121..|..121212..|...2121...|....22....',
+  morel: '...2222...|..231312..|.23121312.|.21312132.|.23121312.|.21312122.|..222222..|...wwwx...|...wwwx...|..wwwwxx..',
+  funnel: '.22..22.2.|2332233232|2311111132|.21111112.|..2w1w12..|..2w1w12..|...2w12...|...2112...|...2112...|...2222...',
   mushroom: '..........|...2222...|..231132..|.23113112.|2311111112|2222222222|...wwx....|...wwx....|...wwxx...|..........',
-  bunch: '.....G....|....GG....|.33.G.33..|3113.3113.|31123112..|.22.G.22..|.33.G33...|3113311.3.|.112.112..|..........',
+  bunch: '..........|..2222222.|.23331332.|2313313132|2133113312|.22313322.|...2G22...|....G.....|...GG.....|..........',
   meal: '...cc.c...|...ccc....|....bb....|..c1111c..|.c111111c.|.c133111c.|.c131112c.|.c111122c.|.cc1122cc.|..cccccc..',
 };
 
@@ -169,12 +171,12 @@ export function cropIcon(c: Crop): string {
 }
 
 /** What grows in the woods has darker edges, and here and there a second colour. */
-const WILD: Record<string, Record<string, string>> = { elderflower: { 1: '#fff4e0', 2: '#cfc48f', 3: '#ffffff' }, chanterelle: { w: '#f7c860', x: '#d8963a' }, chestnut: { 2: '#6f8a30', 3: '#d89a6a', 4: '#8a5a35' }, morel: { 2: '#6b4a2a' } };
+const WILD: Record<string, Record<string, string>> = { elderflower: { 1: '#efe8c8', 2: '#8f9a5a', 3: '#ffffff', g: '#5fae3c' }, chanterelle: { w: '#ffd77a', 2: '#a8681a' }, hazelnut: { w: '#e3c08a', x: '#c89a5a' }, chestnut: { 2: '#6f8a30', 3: '#d89a6a', 4: '#8a5a35' }, morel: { 2: '#6b4a2a' } };
 
 export function goodIcon(g: Good): string {
   let url = cache.get(g.id);
   if (!url) {
-    url = draw(GOODS[g.shape], g.wild ? { 1: g.color, 2: shade(g.color, 0.55), 3: shade(g.color, 1.22), w: '#fff4e0', x: '#d8c8a8', G: '#4c9137', ...WILD[g.id] } : { 1: g.color, 2: shade(g.color, 0.72), 3: shade(g.color, 1.18), b: '#8a5a35', k: isFishId(g.id) ? '#1c1410' : '#6d766f', s: '#9aa4ad', c: '#c98f3a', w: '#fff4e0', W: '#d9c9a8' });
+    url = draw(GOODS[g.shape], g.wild ? { 1: g.color, 2: shade(g.color, 0.55), 3: shade(g.color, 1.22), w: '#f0dfb8', x: '#c3a878', G: '#4c9137', ...WILD[g.id] } : { 1: g.color, 2: shade(g.color, 0.72), 3: shade(g.color, 1.18), b: '#8a5a35', k: isFishId(g.id) ? '#1c1410' : '#6d766f', s: '#9aa4ad', c: '#c98f3a', w: '#fff4e0', W: '#d9c9a8' });
     cache.set(g.id, url);
   }
   return url;

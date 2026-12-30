@@ -1,12 +1,17 @@
 import { cursor } from '../art/cursors';
+import { drawStash, drawTrack, drawWild } from '../art/forage';
 import { clockIcon, itemIcon } from '../art/icons';
-import { rect } from '../art/pixel';
+import { canvas, rect } from '../art/pixel';
 import { dress } from '../art/seasons';
 import { METAL, heldTool } from '../art/tools';
 import { BARK, BOULDER, BUILD, LEAVES, SOFT, drawBough, drawBoulder, drawFoot, drawForest, drawLying, drawStump, drawTree, drawYoung, thick, type Tree as Picture } from '../art/woods';
-import type { Game } from '../core/game';
+import { dayAt } from '../core/clock';
+import { SPOTS, lot } from '../core/forage';
+import type { Game, Wild } from '../core/game';
+import { good } from '../core/goods';
 import { BOULDERS, wood, type Wood, type WoodId } from '../core/materials';
 import type { Regrow } from '../core/state';
+import { h, icon } from '../ui/dom';
 import type { Ui } from '../ui/ui';
 import { Bits, clamp, swing, wield, type Place, type View } from './place';
 
@@ -37,9 +42,11 @@ const GREEN = 0.16, PACE = 1.5;
 const GOLD = 3, CRYSTAL = 4;
 /** Points that break a boulder. */
 const HARD = 4;
+/** How often a heap of snow has to be dug at until the store comes out. */
+const DEEP = 3;
 const fresh = (): Tree => ({ cut: 0, side: 1, is: 'up', angle: 0, speed: 0, shake: 0, chain: { n: 1 }, nth: 1, slide: 0, boughs: BOUGHS.map(() => true) });
 
-/** A clearing in the woods: notch a tree on the side it should fall to, sweep its boughs off, and plant new ones. */
+/** A clearing in the woods: notch a tree on the side it should fall to, sweep its boughs off, and plant new ones. Between them something good lies on the ground every day. */
 export class Woods implements Place {
   readonly sizes = [[350, 146], [176, 232]] as const;
   private kind: Wood;
@@ -64,6 +71,14 @@ export class Woods implements Place {
   private aim: number | undefined;
   /** The pickaxe in the middle of a swing. */
   private swung: { x: number; y: number; t: number } | undefined;
+  /** What lies on the ground, and where. The last place is for what is hidden under the snow. */
+  private food: readonly (Wild | undefined)[] = [];
+  private spots: { x: number; y: number }[] = [];
+  /** The day these places are for. */
+  private day = -1;
+  /** How far the store is dug out, and where the pointer was at the last scoop. */
+  private dug = 0;
+  private scoop: { x: number; y: number } | undefined;
 
   constructor(private view: View, private farm: Game, private ui: Ui, private id: WoodId) {
     this.bits = new Bits(view);
@@ -88,6 +103,30 @@ export class Woods implements Place {
       return { x: Math.round(a.x + (i % 2 ? gap / 2 : -gap / 2)), y: a.y + 25 };
     });
     this.made.clear();
+    this.day = -1;
+  }
+
+  /** Every day things lie somewhere else, but never under a tree, a boulder or the bar. */
+  private scatter(day: number): void {
+    const { w, h: high, bottom } = this.view, { id, grounds, build } = this, low = high - bottom, wide = grounds.length === 1, from = grounds[0] + 17, to = wide ? high - 6 : low - 3;
+    const free = (x: number, y: number): boolean => (y < low - 3 || Math.abs(x - w / 2) > w * 0.31)
+      && this.at.every((p) => y > p.y + 13 || y < p.y - build.h || (y < p.y - build.low + 22 ? Math.abs(x - p.x) > build.crown + 12 : Math.abs(x - p.x) > build.r + 14))
+      && this.rockAt.every((p) => Math.abs(x - p.x) > 30 || y < p.y - 23 || y > p.y + 20);
+    this.day = day;
+    this.dug = 0;
+    this.spots = [];
+    for (let i = 0; i <= SPOTS; i++) {
+      let best = { x: w / 2, y: from }, room = -1;
+      for (let k = 0; k < 90; k++) {
+        const x = Math.round(26 + lot(day, id, 100 + i * 97 + k) * (w - 52)), y = Math.round(from + lot(day, id, 1300 + i * 97 + k) * (to - from));
+        if (!free(x, y)) continue;
+        // Out of a few places that would do, the one with the most room around it.
+        const far = Math.min(60, ...this.spots.map((p) => Math.hypot(p.x - x, (p.y - y) * 1.6)));
+        if (far > room) { best = { x, y }; room = far; }
+        if (room >= 44) break;
+      }
+      this.spots.push(best);
+    }
   }
 
   // ---- hands
@@ -132,7 +171,8 @@ export class Woods implements Place {
   down(x: number, y: number): void {
     this.mouse = { x, y };
     this.held = true;
-    if (this.sweep(x, y) || this.onTrunk(x, y)) return;
+    this.scoop = undefined;
+    if (this.sweep(x, y) || this.onTrunk(x, y) || this.gather(x, y, true)) return;
     const rock = this.rockIn(x, y);
     if (rock !== undefined) return this.hit(rock, x, y);
     const stump = this.stumpIn(x, y);
@@ -143,9 +183,9 @@ export class Woods implements Place {
 
   move(x: number, y: number, held: boolean): void {
     this.mouse = { x, y };
-    if (!this.view.touch) this.aim = this.rockIn(x, y) === undefined && !this.onTrunk(x, y) ? this.near(x, y) : undefined;
+    if (!this.view.touch) this.aim = this.rockIn(x, y) === undefined && this.foodIn(x, y) === undefined && !this.onTrunk(x, y) ? this.near(x, y) : undefined;
     if (!held) return;
-    this.sweep(x, y);
+    if (!this.sweep(x, y) && !this.onTrunk(x, y)) this.gather(x, y, false);
     // Sweeping over stumps plants a whole row.
     const stump = this.stumpIn(x, y);
     if (stump !== undefined && !this.onTrunk(x, y)) this.plant(stump);
@@ -164,6 +204,36 @@ export class Woods implements Place {
   /** What lies on the ground comes along. */
   leave(): void {
     this.trees.forEach((k, i) => { if (k.is !== 'up') this.finish(i); });
+  }
+
+  private foodIn(x: number, y: number): number | undefined {
+    // Where everything is small, a finger still has to hit it.
+    const more = Math.max(0, 20 / this.view.zoom - 14), far = (n: number): number => Math.abs(this.spots[n].x - x);
+    return this.food.flatMap((k, n) => (k && this.spots[n] && far(n) < 14 + more && y > this.spots[n].y - 21 - more && y < this.spots[n].y + 6 + more ? [n] : [])).sort((a, b) => far(a) - far(b))[0];
+  }
+
+  /** Picks up what lies under the pointer. A store under the snow has to be dug out first. */
+  private gather(x: number, y: number, tap: boolean): boolean {
+    const i = this.foodIn(x, y), k = i !== undefined && this.food[i];
+    if (i === undefined || !k) return false;
+    const { farm, ui, bits } = this, p = this.spots[i];
+    if (k.hidden && this.dug < DEEP) {
+      if (!tap && this.scoop && Math.hypot(this.scoop.x - x, this.scoop.y - y) < 7) return true;
+      this.scoop = { x, y };
+      this.dug++;
+      bits.add(12, p.x, p.y - 6, ['#ffffff', '#dbe8f1', '#c3d6e4'], { speed: 45, up: 50, time: 0.7, spread: 6 });
+      ui.sound.play('snow', 0.05);
+      if (this.dug < DEEP) return true;
+    }
+    const r = farm.forage(this.id, i);
+    if (!r.ok) { if (tap) ui.toast(r.reason); return true; }
+    this.quiet = this.mouse;
+    this.food = farm.ground(this.id);
+    const { color } = good(r.id);
+    bits.add(12, p.x, p.y - 8, [color, ...this.leaves], { speed: 34, up: 45, time: 0.6, spread: 7 });
+    this.float(p.x, p.y - 18, itemIcon(r.id), `+${r.n}`);
+    if (r.first) ui.showCard(icon(itemIcon(r.id), 90), good(r.id).name, h('span', { className: 'news' }, 'New in your Farm Book'));
+    return true;
   }
 
   private strike(i: number, x: number): void {
@@ -297,13 +367,16 @@ export class Woods implements Place {
   }
 
   draw(dt: number): void {
-    const { view } = this, { c } = view, { row: ROW, trees } = this.kind;
+    const { view } = this, { c } = view, { row: ROW, trees } = this.kind, day = dayAt(this.farm.now());
     this.t += dt;
+    if (day !== this.day) this.scatter(day);
+    this.food = this.farm.ground(this.id);
     this.chop = Math.max(0, this.chop - dt);
     this.quake = Math.max(0, this.quake - dt);
     c.save();
     if (this.quake) c.translate(Math.round(Math.sin(this.t * 90) * this.quake * 6), Math.round(Math.cos(this.t * 70) * this.quake * 4));
     c.drawImage(this.pic('back', () => drawForest(view.w, view.h, this.grounds, this.id, this.farm.season === 3)), 0, 0);
+    if (this.food[SPOTS]) c.drawImage(this.pic(`tracks${day}`, () => this.tracks()), 0, 0);
     // One group after the other, so that whatever falls stays in front of its own ground.
     for (let row = 0; row * ROW < trees; row++) {
       const list = Array.from({ length: ROW }, (_, k) => row * ROW + k);
@@ -312,6 +385,8 @@ export class Woods implements Place {
       for (const i of list) if (this.trees[i].is === 'lying') this.drawLies(i, dt);
       for (const i of list) if (this.trees[i].is === 'falling') this.fall(i, dt);
       for (const k of [row * 2, row * 2 + 1]) if (k < this.rocks.length) this.drawRock(k, dt);
+      const next = this.grounds[row + 1] ?? Infinity;
+      this.spots.forEach((p, i) => { if (p.y >= this.grounds[Math.min(row, this.grounds.length - 1)] && p.y < next && (this.grounds.length > 1 || row === 1)) this.drawFood(i); });
     }
     this.bits.draw(dt);
     c.restore();
@@ -335,6 +410,35 @@ export class Woods implements Place {
     if (!r!.planted && back < 0.15) return;
     const stage = Math.min(3, Math.floor(back * 4)), b = this.tree(`young${stage}`, () => drawYoung(this.id, stage));
     c.drawImage(b.el, p.x + 8 + Math.round(this.build.r / 2) - b.x, p.y - b.y);
+  }
+
+  private drawFood(i: number): void {
+    const { c, calm } = this.view, k = this.food[i], p = this.spots[i];
+    if (!k) return;
+    const winter = this.farm.season === 3, key = k.hidden ? `stash${this.dug}` : `wild ${k.id} ${winter}`;
+    if (!this.made.has(key)) this.made.set(key, k.hidden ? drawStash(this.dug) : drawWild(k.id, winter));
+    const b = this.made.get(key) as Picture;
+    // In the fog there are two of them.
+    if (k.n > 1 && !k.hidden) {
+      c.save();
+      c.translate(p.x + 9, p.y - 3);
+      c.scale(-1, 1);
+      c.drawImage(b.el, -b.x, -b.y);
+      c.restore();
+    }
+    c.drawImage(b.el, p.x - b.x - (k.n > 1 && !k.hidden ? 5 : 0), p.y - b.y);
+    // Now and then something glints, so that nobody walks past it.
+    const glint = calm ? 0.5 : (this.t * 0.42 + i * 0.37) % 1.6;
+    if (glint > 0.9) return;
+    const s = calm ? 1 : Math.round(Math.sin((glint / 0.9) * Math.PI) * 2.4), x = p.x + 7, y = p.y - 17;
+    for (let q = -s; q <= s; q++) { rect(c, x + q, y, 1, 1, '#ffffff'); rect(c, x, y + q, 1, 1, '#ffffff'); }
+  }
+
+  /** The way an animal went over the snow, from the edge to its store. */
+  private tracks(): HTMLCanvasElement {
+    const { w, h: high } = this.view, { el, ctx } = canvas(w, high), p = this.spots[SPOTS], right = p.x > w / 2, from = right ? w + 6 : -6, far = Math.abs(p.x - from) - 14, at = (d: number): { x: number; y: number } => ({ x: from + (right ? -d : d), y: p.y + 1 + Math.sin((1 - d / far) * 5) * 7 * Math.min(1, (1 - d / far) * 3) });
+    for (let d = 0; d < far; d += 9) { const a = at(d), b = at(d + 2); drawTrack(ctx, a.x, a.y, Math.atan2(b.y - a.y, b.x - a.x)); }
+    return el;
   }
 
   private drawUp(i: number, dt: number): void {
@@ -437,7 +541,8 @@ export class Woods implements Place {
 
   /** How long a tree or a boulder needs until it is back. */
   private tip(): void {
-    const { mouse, ui, farm } = this, { zoom } = this.view;
+    const { mouse, ui, farm } = this, { zoom } = this.view, food = mouse && !ui.busy && !this.held && !this.view.touch && mouse !== this.quiet && !this.onTrunk(mouse.x, mouse.y) ? this.foodIn(mouse.x, mouse.y) : undefined;
+    if (food !== undefined) { const k = this.food[food]!; return ui.showNameTip(mouse!.x * zoom, mouse!.y * zoom, k.hidden ? 'Something is buried here' : k.n > 1 ? `${k.n} ${good(k.id).name}` : good(k.id).name); }
     const rock = mouse && this.rockIn(mouse.x, mouse.y), stump = mouse && rock === undefined && !this.onTrunk(mouse.x, mouse.y) ? this.stumpIn(mouse.x, mouse.y) : undefined;
     const r: Regrow | null | undefined = rock !== undefined ? farm.state.boulders[rock] : stump !== undefined ? this.stumps[stump] : undefined;
     if (!mouse || mouse === this.quiet || ui.busy || this.held || !r || farm.grownBack(r) >= 1) return ui.hideTip();
@@ -456,6 +561,8 @@ export class Woods implements Place {
     if (first !== undefined && !learned.includes('fell') && !farm.woodBlocker(this.id)) return ui.guide({ kind: 'tap', x: (this.at[first].x + 5) * z, y: (this.at[first].y - 16) * z });
     const bare = this.at.findIndex((_, i) => this.trees[i].is === 'up' && !this.alive(i) && !this.stumps[i]?.planted);
     if (bare >= 0 && learned.includes('trim') && !learned.includes('replant')) return ui.guide({ kind: 'tap', x: this.at[bare].x * z, y: (this.at[bare].y - 5) * z });
+    const lies = this.food.findIndex((k) => k && !k.hidden);
+    if (lies >= 0 && !learned.includes('forage') && learned.includes('trim')) return ui.guide({ kind: 'tap', x: this.spots[lies].x * z, y: (this.spots[lies].y - 7) * z });
     const rock = this.rocks.findIndex((_, i) => farm.grownBack(farm.state.boulders[i]) >= 1);
     if (rock >= 0 && learned.includes('replant') && !learned.includes('crack')) { const [a, b] = SOFT[this.rocks[rock].soft]; return ui.guide({ kind: 'tap', x: (this.rockAt[rock].x + a) * z, y: (this.rockAt[rock].y + b) * z }); }
     ui.guide();
@@ -466,6 +573,7 @@ export class Woods implements Place {
     if (!mouse) return 'default';
     if (this.held && this.trees.some((k) => k.is === 'lying')) return cursor('axe');
     if (this.onTrunk(mouse.x, mouse.y)) return cursor('axe');
+    if (this.foodIn(mouse.x, mouse.y) !== undefined) return cursor('hand');
     const rock = this.rockIn(mouse.x, mouse.y);
     if (rock !== undefined && this.farm.grownBack(this.farm.state.boulders[rock]) >= 1) return 'none';
     const stump = this.stumpIn(mouse.x, mouse.y);
