@@ -17,6 +17,7 @@ const WORTH = [0, 0, 45, 85, 150, 250, 400, 600, 850, 1_200, 1_650];
 export const BONUS = { from: 1.25, to: 1.5, offal: 1.75 };
 
 export const hasOffal = (r: Recipe): boolean => r.needs.some((k) => isRawId(k.id) && good(k.id).offal);
+const isWild = (r: Recipe): boolean => r.needs.some((k) => isWildFood(k.id));
 
 /** Whether the farm can get hold of something by itself or at the market, down to the last ingredient. */
 export function canMake(game: Game, id: string): boolean {
@@ -36,7 +37,7 @@ export function wishes(game: Game): { id: string; weight: number; most: number }
   const list: { id: string; weight: number; most: number }[] = [];
   for (const r of DISHES) {
     if (station(r.station).at !== 'farmhouse' || !canMake(game, r.id)) continue;
-    list.push({ id: r.id, weight: (r.part ? 0.8 : 3) * (r.level > level - 3 ? 2 : 1) * (hasOffal(r) ? 0.15 : 1), most: 5 });
+    list.push({ id: r.id, weight: (r.part ? 0.8 : 3) * (r.level > level - 3 ? 2 : 1) * (hasOffal(r) ? 0.15 : 1), most: isWild(r) ? 2 : 5 }); // a clearing only has so much a day
   }
   // Only crops that grow outside right now, so an order never pays more than the market takes for them.
   for (const c of CROPS) if (game.isUnlocked(c) && c.plant !== 'tree' && (season === undefined || c.seasons.includes(season))) list.push({ id: c.id, weight: c.level > level - 3 ? 2 : 1, most: 20 });

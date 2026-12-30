@@ -37,7 +37,7 @@ export const LEVELS: readonly string[] = [
 export const LAW: readonly [what: string, today: string, hand: string, gain: string][] = [
   ['Pflanzen', 'wachsen allein', 'giessen und jäten', '10% schneller pro Wachstumsstufe, höchstens 30%'],
   ['Tiere', 'fressen und warten', 'auf die Weide treiben, striegeln', 'eine Fütterung gespart, bis 50% mehr Milch, Eier und Wolle'],
-  ['Küche', 'Gerät arbeitet', 'kneten, schneiden, rühren', 'halbe Kochzeit und ein Stern mehr'],
+  ['Küche', 'Gerät arbeitet', 'kneten, schneiden, rühren', 'halbe Kochzeit und bis zu zwei Sterne mehr'],
   ['Ausbauten', 'Handwerker, 1 Minute bis 16 Stunden', 'mauern, nageln, decken, streichen', 'sofort fertig, bis 20% Material zurück'],
   ['Werkbänke (neu)', 'arbeiten wie Küchengeräte', 'sägen, brennen, schmieden, weben', 'sofort fertig, Werkzeug mit bis zu 3 Sternen'],
   ['Aufträge', 'kommen mit der Zeit', 'einmal am Farmtag auf den Markt', 'rund ein Viertel mehr als am Stand'],
@@ -162,7 +162,7 @@ export const PROJECTS: readonly { name: string; level: number; bill: Bill; text:
   { name: 'Bahnhof', level: 9, bill: [['Hardwood', 60], ['Clay', 60], ['Sand', 40], ['Gold Bar', 8]], text: 'Einmal am Tag ein Zug mit einem Grossauftrag.' },
 ];
 export const WEATHER: readonly [kind: 'rain' | 'fog' | 'storm' | 'sun' | 'snow', title: string, text: string][] = [
-  ['rain', 'Regen', 'giesst alle Felder für dich'], ['fog', 'Nebel', 'lockt seltene Fische doppelt so oft an den Haken, später auch Pilze aus dem Boden'], ['storm', 'Sturm', 'legt dir Äste und Stämme vor die Tür'], ['sun', 'Hitze', 'bringt mehr Honig, und am Strand trocknet später Salz'], ['snow', 'Schnee', 'giesst die Felder auch, und später führen Tierspuren zu Nüssen'],
+  ['rain', 'Regen', 'giesst alle Felder für dich'], ['fog', 'Nebel', 'lockt seltene Fische doppelt so oft an den Haken, und im Wald stehen die Pilze zu zweit'], ['storm', 'Sturm', 'legt dir Äste und Stämme vor die Tür'], ['sun', 'Hitze', 'bringt mehr Honig, und am Strand trocknet später Salz'], ['snow', 'Schnee', 'giesst die Felder auch, und im Wald führen Tierspuren zu Nüssen'],
 ];
 
 export const FAIR: readonly [season: string, text: string][] = [
@@ -187,7 +187,7 @@ export const STAGES: readonly [no: number, name: string, text: string][] = [
   [16, 'Fest und Feinschliff', 'Dorffeste, Deko gegen Gems, Rasensprenger, Lehrling, Feldhilfe, 40 neue Ziele, Tempo abstimmen'],
 ];
 /** Stages up to this one are online or ready to go there. */
-export const DONE = 12;
+export const DONE = 13;
 /** What was open before stage 10, and how it was decided. */
 export const DECIDED: readonly [title: string, text: string][] = [
   ['Selber bauen ist freiwillig', 'Sonst bauen Handwerker in der heutigen Zeit.'],

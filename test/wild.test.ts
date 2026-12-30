@@ -223,16 +223,16 @@ describe('things from the woods', () => {
     for (const id of ['coop', 'cowbarn'] as const) { game.state.buildings[id] = 2; game.state.pens[id].animals.push({ look: 0, meals: 0 }); }
     const wants = new Set<string>();
     luck = 0.5;
-    let seed = 7;
+    let seed = 7, most = 0;
     game = new Game(game.state, () => clock, () => (seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647);
     for (let k = 0; k < 400; k++) {
-      game.state.orders.forEach((o, i) => { if (isOrder(o)) { o.needs.forEach((n) => wants.add(n.id)); game.swapOrder(i); } });
+      game.state.orders.forEach((o, i) => { if (isOrder(o)) { o.needs.forEach((n) => { wants.add(n.id); if (isDishId(n.id) && recipe(n.id).needs.some((k) => isWildFood(k.id))) most = Math.max(most, n.n); }); game.swapOrder(i); } });
       clock += 40 * MIN;
       inSeason(1);
       game.settle();
     }
     for (const id of wants) if (isDishId(id)) for (const k of recipe(id).needs) if (isWildFood(k.id)) expect(seasonOf(k.id), id).toBe(1);
-    expect([...wants].some((id) => isDishId(id) && recipe(id).needs.some((k) => isWildFood(k.id)))).toBe(true);
+    expect(most, 'never more than a walk or two brings in').toBe(2);
   });
 
   it('all have a dish of their own, as soon as they can be found', () => {
