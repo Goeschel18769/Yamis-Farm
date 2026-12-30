@@ -90,9 +90,9 @@ export class Woods implements Place {
 
   /** Two groups next to each other, or one above the other where there is no room. */
   fit(): void {
-    const { w, h, top, bottom } = this.view, { row: ROW, trees } = this.kind, edge = this.id === 'oak' ? 64 : 44, wide = w >= 330, low = h - bottom;
+    const { w, h, top, bottom } = this.view, { row: ROW, trees } = this.kind, edge = this.id === 'oak' ? 64 : 44, low = h - bottom, room = low - top, wide = w >= 330 && w >= room;
     const gap = this.gap = Math.min(this.id === 'oak' ? 68 : 46, wide ? (w - edge) / (ROW * 2 - 0.7) : (w - edge) / (ROW - 1));
-    const room = low - top, grounds = this.grounds = wide ? [low - 32] : [top + this.build.h + 8 + Math.max(0, room - 232) * 0.45, low - 30].map(Math.round);
+    const grounds = this.grounds = wide ? [low - 32] : [top + this.build.h + 8 + Math.max(0, room - 232) * 0.45, low - 30].map(Math.round);
     this.at = Array.from({ length: trees }, (_, i) => {
       const row = Math.floor(i / ROW), k = i % ROW, shift = ((i * 7) % 5) - 2;
       return wide ? { x: Math.round(w / 2 + (row ? 0.65 + k : k + 0.35 - ROW) * gap + shift), y: grounds[0] } : { x: Math.round(w / 2 + (k - (ROW - 1) / 2) * gap + shift), y: grounds[row] };
@@ -107,8 +107,9 @@ export class Woods implements Place {
 
   /** Every day things lie somewhere else, but never under a tree, a boulder or the bar. */
   private scatter(day: number): void {
-    const { w, h: high, bottom } = this.view, { id, grounds, build } = this, low = high - bottom, wide = grounds.length === 1, from = grounds[0] + 17, to = wide ? high - 6 : low - 3;
-    const free = (x: number, y: number): boolean => (y < low - 3 || Math.abs(x - w / 2) > w * 0.31)
+    const { w, h: high, bottom, bar } = this.view, { id, grounds, build } = this, low = high - bottom, wide = grounds.length === 1, from = grounds[0] + 17, to = wide ? high - 6 : low - 3;
+    // The bar may still get one slot wider.
+    const beside = bar / 2 + 30, free = (x: number, y: number): boolean => (y < low - 2 || Math.abs(x - w / 2) > beside)
       && this.at.every((p) => y > p.y + 13 || y < p.y - build.h || (y < p.y - build.low + 22 ? Math.abs(x - p.x) > build.crown + 12 : Math.abs(x - p.x) > build.r + 14))
       && this.rockAt.every((p) => Math.abs(x - p.x) > 30 || y < p.y - 23 || y > p.y + 20);
     this.day = day;

@@ -490,12 +490,12 @@ export class Ui {
     this.store.replaceChildren(icon(buildingImage(id, 1), 26), h('b', {}, `${num(have)}/${num(max)}`), this.meter(have / max));
   }
 
-  /** How much of the screen the bars at the top and the bottom take, in CSS pixels. */
-  get space(): { top: number; bottom: number } {
+  /** How much of the screen the bars at the top and the bottom take, in CSS pixels, and how wide the one at the bottom is. */
+  get space(): { top: number; bottom: number; bar: number } {
     const field = typeof this.view === 'number', bar = field ? this.seeds : this.penBar;
-    const high = window.innerHeight - bar.getBoundingClientRect().top;
+    const { top, width } = bar.getBoundingClientRect(), high = window.innerHeight - top;
     // Upright, the arrows to the next field stand in a row above the bar, and signs in one below the header.
-    return { top: this.signs.hidden ? this.header.offsetHeight : Math.max(this.header.offsetHeight, this.signs.getBoundingClientRect().bottom + 4), bottom: high + 6 + (field && window.innerWidth < 520 ? 50 : 0) };
+    return { top: this.signs.hidden ? this.header.offsetHeight : Math.max(this.header.offsetHeight, this.signs.getBoundingClientRect().bottom + 4), bottom: high + 6 + (field && window.innerWidth < 520 ? 50 : 0), bar: width };
   }
 
   /** Whether signs stand in the middle at the top. */

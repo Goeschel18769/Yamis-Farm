@@ -9,6 +9,8 @@ export interface View {
   /** Rows under the bars at the top and the bottom. */
   top: number;
   bottom: number;
+  /** How wide the bar at the bottom is. */
+  bar: number;
   /** CSS pixels per art pixel. */
   zoom: number;
   /** A finger instead of a mouse. */

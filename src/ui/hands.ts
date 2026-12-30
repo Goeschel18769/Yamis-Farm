@@ -38,7 +38,7 @@ export class Hands {
 
   constructor(private game: Game, private ui: Ui, private station: StationId, private job: Job, private leave: () => void) {
     const r = recipe(job.dish), calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.view = { c: this.canvas.getContext('2d')!, w: NEEDS.w, h: NEEDS.h, top: 0, bottom: 0, zoom: 1, touch: false, calm };
+    this.view = { c: this.canvas.getContext('2d')!, w: NEEDS.w, h: NEEDS.h, top: 0, bottom: 0, bar: 0, zoom: 1, touch: false, calm };
     this.work = workAt(station, { view: this.view, recipe: r, known: game.state.learned.includes(`cook-${station}`), told: (good) => this.told(good), play: (id, gap) => ui.sound.play(id, gap) });
     this.canvas.setAttribute('role', 'application');
     this.canvas.setAttribute('aria-label', `${kindOf(station).name}. ${HOW[station]}. The space bar and the arrow keys work as well.`);

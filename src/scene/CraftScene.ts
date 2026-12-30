@@ -42,7 +42,7 @@ export class CraftScene extends Phaser.Scene {
 
   create(data: { id: CraftId }): void {
     this.paper = this.textures.createCanvas('craft', 16, 16)!;
-    this.view = { c: this.paper.context, w: 16, h: 16, top: 0, bottom: 0, zoom: 1, touch: TOUCH, calm: this.calm.matches };
+    this.view = { c: this.paper.context, w: 16, h: 16, top: 0, bottom: 0, bar: 0, zoom: 1, touch: TOUCH, calm: this.calm.matches };
     this.picture = this.add.image(0, 0, 'craft').setOrigin(0);
     this.drift = new Drift(this, 2, this.calm);
     this.scale.on('resize', () => this.fit());
@@ -108,12 +108,12 @@ export class CraftScene extends Phaser.Scene {
 
   /** As big as it fits between the bars. The picture itself goes on below them. */
   private fit(): void {
-    const { view, place } = this, { w, h } = screenSize(), { top: bar, bottom } = this.ui.space;
+    const { view, place } = this, { w, h } = screenSize(), { top: above, bottom, bar } = this.ui.space;
     if (!place) return;
     // A phone held sideways has no height to give away, and nothing in the middle of the bar at the top.
-    const top = h < 480 && w > h * 1.6 && !this.ui.signed ? 8 : bar;
+    const top = h < 480 && w > h * 1.6 && !this.ui.signed ? 8 : above;
     const zoom = view.zoom = Math.max(...place.sizes.map(([a, b]) => crisp(Math.min(w / a, (h - top - bottom) / b))));
-    Object.assign(view, { w: Math.ceil(w / zoom), h: Math.ceil(h / zoom), top: Math.ceil(top / zoom), bottom: Math.ceil(bottom / zoom), calm: this.calm.matches });
+    Object.assign(view, { w: Math.ceil(w / zoom), h: Math.ceil(h / zoom), top: Math.ceil(top / zoom), bottom: Math.ceil(bottom / zoom), bar: Math.ceil(bar / zoom), calm: this.calm.matches });
     this.paper.setSize(view.w, view.h);
     this.picture.setTexture('craft').setOrigin(0);
     const cam = this.cameras.main;
