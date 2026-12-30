@@ -394,6 +394,11 @@ export class Game {
     return list.map((k, i) => (last === day && gone.includes(i) ? undefined : k));
   }
 
+  /** How much of it still lies there, in all clearings together. */
+  get lying(): number {
+    return this.woods.reduce((n, w) => n + this.ground(w.id).filter(Boolean).length, 0);
+  }
+
   /** Picks something up from the ground and brings it to the barn. On the next farm day there is more. */
   forage(id: WoodId, i: number): Result<{ id: string; n: number; first: boolean }> {
     const got = this.ground(id)[i], { state } = this, day = dayAt(this.now());

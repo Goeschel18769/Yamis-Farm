@@ -2,6 +2,7 @@ import { BREEDING, DOG_AT, LOVE, MAX_NAME, PENS, SWING_MS, ageOf, isGrazerId, is
 import { BUILDERS, BUILDING_NAMES, CHEST_COLS, DISH_BONUS, DISH_BONUS_AT, FASTER, FORECAST_AT, HELPER_AT, ORDERS_AT, ORDERS_FARM, PLACES, PLOTS_AT, PLOT_COUNT, PRESENT_EVERY, SWAP_MS, TILES_PER_PLOT, STORE_AT, SUPPLY_AT, UPGRADES, isGlassPlot, type BuildingId, type SiteJob } from '../core/balance';
 import { CROPS, crop, growMs, type Crop } from '../core/crops';
 import { FISH, HOURS_TEXT, LEGENDS_AT, isFishId, STRONG_TRAPS_AT, TANK, TANKS_AT, TRAPS_AT, TRAP_MS, TRAP_PRICE, WATERS, canBreed, fish, isWaterId, water, weightText, type WaterId } from '../core/fish';
+import { FORAGE, WILD_FOOD, isWildFood } from '../core/forage';
 import type { Built, ChestId, Game } from '../core/game';
 import { dayAt, hourAt } from '../core/clock';
 import { METALS } from '../core/gear';
@@ -12,7 +13,7 @@ import type { Scene } from '../audio/nature';
 import { CHEATS } from '../core/dev';
 import { CUSTOMERS, hasBoard } from '../core/orders';
 import { ALL_YEAR, SEASONS, SEASONS_AT, SEASON_MS, type Season } from '../core/seasons';
-import { DISHES, STATIONS, basePrice, isDishId, isFree, levelOf, nameOf, recipe, type StationId } from '../core/recipes';
+import { DISHES, STATIONS, basePrice, isDishId, isFree, levelOf, nameOf, recipe, snacksOf, type StationId } from '../core/recipes';
 import { freshState, type AutoSave, fromText, toText } from '../core/save';
 import { BENCHES, CRAFTS, WATER, WOODS, WOODS_AT, bench, isMaterialId, material, wood, type BenchId, type MaterialId, type WoodId } from '../core/materials';
 import { FINDS, MINE, QUARRY, metres, mineRows } from '../core/rock';
@@ -24,6 +25,7 @@ import { buildingImage } from '../art/buildings';
 import { cursorImage } from '../art/cursors';
 import { dogFace, dogImage } from '../art/dog';
 import { FISH_PIC, fishImage } from '../art/fish';
+import { wildImage } from '../art/forage';
 import { trapImage } from '../art/water';
 import { forgeImage } from '../art/forge';
 import { bookIcon, bristleIcon, checkIcon, clockIcon, coinIcon, cropIcon, dropIcon, findImage, gearIcon, gemIcon, hammerIcon, hatIcon, heartIcon, itemIcon, jobIcon, landIcon, lanternIcon, menuIcon, noteIcon, placeIcon, presentIcon, seasonIcon, shovelIcon, speakerIcon, starIcon, toolPicture, weatherIcon, whistleIcon, type ToolPicture } from '../art/icons';
@@ -38,7 +40,7 @@ import { crateImage } from '../art/workshop';
 import { TOUCH, hinted, duration, h, icon, num } from './dom';
 import { HOW, howTo, type HowGroup } from './howto';
 import { Kitchen, starRow } from './kitchen';
-import { Lunch } from './lunch';
+import { Lunch, lunchFacts } from './lunch';
 import { Care } from './care';
 import { Yard } from './yard';
 
@@ -65,15 +67,17 @@ type Point = { x: number; y: number };
 export type Guide = Point & { kind: 'tap' | 'hold' | 'pull' | 'sow'; via?: Point; to?: Point };
 type MarketTab = 'buy' | 'sell' | 'animals' | 'orders' | 'upgrade';
 /** Shelves of the market, so a full barn still fits on the screen. */
-type Shelf = 'crops' | 'farm' | 'fish' | 'parts' | 'dishes' | 'yard';
-const SHELVES: readonly (readonly [Shelf, string])[] = [['crops', 'Crops'], ['farm', 'Farm'], ['fish', 'Fish'], ['parts', 'Kitchen'], ['dishes', 'Dishes'], ['yard', 'Material']];
+type Shelf = 'crops' | 'farm' | 'wild' | 'fish' | 'parts' | 'dishes' | 'yard';
+const SHELVES: readonly (readonly [Shelf, string])[] = [['crops', 'Crops'], ['farm', 'Farm'], ['wild', 'Woods'], ['fish', 'Fish'], ['parts', 'Kitchen'], ['dishes', 'Dishes'], ['yard', 'Material']];
 /** Four rows of cards. More than that get pages, so nothing has to scroll. */
 const PER_PAGE = 44;
-const shelfOf = (id: string): Shelf => (isMaterialId(id) ? 'yard' : isDishId(id) ? (recipe(id).part ? 'parts' : 'dishes') : isFishId(id) ? 'fish' : CROPS.some((c) => c.id === id) ? 'crops' : 'farm');
+const shelfOf = (id: string): Shelf => (isMaterialId(id) ? 'yard' : isDishId(id) ? (recipe(id).part ? 'parts' : 'dishes') : isFishId(id) ? 'fish' : isWildFood(id) ? 'wild' : CROPS.some((c) => c.id === id) ? 'crops' : 'farm');
 /** Rows that can be pushed sideways on a small screen. */
 const STRIPS = '.tabs, .stations, .recipes, .pantry, .goods';
 /** A phone on its side: there is no height to give away. */
 const LOW = window.matchMedia('(max-height: 520px)');
+/** Wide enough for tabs next to the title, and not high enough to give them a row of their own in the kitchen. */
+const FLAT = window.matchMedia('(min-width: 700px) and (max-height: 860px)');
 const JOBS: Record<SiteJob, string> = { stones: 'Stones', beams: 'Beams', boards: 'Boards', roof: 'Roof', paint: 'Paint', lantern: 'Lantern' };
 type BookPage = 'howto' | 'sky' | 'goals' | 'crops' | 'animals' | 'fish' | 'dishes' | 'material' | 'tools' | 'finds';
 
@@ -841,7 +845,7 @@ export class Ui {
 
   /** Presents what an upgrade brought. */
   private showBuilt({ id, level, back }: Built): void {
-    const box = h('div', { className: 'built', role: 'status' }, icon(this.house(id, level), 0), h('h2', {}, `${BUILDING_NAMES[id]} ${level}`), h('div', { className: 'gains' }, ...this.gains(id, level)),
+    const box = h('div', { className: 'built', role: 'status' }, icon(this.house(id, level), 0), h('h2', {}, `${BUILDING_NAMES[id]} ${level}`), h('div', { className: 'gains' }, ...this.gains(id, level, true)),
       back.length > 0 && h('div', { className: 'row left-over' }, 'Left over', ...back.map((m) => h('span', { className: 'cost' }, icon(itemIcon(m.id), 26), `+${num(m.n)}`))));
     box.querySelector('img')!.removeAttribute('width');
     box.querySelector('img')!.removeAttribute('height');
@@ -1070,7 +1074,7 @@ export class Ui {
       if (now.length !== old.length || now.some((c, i) => c !== old[i])) content.replaceChildren(...now);
       content.scrollTop = scrollTop;
       const tabs = content.querySelector<HTMLElement>(':scope > .tabs');
-      head.replaceChildren(...(LOW.matches && tabs ? [tabs] : []));
+      head.replaceChildren(...((LOW.matches || (FLAT.matches && (room === 'farmhouse' || room === 'butcher'))) && tabs ? [tabs] : []));
       this.dialog.dataset.page = content.querySelector('.stations') ? 'kitchen' : content.querySelector('.goods') ? 'goods' : '';
       const after = [...this.dialog.querySelectorAll(STRIPS)];
       if (after.length === strips.length) after.forEach((e, i) => { if (e.childElementCount === strips[i].n) e.scrollTo(strips[i]); });
@@ -1082,7 +1086,7 @@ export class Ui {
       }));
       chosen = pick;
       if (focus) {
-        const same = content.querySelector<HTMLButtonElement>(`[data-key="${focus}"]`);
+        const same = this.dialog.querySelector<HTMLButtonElement>(`[data-key="${focus}"]`);
         (same && !same.disabled ? same : this.dialog.querySelector<HTMLElement>('.close'))?.focus();
       }
     };
@@ -1137,7 +1141,7 @@ export class Ui {
   }
 
   /** The open one also tells how many of its things are there already. */
-  private tabs<T extends string>(list: readonly (readonly [id: T, name: string, count?: string])[], now: T, go: (t: T) => void, key = 'tab'): HTMLElement {
+  tabs<T extends string>(list: readonly (readonly [id: T, name: string, count?: string])[], now: T, go: (t: T) => void, key = 'tab'): HTMLElement {
     return h('div', { className: 'tabs' }, ...list.map(([id, name, count]) => {
       const b = this.button(`${key}-${id}`, id === now && count ? `${name} ${count}` : name, () => { go(id); this.redraw?.(); });
       b.setAttribute('aria-pressed', String(id === now));
@@ -1157,8 +1161,8 @@ export class Ui {
 
   // ---- upgrades
 
-  /** Pictures of everything a level brings. */
-  private gains(id: BuildingId, level: number): HTMLElement[] {
+  /** Pictures of everything a level brings. In brief, a lot of new dishes are only one of them. */
+  private gains(id: BuildingId, level: number, brief = false): HTMLElement[] {
     const gain = (img: string, text: string): HTMLElement => h('span', { className: 'gain' }, icon(img, 34), h('small', {}, text));
     if (id === 'silo' || id === 'barn') return [gain(this.house(id, level), `${num(STORE_AT[level])} places`)];
     if (id === 'market') return [
@@ -1194,10 +1198,10 @@ export class Ui {
       ...(level === HELPER_AT ? [gain(hatIcon(), 'Kitchen Helper')] : []),
       ...FASTER.filter((f) => f.house === level).map((f) => gain(this.time, `${Math.round((1 - f.time) * 100)}% faster`)),
     ];
-    const land = PLOTS_AT[level] - PLOTS_AT[level - 1];
+    const land = PLOTS_AT[level] - PLOTS_AT[level - 1], dishes = DISHES.filter((r) => r.level === level);
     return [
       ...CROPS.filter((c) => c.level === level).map((c) => gain(cropIcon(c), c.name)),
-      ...DISHES.filter((r) => r.level === level).map((r) => gain(dishIcon(r), r.name)),
+      ...(brief && dishes.length > 4 ? [h('span', { className: 'gain' }, h('span', { className: 'pile' }, ...dishes.slice(0, 3).map((r) => icon(dishIcon(r), 34))), h('small', {}, `${dishes.length} dishes`))] : dishes.map((r) => gain(dishIcon(r), r.name))),
       gain(landIcon(), `+${land} land`),
       ...(level === QUARRY.level ? [gain(quarryImage(), 'Quarry')] : []),
       ...(level === MINE.level ? [gain(mineImage(), 'Mine')] : level > MINE.level && mineRows(level) > mineRows(level - 1) ? [gain(mineImage(), `Mine, down to ${metres(mineRows(level) - 1)} m`)] : []),
@@ -1303,6 +1307,8 @@ export class Ui {
       })),
       h('div', { className: 'row between' }, h('h3', {}, 'Grows outside'), h('span', { className: 'price' }, icon(this.time, 18), s === game.season ? this.liveText(() => `${duration(Math.ceil(game.seasonLeft / 60_000) * 60_000)} left`) : this.liveText(() => `in ${duration(Math.ceil((game.seasonLeft + ((s - game.season! + 3) % 4) * SEASON_MS) / 60_000) * 60_000)}`))),
       list(crops),
+      h('h3', {}, 'Found in the woods'),
+      h('div', { className: 'cards small' }, ...game.woods.map((w) => { const id = FORAGE[w.id][s], known = id in game.state.foraged; return h('div', { className: known ? 'card' : 'card dark', title: known ? nameOf(id) : 'Not found yet' }, icon(wildImage(id, known), 40)); })),
       fishes.length > 0 && h('h3', {}, 'Bites now, but not all year'),
       fishes.length > 0 && list(fishes),
     ];
@@ -1730,7 +1736,7 @@ export class Ui {
       this.tabs([
         ['howto', 'How to'], ...(game.season === undefined ? [] : [['sky', 'Weather'] as const]), ['crops', 'Crops', `${CROPS.filter((c) => game.isUnlocked(c)).length}/${CROPS.length}`], ['animals', 'Animals', `${PENS.filter((p) => game.level >= UPGRADES[p.id][0].farm).length}/${PENS.length}`],
         ['fish', 'Fish', `${Object.keys(game.state.caught).length}/${FISH.length}`], ['dishes', 'Dishes', `${DISHES.filter((r) => game.knows(r)).length}/${DISHES.length}`], ['material', 'Material'], ['tools', 'Tools'],
-        ['finds', 'Finds', `${Object.keys(game.state.finds).length}/${FINDS.length}`], ['goals', 'Achievements', `${game.state.reached.length}/${GOALS.length}`],
+        ['finds', 'Finds', `${Object.keys(game.state.finds).length + Object.keys(game.state.foraged).length}/${FINDS.length + WILD_FOOD.length}`], ['goals', 'Achievements', `${game.state.reached.length}/${GOALS.length}`],
       ], this.page, (t) => { this.page = t; }),
       ...pages[this.page](),
     ]);
@@ -1858,6 +1864,7 @@ export class Ui {
           fact('Takes', duration(game.cookMs(r))),
           fact('Sells for', this.price(game.priceOf(r.id))),
           fact('In the barn', num(game.amountAny(r.id))),
+          ...(snacksOf(r.id).length ? [fact('As packed lunch', h('span', { className: 'row' }, ...lunchFacts(r.id)))] : []),
         ] : [fact('Needs', `Farm level ${r.level}`)])), cookIt && h('div', { className: 'foot' }, cookIt))),
       h('div', { className: 'cards small' }, ...DISHES.map((k) => {
         const open = game.knows(k);

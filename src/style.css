@@ -160,6 +160,8 @@ textarea { width: 100%; padding: 8px; border: 3px solid var(--wood); background:
 .gain { display: grid; justify-items: center; gap: 3px; min-width: 52px; }
 .gain img { width: auto; height: 34px; }
 .gain small, .card small { font-size: 14px; line-height: 1.2; }
+.pile { display: flex; }
+.pile img + img { margin-left: -14px; }
 .news { justify-content: center; }
 .crate { justify-self: center; padding: 6px 20px; border: 0; background: none; box-shadow: none; }
 .crate img { width: 192px; height: auto; image-rendering: pixelated; }
@@ -243,7 +245,8 @@ input[type='text'] { width: min(260px, 100%); min-height: 44px; margin-bottom: 1
 .stations { display: grid; grid-template-columns: repeat(var(--n, 6), minmax(0, 1fr)); gap: 6px; }
 .station { display: grid; justify-items: center; align-content: start; gap: 2px; padding: 6px 2px 8px; font-size: 18px; }
 .station img { width: 60px; height: 46px; }
-.content:has(.stations) { gap: 10px; padding: 12px 20px 14px; }
+.content:has(.stations) { display: flex; flex-direction: column; gap: 10px; padding: 12px 20px 14px; }
+.content:has(.stations) > * { flex: none; }
 .station small, .recipes small { font: 600 13px/1.2 'Nunito Sans Variable', sans-serif; min-height: 16px; }
 .station small b { padding: 0 6px 1px; background: var(--wood); color: #ffd84a; font: inherit; }
 .station.dark:disabled { opacity: 1; background: #6b4a34; }
@@ -282,7 +285,9 @@ input[type='text'] { width: min(260px, 100%); min-height: 44px; margin-bottom: 1
 @keyframes serve { from { transform: scale(0.7); opacity: 0; } }
 @keyframes star { from { transform: scale(2.6) rotate(-30deg); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .served, .served .new { animation: none; } }
-.recipes { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); max-height: 178px; grid-auto-rows: max-content; }
+/* As many rows as there is room for. */
+.recipes { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); min-height: 118px; max-height: 288px; grid-auto-rows: max-content; }
+.content:has(.stations) > .recipes { flex: 0 1 auto; }
 .recipes .card { padding: 5px 4px 8px; }
 .recipes .card small { display: block; text-align: center; }
 .recipes .card.dark:disabled { opacity: 1; }
@@ -308,7 +313,7 @@ input[type='text'] { width: min(260px, 100%); min-height: 44px; margin-bottom: 1
 @media (prefers-reduced-motion: reduce) { .nudge { animation: none; box-shadow: 0 0 0 4px #ffd84a; } }
 .stations .station { font-size: 15.5px; line-height: 1; align-content: start; }
 @media (max-width: 760px) { .stations { grid-template-columns: repeat(4, 1fr); } }
-@media (max-height: 800px) { .recipes { max-height: 118px; } .station img { height: 38px; } }
+@media (max-height: 800px) { .station img { height: 38px; } }
 
 /* Your own tools, and the way down into the mine */
 .cards.five { grid-template-columns: repeat(5, minmax(0, 1fr)); max-height: none; overflow: visible; }
@@ -585,7 +590,7 @@ header { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-in
   .arrow.right { right: max(8px, env(safe-area-inset-right)); }
 
   /* Kitchen: stations on top, what cooks and the recipes on the left, the table on the right. */
-  [data-page='kitchen'] .content { flex: 1; grid-template: 'stations stations' max-content 'queue table' max-content 'recipes table' 1fr 'pantry pantry' max-content / 1fr 1fr; grid-auto-rows: auto; gap: 8px; }
+  [data-page='kitchen'] .content { display: grid; flex: 1; grid-template: 'stations stations' max-content 'queue table' max-content 'recipes table' 1fr 'pantry pantry' max-content / 1fr 1fr; grid-auto-rows: auto; gap: 8px; }
   .stations { grid-area: stations; }
   .stations .station { width: auto; min-width: 74px; padding-inline: 5px; font-size: 14px; }
   .station img, .touch .station img { height: 30px; }

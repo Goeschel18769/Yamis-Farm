@@ -1,4 +1,7 @@
+import { homeOf, isWildFood, seasonOf } from '../core/forage';
 import { isRawId } from '../core/goods';
+import { wood } from '../core/materials';
+import { SEASONS } from '../core/seasons';
 import { BUILDING_NAMES, MAX_PLACES } from '../core/balance';
 import type { Game } from '../core/game';
 import { RECIPES, STATIONS, fits, hasStars, isFree, nameOf, placesOf, rate, recipe, starsOf, station as kindOf, yieldOf, type Recipe, type StationId, type StationKind } from '../core/recipes';
@@ -198,7 +201,7 @@ export class Kitchen {
       const b = ui.button(`place${i}`, icon(itemIcon(place), 40), () => {
         if (!none) return free ? undefined : this.add(place);
         if (made) this.choose(made);
-        else if (isRawId(place)) return ui.toast(`${nameOf(place)} is missing. ${place === 'bait' ? 'Tie some in the workshop.' : isFishId(place) ? `It lives in the ${water(fish(place).water).name.toLowerCase()}.` : 'It comes from your animals.'}`);
+        else if (isRawId(place)) return ui.toast(`${nameOf(place)} is missing. ${place === 'bait' ? 'Tie some in the workshop.' : isFishId(place) ? `It lives in the ${water(fish(place).water).name.toLowerCase()}.` : isWildFood(place) ? `Look under the ${wood(homeOf(place)).name.toLowerCase()}${game.season === undefined ? '' : ` in ${SEASONS[seasonOf(place)].toLowerCase()}`}.` : 'It comes from your animals.'}`);
         else ui.shop(place);
         ui.refresh();
       }, false, none ? 'place open none' : 'place open');

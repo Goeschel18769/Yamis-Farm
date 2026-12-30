@@ -150,6 +150,20 @@ export function drawWild(id: string, snow: boolean): Tree {
   return { el: snow ? snowed(el, Y) : el, x: X, y: Y };
 }
 
+const images = new Map<string, string>();
+/** The same as a picture for the Farm Book. As long as nobody has found it there is only its shadow. */
+export function wildImage(id: string, known = true): string {
+  const key = `${id} ${known}`;
+  let url = images.get(key);
+  if (!url) {
+    const { el, ctx } = canvas(W, W);
+    ctx.drawImage(drawWild(id, false).el, 0, (W - H) / 2);
+    if (!known) { ctx.globalCompositeOperation = 'source-in'; rect(ctx, 0, 0, W, W, '#c9ab78'); }
+    images.set(key, url = el.toDataURL());
+  }
+  return url;
+}
+
 /** What an animal has hidden in the snow: a heap with a hole, and the more it is dug out, the more of the store can be seen. */
 export function drawStash(dug: number): Tree {
   const { el, ctx: c } = canvas(W, H), r = random(5);

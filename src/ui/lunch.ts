@@ -1,6 +1,6 @@
 import type { Game } from '../core/game';
-import { nameOf, type Snack } from '../core/recipes';
-import { clockIcon, itemIcon, lanternIcon, lunchIcon } from '../art/icons';
+import { nameOf, snacksOf, type Snack } from '../core/recipes';
+import { clockIcon, gearIcon, itemIcon, lanternIcon, lunchIcon, toolPicture } from '../art/icons';
 import { duration, h, icon, num } from './dom';
 import { starRow } from './kitchen';
 import type { Ui } from './ui';
@@ -11,6 +11,12 @@ const GOOD: Record<Snack, { why: string; now: (n: string) => string; none: strin
   sweet: { why: 'Something sweet makes the green zones wider.', now: (n) => `Wider green zones for ${n}`, none: 'Nothing sweet in your barn.' },
   fish: { why: 'After a fish dish, rare fish bite twice as often.', now: (n) => `Rare fish bite twice as often for ${n}`, none: 'No fish dish in your barn.' },
 };
+
+const HELPS: Record<Snack, () => [img: string, text: string]> = {
+  stew: () => [lanternIcon(), 'More light in the mine'], sweet: () => [toolPicture('axe'), 'Wider green zones in the woods'], fish: () => [gearIcon('rod', 0), 'More rare fish'],
+};
+/** For the Farm Book: what a dish does on the way, if anything. */
+export const lunchFacts = (id: string): HTMLElement[] => snacksOf(id).map((k) => { const [img, text] = HELPS[k](); return h('span', { className: 'cost' }, icon(img, 24), text); });
 
 /** Something to eat on the way: a stew in the mine, sweets in the woods, fish at the water. */
 export class Lunch {

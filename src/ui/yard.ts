@@ -1,9 +1,13 @@
 import type { Game } from '../core/game';
 import { DAY_MS } from '../core/clock';
 import { GEAR, METALS, MORE_AT, gear, type GearId } from '../core/gear';
-import { BENCHES, CRAFTS, MATERIALS, bench, billPrice, craft, material, type BenchId, type Bill, type MaterialId, type WoodId } from '../core/materials';
+import { BENCHES, CRAFTS, MATERIALS, bench, billPrice, craft, material, wood, type BenchId, type Bill, type MaterialId, type WoodId } from '../core/materials';
+import { WILD_FOOD, homeOf, seasonOf } from '../core/forage';
+import { DISHES, nameOf } from '../core/recipes';
 import { FINDS, FIND_GEMS, LAMP, LIFTS, MINE, OIL, find, metres, rowLevel, stopRow } from '../core/rock';
+import { SEASONS } from '../core/seasons';
 import { animalImage } from '../art/animals';
+import { wildImage } from '../art/forage';
 import { checkIcon, dropIcon, findImage, gearIcon, gemIcon, itemIcon, lanternIcon, starIcon, toolPicture } from '../art/icons';
 import { kilnImage } from '../art/kiln';
 import { mineImage, quarryImage } from '../art/rock';
@@ -58,6 +62,8 @@ export class Yard {
   private metal = 1;
   private bookPick: MaterialId = 'log';
   private bookFind = FINDS[0].id;
+  private bookWild = WILD_FOOD[0];
+  private findTab: 'wild' | 'old' = 'wild';
 
   constructor(private game: Game, private ui: Ui) {}
 
@@ -334,7 +340,16 @@ export class Yard {
   /** Something old turned up. The first one of its kind gets a card. */
   found(id: string, first: boolean): void {
     if (!first) return;
+    this.bookFind = id;
+    this.findTab = 'old';
     this.ui.showCard(h('img', { src: findImage(id), alt: '', className: 'px', style: 'height:78px;width:auto', draggable: false }), find(id).name, h('span', { className: 'cost' }, icon(gemIcon(), 24), `+${FIND_GEMS}`), h('span', { className: 'news' }, 'New in your Farm Book'));
+  }
+
+  /** The same for what grows in the woods. */
+  gathered(id: string): void {
+    this.bookWild = id;
+    this.findTab = 'wild';
+    this.ui.showCard(icon(wildImage(id), 90), nameOf(id), h('span', { className: 'news' }, 'New in your Farm Book'));
   }
 
   // ---- Farm Book
@@ -371,7 +386,36 @@ export class Yard {
     });
   }
 
+  /** Everything that was found, in the woods and below the ground. */
   findPages(): Child[] {
+    const { game: { state }, ui } = this, count = (list: object, all: readonly unknown[]): string => `${Object.keys(list).length}/${all.length}`;
+    return [
+      ui.tabs([['wild', 'From the Woods', count(state.foraged, WILD_FOOD)], ['old', 'Old Things', count(state.finds, FINDS)]], this.findTab, (t) => { this.findTab = t; }, 'found'),
+      ...(this.findTab === 'wild' ? this.wildPage() : this.oldPage()),
+    ];
+  }
+
+  private wildPage(): Child[] {
+    const { game, ui } = this, id = this.bookWild, n = game.state.foraged[id] ?? 0, home = wood(homeOf(id)), open = game.level >= home.level;
+    return [
+      h('div', { className: n ? 'page' : 'page dark' }, icon(wildImage(id, n > 0), 96), h('div', {},
+        h('h3', {}, n ? nameOf(id) : '???'),
+        h('div', { className: 'facts' },
+          ui.fact('Where', !open ? `${home.name}, from farm level ${home.level}` : game.season === undefined ? home.name : `${home.name}, in ${SEASONS[seasonOf(id)].toLowerCase()}`),
+          ...(n ? [
+            ui.fact('Found', num(n)), ui.fact('In the barn', num(game.amount(id))), ui.fact('Sells for', ui.price(game.priceOf(id))),
+            ui.fact('Good for', h('span', { className: 'row' }, ...DISHES.filter((r) => r.needs.some((k) => k.id === id)).map((r) => h('span', { className: 'cost' }, icon(itemIcon(r.id), 24), game.knows(r) ? r.name : `A dish from farm level ${r.level}`)))),
+          ] : [])))),
+      h('div', { className: 'cards finds' }, ...WILD_FOOD.map((k) => {
+        const known = k in game.state.foraged, b = ui.button(`wild-${k}`, icon(wildImage(k, known), 60), () => { this.bookWild = k; ui.refresh(); }, false, known ? 'card' : 'card dark');
+        b.setAttribute('aria-pressed', String(k === id));
+        b.setAttribute('aria-label', known ? nameOf(k) : 'Not found yet');
+        return b;
+      })),
+    ];
+  }
+
+  private oldPage(): Child[] {
     const { game, ui } = this, f = find(this.bookFind), n = game.state.finds[f.id] ?? 0, place = f.in === 'chest' ? 'In old chests' : 'In the rock';
     return [
       h('div', { className: n ? 'page' : 'page dark' }, icon(findImage(f.id, n > 0), 96), h('div', {},

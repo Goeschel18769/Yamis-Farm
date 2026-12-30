@@ -14,10 +14,10 @@ export interface Weather {
 export const WEATHER: readonly Weather[] = [
   { id: 'sun', name: 'Sunny', text: 'Just a nice day', level: 1 },
   { id: 'rain', name: 'Rain', text: 'Waters all your fields', level: 4 },
-  { id: 'fog', name: 'Fog', text: 'Rare fish bite twice as often', level: 4 },
+  { id: 'fog', name: 'Fog', text: 'Rare fish bite twice as often, and mushrooms come in pairs', level: 4 },
   { id: 'storm', name: 'Storm', text: 'Leaves wood at your door', level: 4 },
   { id: 'heat', name: 'Heat', text: 'Bees bring one more honey', level: 7 },
-  { id: 'snow', name: 'Snow', text: 'Waters all your fields', level: 4 },
+  { id: 'snow', name: 'Snow', text: 'Waters all your fields, and tracks in the woods lead to nuts', level: 4 },
 ];
 export const weather = (id: WeatherId): Weather => WEATHER.find((w) => w.id === id)!;
 export const isWeatherId = (id: unknown): id is WeatherId => WEATHER.some((w) => w.id === id);

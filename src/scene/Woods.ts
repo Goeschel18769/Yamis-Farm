@@ -11,7 +11,6 @@ import type { Game, Wild } from '../core/game';
 import { good } from '../core/goods';
 import { BOULDERS, wood, type Wood, type WoodId } from '../core/materials';
 import type { Regrow } from '../core/state';
-import { h, icon } from '../ui/dom';
 import type { Ui } from '../ui/ui';
 import { Bits, clamp, swing, wield, type Place, type View } from './place';
 
@@ -232,7 +231,7 @@ export class Woods implements Place {
     const { color } = good(r.id);
     bits.add(12, p.x, p.y - 8, [color, ...this.leaves], { speed: 34, up: 45, time: 0.6, spread: 7 });
     this.float(p.x, p.y - 18, itemIcon(r.id), `+${r.n}`);
-    if (r.first) ui.showCard(icon(itemIcon(r.id), 90), good(r.id).name, h('span', { className: 'news' }, 'New in your Farm Book'));
+    if (r.first) ui.yard.gathered(r.id);
     return true;
   }
 
@@ -554,8 +553,9 @@ export class Woods implements Place {
     if (ui.busy || this.held || this.chop || this.swung) return ui.guide();
     const lying = this.trees.findIndex((k) => k.is === 'lying');
     if (lying >= 0 && !learned.includes('trim')) {
-      const a = this.bough(lying, 0), b = this.bough(lying, BOUGHS.length - 1);
-      return ui.guide({ kind: 'sow', x: a.x * z, y: a.y * z, via: { x: ((a.x + b.x) / 2) * z, y: a.y * z }, to: { x: b.x * z, y: a.y * z } });
+      // Right between the upper and the lower ones, so that one sweep takes them all.
+      const a = this.bough(lying, 0), b = this.bough(lying, BOUGHS.length - 1), y = ((a.y + b.y) / 2) * z;
+      return ui.guide({ kind: 'sow', x: a.x * z, y, via: { x: ((a.x + b.x) / 2) * z, y }, to: { x: b.x * z, y } });
     }
     const first = this.next();
     if (first !== undefined && !learned.includes('fell') && !farm.woodBlocker(this.id)) return ui.guide({ kind: 'tap', x: (this.at[first].x + 5) * z, y: (this.at[first].y - 16) * z });

@@ -562,7 +562,7 @@ export class FarmScene extends Phaser.Scene {
     let cursor = 'pointer';
     if (thing) ui.showNameTip(mouse.x, mouse.y, this.around.name(thing));
     else if (board) ui.showNameTip(mouse.x, mouse.y, 'Orders');
-    else if (woods) ui.showNameTip(mouse.x, mouse.y, 'Woods');
+    else if (woods) { const n = farm.lying; ui.showNameTip(mouse.x, mouse.y, n ? `Woods, ${n} ${n > 1 ? 'things' : 'thing'} to pick up` : 'Woods'); }
     else if (site) ui.showBuildingTip(mouse.x, mouse.y, site);
     else if (pit) ui.showNameTip(mouse.x, mouse.y, pit === 'mine' ? 'Mine' : 'Quarry');
     else if (plot !== undefined && (farm.state.plots[plot] || plot === farm.nextPlot)) {

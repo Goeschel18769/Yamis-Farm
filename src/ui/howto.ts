@@ -1,9 +1,11 @@
 import { DOG_AT, LOVE } from '../core/animals';
-import { LEFTOVER, SWAP_MS, UPGRADES } from '../core/balance';
+import { HAND, LEFTOVER, SWAP_MS, UPGRADES } from '../core/balance';
 import { CROPS, crop } from '../core/crops';
 import { TANK, TRAP_MS } from '../core/fish';
+import { SPOTS } from '../core/forage';
 import { MORE_AT } from '../core/gear';
 import { REGROW_MS, SAPLING_MS, STONES, WATER, WOODS, WOODS_AT, bench, craft, wood } from '../core/materials';
+import { STARS, STAR_VALUE, STATIONS } from '../core/recipes';
 import { FIND_GEMS, LAKE, LAMP, MINE, OIL, QUARRY, STOP, metres } from '../core/rock';
 import { SEASONS_AT, SEASON_MS } from '../core/seasons';
 import { CROW } from '../core/surprise';
@@ -12,13 +14,16 @@ import { buildingImage } from '../art/buildings';
 import { cursorImage } from '../art/cursors';
 import { dogImage } from '../art/dog';
 import { fishImage } from '../art/fish';
-import { bookIcon, clockIcon, cropIcon, findImage, gearIcon, gemIcon, hammerIcon, heartIcon, itemIcon, jobIcon, lanternIcon, noteIcon, placeIcon, seasonIcon, shovelIcon, speakerIcon, starIcon, toolPicture, weatherIcon } from '../art/icons';
+import { wildImage } from '../art/forage';
+import { bookIcon, cropIcon, findImage, gearIcon, gemIcon, hammerIcon, heartIcon, itemIcon, jobIcon, lanternIcon, lunchIcon, noteIcon, placeIcon, seasonIcon, shovelIcon, speakerIcon, starIcon, toolPicture, weatherIcon } from '../art/icons';
 import { kilnImage } from '../art/kiln';
+import { stationImage } from '../art/kitchen';
 import { mineImage, quarryImage } from '../art/rock';
 import { crowImage, giantImage } from '../art/surprise';
 import { trapImage } from '../art/water';
 import { woodsImage } from '../art/woods';
 import { duration, h, hinted, icon } from './dom';
+import { HOW as MOVES } from './gestures';
 
 /** Chapters of the page "How to" in the Farm Book. */
 export type HowGroup = 'field' | 'yard' | 'shop' | 'site' | 'animals' | 'water' | 'kitchen' | 'farm';
@@ -52,6 +57,8 @@ const PAGES: Record<HowGroup, () => HTMLElement[]> = {
     entry(toolPicture('axe'), 'Felling', `Click a tree on the side it should fall to. A hit in the green counts double. A birch gives ${wood('birch').n} logs, or ${wood('birch').chain} if it takes others down with it.`),
     entry(itemIcon('log'), 'Lying Trees', `Sweep over the boughs to cut them off. Sweep over the stumps to plant new trees: they need ${duration(SAPLING_MS)} instead of ${duration(REGROW_MS)}.`),
     entry(toolPicture('pickaxe'), 'Boulders', `Hit them where they glitter. Each one gives ${STONES} stones.`),
+    entry(wildImage('raspberry'), 'Gathering', `Something good lies on the ground at ${SPOTS} places in every clearing, and on the next farm day there is more. Every season brings something else. Click it, or press and sweep.`, itemIcon('wild-garlic'), itemIcon('raspberry'), itemIcon('chestnut'), itemIcon('juniper')),
+    entry(wildImage('porcini'), 'Fog and Snow', 'In the fog, mushrooms come in pairs. In the snow, tracks lead to what a squirrel has hidden. Click the heap a few times to dig it out.'),
     entry(quarryImage(), 'Quarry', `From farm level ${QUARRY.level}, behind the barn. A stroke on the glitter counts double. Everything above slides down, and soft blocks break when they land. On the next farm day all of it is back.`),
     entry(mineImage(), 'Mine', `From farm level ${MINE.level}, through the door in the quarry. Dig away from the shaft. The lamp lasts for ${LAMP} strokes, then you come up again with all that you have. Nothing down there can hurt you.`),
     entry(itemIcon('resin'), 'Lamp Oil', `Resin from the pines. Once on every way down it brings ${OIL} more strokes.`),
@@ -100,14 +107,17 @@ const PAGES: Record<HowGroup, () => HTMLElement[]> = {
     entry(fishImage('blindfish'), 'Cave Lake', `Somewhere in the mine, about ${metres(LAKE.row)} m down. Its fish live nowhere else. Once you have found it, the signs at the jetty lead there too.`),
   ],
   kitchen: () => [
-    entry(buildingImage('farmhouse', 3), 'Kitchen', 'In the farmhouse. Every step of work makes the ingredients 30% more valuable. Different and finer ingredients give up to three stars.'),
-    entry(clockIcon(), 'Speed up', 'Stop the marker in the green zone and a dish is ready a quarter sooner. One try per dish, a miss costs nothing.'),
-    entry(placeIcon(), 'More dishes at a time', 'Every station has its own places. Buy more with the plus next to its queue.'),
+    entry(buildingImage('farmhouse', 3), 'Kitchen', 'In the farmhouse. Every step of work makes the ingredients 30% more valuable. A dish gets ready while you are somewhere else, and nothing ever burns.'),
+    entry(cursorImage('hand'), 'By Hand', `Once for every dish. It saves ${HAND.saves * 100}% of the time, good work brings one star more, perfect work two. Flour, butter and other parts have no stars, you get ${HAND.more * 100}% more of them instead.`),
+    entry(starIcon(), 'Stars', `Up to ${STARS}, and each one makes a dish ${Math.round((STAR_VALUE[2] - 1) * 100)}% more valuable. Different and finer ingredients bring some, work by hand brings the rest.`),
+    entry(lunchIcon(), 'Packed Lunch', 'Soup and stew are light for the mine, sweets make the green zones in the woods wider, and fish dishes bring rare fish. The basket is in the bar wherever something from your barn helps.'),
+    entry(placeIcon(), 'More Dishes at a Time', 'Every station has its own places. Buy more with the plus next to its queue.'),
+    ...STATIONS.map((s) => entry(stationImage(s.id), s.name, `${MOVES[s.id]}.`)),
   ],
   farm: () => [
     entry(buildingImage('oak', 3), 'Old Oak', 'Gifts on its altar raise the farm level. That brings new crops, dishes and land. No building can be higher than the farm level.'),
     entry(buildingImage('market', 1), 'Market', 'Buying costs twice what selling brings. Empty shelves fill up again within two hours. From farm level 4 on, crops are dearer out of season, and selling a lot of the same lowers its price for a while. Dishes always keep theirs.'),
-    entry(weatherIcon('rain'), 'Weather', `From farm level ${SEASONS_AT}, and every farm day has its own. Rain and snow water your fields, fog brings rare fish, a storm leaves wood at your door, and bees like it hot. This book knows what comes tomorrow.`),
+    entry(weatherIcon('rain'), 'Weather', `From farm level ${SEASONS_AT}, and every farm day has its own. Rain and snow water your fields, fog brings rare fish and more mushrooms, a storm leaves wood at your door, and bees like it hot. This book knows what comes tomorrow.`),
     entry(noteIcon(), 'Orders', `The village pays more than the market. An order never runs out. Every tenth one brings a present. Send away what you do not like, and another comes after ${duration(SWAP_MS)}.`),
     entry(buildingImage('barn', 1), 'Silo and barn', 'The silo keeps crops, the barn everything from the kitchen and the animals. Click or drag stacks. Right click takes half, or puts down one.'),
     entry(gemIcon(), 'Gems', 'Achievements bring them. There is nothing to buy with them yet, so just collect them.'),

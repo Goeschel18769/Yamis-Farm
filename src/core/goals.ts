@@ -10,7 +10,7 @@ import { FINDS, MINE, metres } from './rock';
 
 export type GoalGroup = 'field' | 'kitchen' | 'animals' | 'water' | 'village' | 'craft' | 'deep' | 'care' | 'wild';
 export const GOAL_GROUPS: readonly (readonly [GoalGroup, string])[] = [
-  ['field', 'Field'], ['kitchen', 'Kitchen'], ['animals', 'Animals'], ['water', 'Water'], ['village', 'Village'], ['craft', 'Handiwork'], ['deep', 'Below Ground'], ['care', 'Care and Weather'],
+  ['field', 'Field'], ['kitchen', 'Kitchen'], ['animals', 'Animals'], ['water', 'Water'], ['village', 'Village'], ['craft', 'Handiwork'], ['deep', 'Mine'], ['care', 'Care'],
   ['wild', 'Wild Kitchen'],
 ];
 
