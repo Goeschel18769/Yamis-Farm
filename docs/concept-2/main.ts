@@ -125,7 +125,7 @@ $('trees').replaceChildren(...TREES.map((t) => {
   return li;
 }));
 $('forage').innerHTML = FORAGE.map(([season, list]) => `<li><h3>${season}</h3>${list.map((id) => `<span>${thing(id)}${german(id)}</span>`).join('')}</li>`).join('');
-$('shaft').innerHTML = DEPTHS.map((d) => `<li style="background:${d.color}"><b>${d.m}</b><span class="bill">${d.things.map((id) => `<span>${thing(id)}${german(id)}</span>`).join('')}</span><small>ab Stufe ${d.level}, mit der ${d.tool}</small></li>`).join('');
+$('shaft').innerHTML = DEPTHS.map((d) => `<li style="background:${d.color}"><b>${d.m}</b><span class="bill">${d.things.map((id) => `<span>${thing(id)}${german(id)}</span>`).join('')}</span><small>ab Stufe ${d.level}, ${d.tool}</small></li>`).join('');
 
 $('metals').innerHTML = METAL_PRICE.map((m) => `<li>${img(toolIcon('pickaxe', m.metal))}<b>${m.name}, ab Stufe ${m.level}</b><span>${m.bill.map(([id, n]) => `${n} ${german(id)}`).join(', ')}</span></li>`).join('');
 $('tools').innerHTML = `<thead><tr><th>Werkzeug${METAL_PRICE.map((m) => `<th>${m.name}`).join('')}</tr></thead><tbody>${rows(['', ...METAL_PRICE.map((m) => m.name)], TOOL_TABLE.map((t) => [t.name, ...t.steps.map((s, i) => `<span class="ti">${img(toolIcon(t.id, METAL_PRICE[i].metal))}${s}</span>`)]))}</tbody>`;

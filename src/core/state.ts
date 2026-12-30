@@ -437,7 +437,7 @@ export function parseState(input: unknown, now: number): State {
     const b = raw.bench[id];
     if (!isRecord(b)) continue;
     state.bench[id].from = Math.min(count(b.from, now), now);
-    for (const k of Array.isArray(b.queue) ? b.queue.slice(0, 20) as unknown[] : []) if (isRecord(k) && isMaterialId(k.id) && craft(k.id)?.bench === id && count(k.n) > 0) state.bench[id].queue.push({ id: k.id, n: count(k.n) });
+    for (const k of Array.isArray(b.queue) ? b.queue.slice(0, 200) as unknown[] : []) if (isRecord(k) && isMaterialId(k.id) && craft(k.id)?.bench === id && count(k.n) > 0) state.bench[id].queue.push({ id: k.id, n: count(k.n) });
   }
   if (isRecord(raw.gear)) for (const { id } of GEAR) {
     const g = raw.gear[id], metal = isRecord(g) ? Math.min(count(g.metal), METALS.length - 1) : 0;

@@ -59,19 +59,25 @@ export function drawTree(w: WoodId, seed: number): Tree {
   return { el, x, y };
 }
 
-let sign: string | undefined;
-/** Two small birches, the sign for the woods. */
-export function woodsImage(): string {
-  if (sign) return sign;
-  const { el, ctx: c } = canvas(24, 24);
-  for (const [x, y] of [[16, 21], [8, 23]]) {
-    rect(c, x - 1, y - 12, 3, 12, BARK.birch.light);
-    rect(c, x + 1, y - 12, 1, 12, BARK.birch.dark);
-    rect(c, x - 1, y - 4, 2, 1, BARK.birch.mark);
-    rect(c, x, y - 8, 2, 1, BARK.birch.mark);
+const signs: Partial<Record<WoodId, string>> = {};
+/** Two small trees, the sign for a clearing. The birches also stand for all of the woods. */
+export function woodsImage(id: WoodId = 'birch'): string {
+  if (signs[id]) return signs[id];
+  const { el, ctx: c } = canvas(24, 24), { light, dark, mark } = BARK[id];
+  if (id === 'oak') {
+    rect(c, 10, 13, 5, 10, light);
+    rect(c, 13, 13, 2, 10, dark);
+    rect(c, 9, 22, 7, 1, dark);
+    for (const [x, y, s] of [[5, 11, 5], [18, 11, 5], [12, 12, 6], [8, 6, 5], [15, 6, 5]]) blob(c, x, y, s, s, LEAVES.oak, x * 3);
+  } else for (const [x, y] of [[16, 21], [8, 23]]) {
+    rect(c, x - 1, y - 12, 3, 12, light);
+    rect(c, x + 1, y - 12, 1, 12, dark);
+    if (id === 'pine') { layers(c, x, y - 21, 3, 5, 3, 1.4, LEAVES.pine, random(x)); continue; }
+    rect(c, x - 1, y - 4, 2, 1, mark);
+    rect(c, x, y - 8, 2, 1, mark);
     blob(c, x, y - 15, 6, 6, LEAVES.birch, x * 3);
   }
-  return (sign = el.toDataURL());
+  return (signs[id] = el.toDataURL());
 }
 
 /** On its way back, from a sprout to a slim tree. `stage` goes from 0 to 3. */

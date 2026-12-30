@@ -19,11 +19,11 @@ In Netlify: Add new project, import this repository, choose the branch `main` an
 
 | Folder | Content |
 |---|---|
-| `src/core` | Game rules without graphics: crops, prices, saves. Balance values are in `balance.ts`, `crops.ts`, `recipes.ts`, `goods.ts`, `animals.ts`, `fish.ts`, `seasons.ts`, `orders.ts`, `harvest.ts`, `materials.ts` and `goals.ts`. |
+| `src/core` | Game rules without graphics: crops, prices, saves. Balance values are in `balance.ts`, `crops.ts`, `recipes.ts`, `goods.ts`, `animals.ts`, `fish.ts`, `seasons.ts`, `orders.ts`, `harvest.ts`, `materials.ts`, `gear.ts`, `rock.ts` and `goals.ts`. |
 | `src/art` | All pictures, drawn by code. No image files. |
-| `src/scene` | `FarmScene` is the overview, `FieldScene` the close-up of one plot or a greenhouse bed, `PenScene` the close-up of one pen, `FishScene` the view from the jetty, `TankScene` the fish ponds (Phaser). `CraftScene` shows places for work by hand, each drawn on one canvas: `Woods.ts`, `Workshop.ts`, `Site.ts` for every building and `Oak.ts`. `screen.ts` keeps the canvas as fine as the display, scenes count in CSS pixels. |
+| `src/scene` | `FarmScene` is the overview, `FieldScene` the close-up of one plot or a greenhouse bed, `PenScene` the close-up of one pen, `FishScene` the view from the jetty, `TankScene` the fish ponds (Phaser). `CraftScene` shows places for work by hand, each drawn on one canvas: `Woods.ts`, `Quarry.ts`, `Mine.ts`, the benches `Saw.ts`, `Kiln.ts` and `Forge.ts`, `Site.ts` for every building and `Oak.ts`. `screen.ts` keeps the canvas as fine as the display, scenes count in CSS pixels. |
 | `src/audio` | All sound, made by code. No audio files. `songs.ts` holds the music as text, `music.ts` plays it, `effects.ts` has one sound per action, `nature.ts` birds, wind and water, `sound.ts` the sliders. |
-| `src/ui` | Buttons, dialogs and messages (plain DOM). |
+| `src/ui` | Buttons, dialogs and messages (plain DOM). `yard.ts` has everything about material and tools, `howto.ts` the first page of the Farm Book. |
 | `docs/concept.html` | Game concept (German). |
 | `docs/concept-2.html` | Plan for the big expansion (German). Built from `docs/concept-2/` with `node docs/concept-2/build.mjs`. |
 
@@ -41,7 +41,7 @@ Saves live in the browser's local storage. The menu can export and import them. 
 8. **54 achievements, gems as a second currency (no use yet), music, sounds and nature with their own sliders (done)**
 9. **Phones: touch controls, own layouts upright and sideways, home screen install, a tidier header (done)**
 10. **Lend a hand: watering and weeding, clearing new land, the woods with birches and boulders, the saw, building every level by hand and painting it, lanterns for the oak (done)**
-11. Below ground: quarry and mine, smelter, forge, tools from copper to crystal, pines and oaks
+11. **Below ground: quarry and mine with lifts, finds and a lake, kiln, forge, five tools from copper to crystal, pines and old oaks (done)**
 12. Animals and weather: farm dog, pasture, brushing, hearts, rain, fog, storms, crows and giant pumpkins
 13. Cooked by hand: nine kinds of kitchen work, stars for every dish, provisions, twelve forest ingredients and their recipes
 14. Market day: haggling, friendships, loom, leather bench and carpentry with 16 new goods

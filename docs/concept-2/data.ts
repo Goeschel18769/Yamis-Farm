@@ -10,7 +10,7 @@ export const PLACES: Record<PlaceId, Place> = {
   farm: { name: 'Die Farm', level: 1, icon: itemIcon('carrot'), text: 'Hier läuft weiterhin alles zusammen. Neu giesst und jätest du, treibst die Tiere auf die Weide und hämmerst jeden Ausbau selber.', gives: ['Compost', 'Flax', 'Beeswax'], go: ['field', 'Giessen ausprobieren'] },
   woods: { name: 'Der Wald', level: 2, icon: toolIcon('axe', 'copper'), text: 'Birken ab Stufe 2, Kiefern ab 4, alte Eichen ab 6. Dazwischen wachsen Pilze, Beeren und Nüsse, in jeder Jahreszeit andere.', gives: ['Log', 'Hardwood', 'Resin', 'Morel', 'Raspberry', 'Chestnut'], go: ['woods', 'Bäume fällen'] },
   quarry: { name: 'Der Steinbruch', level: 3, icon: THINGS.Stone, text: 'Stein, Lehm und Sand bei Tageslicht, gleich hinter der Scheune. Jeden Farmtag ist wieder alles da.', gives: ['Stone', 'Clay', 'Sand', 'Coal'], go: ['mine', 'Graben ausprobieren'] },
-  mine: { name: 'Die Mine', level: 4, icon: toolIcon('pickaxe', 'copper'), text: 'Ein Schacht, der mit deinem Werkzeug tiefer wird: Kupfer bei 30 m, Eisen bei 50 m, Gold bei 70 m. Begrenzt ist nur das Licht.', gives: ['Copper Ore', 'Iron Ore', 'Gold Ore', 'Fossil'], go: ['mine', 'Graben ausprobieren'] },
+  mine: { name: 'Die Mine', level: 4, icon: toolIcon('pickaxe', 'copper'), text: 'Ein Schacht, der mit deinem Werkzeug tiefer wird: Kupfer ab 20 m, Eisen ab 40 m, Gold ab 60 m. Begrenzt ist nur das Licht.', gives: ['Copper Ore', 'Iron Ore', 'Gold Ore', 'Fossil'], go: ['mine', 'Graben ausprobieren'] },
   village: { name: 'Das Dorf', level: 5, icon: coinIcon(), text: 'Bis Stufe 5 kommen die Leute zu dir. Dann baust du die Brücke und kannst selber hinüber, zu acht Stammgästen, die Freunde werden.', gives: [], go: ['market', 'Markttag ausprobieren'] },
   mill: { name: 'Die Wassermühle', level: 6, icon: THINGS.Barrel, text: 'Ein Projekt fürs ganze Tal. Steht sie, mahlt der Fluss dein Mehl nebenher, ohne einen Platz in deiner Küche.', gives: [], go: ['projects', 'Alle vier Projekte'] },
   shore: { name: 'Der Strand', level: 6, icon: THINGS.Clam, text: 'Bei Ebbe liegt alles frei: Muscheln, Krebse, Salz, Perlen und manchmal eine Flaschenpost mit einer Schatzkarte.', gives: ['Clam', 'Crab', 'Salt', 'Pearl', 'Sand'], go: ['kitchen', 'Neue Gerichte'] },
@@ -78,18 +78,18 @@ export const BILLS: readonly { level: number; today: number; coins: number; bill
 export const TREES: readonly { kind: 'birch' | 'pine' | 'oak'; name: string; level: number; tool: string; text: string }[] = [
   { kind: 'birch', name: 'Birke', level: 2, tool: 'jede Axt', text: 'Zwei Stämme, in einer Reihe sogar drei. Fällt schnell und nimmt gern die Nachbarn mit.' },
   { kind: 'pine', name: 'Kiefer', level: 4, tool: 'Kupferaxt', text: 'Drei Stämme, dazu Harz für Kerzen und Lampenöl.' },
-  { kind: 'oak', name: 'Alte Eiche', level: 6, tool: 'Eisenaxt', text: 'Hartholz für Balken. Braucht viele Schläge oder einen guten Winkel.' },
+  { kind: 'oak', name: 'Alte Eiche', level: 6, tool: 'Eisenaxt', text: 'Hartholz für Balken. Braucht doppelt so viele Schläge wie eine Birke.' },
 ];
 
 export const FORAGE: readonly [season: string, things: readonly Thing[]][] = [
   ['Frühling', ['Wild Garlic', 'Morel', 'Elderflower']], ['Sommer', ['Raspberry', 'Chanterelle', 'Blackberry']], ['Herbst', ['Porcini', 'Chestnut', 'Hazelnut']], ['Winter', ['Rosehip', 'Juniper', 'Pine Nut']],
 ];
 export const DEPTHS: readonly { m: string; color: string; things: readonly Thing[]; tool: string; level: number }[] = [
-  { m: '0 bis 20 m', color: '#8a5a38', things: ['Stone', 'Clay', 'Sand', 'Coal'], tool: 'Holzhacke', level: 3 },
-  { m: '30 m', color: '#77706a', things: ['Copper Ore', 'Coal'], tool: 'Holzhacke', level: 4 },
-  { m: '50 m', color: '#5d5f66', things: ['Iron Ore', 'Fossil'], tool: 'Kupferhacke', level: 6 },
-  { m: '70 m', color: '#474a55', things: ['Gold Ore'], tool: 'Eisenhacke', level: 8 },
-  { m: '100 m', color: '#2f3450', things: ['Crystal'], tool: 'Goldhacke', level: 10 },
+  { m: 'bis 20 m', color: '#8a5a38', things: ['Stone', 'Clay', 'Sand', 'Coal'], tool: 'mit jeder Hacke', level: 4 },
+  { m: 'bis 40 m', color: '#77706a', things: ['Copper Ore', 'Fossil'], tool: 'mit jeder Hacke', level: 4 },
+  { m: 'bis 60 m', color: '#5d5f66', things: ['Iron Ore', 'Fossil'], tool: 'mit der Kupferhacke', level: 6 },
+  { m: 'bis 80 m', color: '#474a55', things: ['Gold Ore', 'Fossil'], tool: 'mit der Eisenhacke', level: 8 },
+  { m: 'bis 100 m', color: '#2f3450', things: ['Crystal', 'Fossil'], tool: 'mit der Goldhacke', level: 10 },
 ];
 
 // ---- workshop
@@ -187,7 +187,7 @@ export const STAGES: readonly [no: number, name: string, text: string][] = [
   [16, 'Fest und Feinschliff', 'Dorffeste, Deko gegen Gems, Rasensprenger, Lehrling, Feldhilfe, 40 neue Ziele, Tempo abstimmen'],
 ];
 /** Stages up to this one are online or ready to go there. */
-export const DONE = 10;
+export const DONE = 11;
 /** What was open before stage 10, and how it was decided. */
 export const DECIDED: readonly [title: string, text: string][] = [
   ['Selber bauen ist freiwillig', 'Sonst bauen Handwerker in der heutigen Zeit.'],

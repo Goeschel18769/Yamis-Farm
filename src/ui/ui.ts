@@ -1147,7 +1147,7 @@ export class Ui {
       gain(landIcon(), `+${land} land`),
       ...(level === QUARRY.level ? [gain(quarryImage(), 'Quarry')] : []),
       ...(level === MINE.level ? [gain(mineImage(), 'Mine')] : level > MINE.level && mineRows(level) > mineRows(level - 1) ? [gain(mineImage(), `Mine, down to ${metres(mineRows(level) - 1)} m`)] : []),
-      ...WOODS.filter((w) => w.level === level).map((w) => gain(woodsImage(), level === WOODS_AT ? 'Woods' : w.name)),
+      ...WOODS.filter((w) => w.level === level).map((w) => gain(woodsImage(w.id), level === WOODS_AT ? 'Woods' : w.name)),
       ...BENCHES.filter((b) => b.level === level).map((b) => gain({ saw: () => toolPicture('saw'), kiln: kilnImage, forge: forgeImage }[b.id](), b.name)),
       ...CRAFTS.filter((c) => c.level === level && c.level > bench(c.bench).level).map((c) => gain(itemIcon(c.id), material(c.id).name)),
       ...METALS.filter((m, i) => i && m.level === level).map((m) => gain(gearIcon('pickaxe', METALS.indexOf(m)), `${m.name} tools`)),
