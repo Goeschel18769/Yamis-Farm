@@ -4,7 +4,7 @@ import { SMALL, drawSmall } from '../art/animals';
 import { BOARD, GROUND, MEADOW, PEN_IDS, PLOT, SITES, TILE, WORLD, plotAt, plotPos, tilePos } from '../art/layout';
 import { PLANT_H, PLANT_W, STAGES, drawPlant } from '../art/plants';
 import { dress, snowed } from '../art/seasons';
-import { POND, WOODS, basins, drawSignpost, drawSoil, drawWild, drawWildTile, drawWorld, pondSize, viewAt } from '../art/world';
+import { MINE_BOX, PIT, PIT_BOX, POND, WOODS, basins, drawPit, drawSignpost, drawSoil, drawWild, drawWildTile, drawWorld, pondSize, viewAt } from '../art/world';
 import { ORDERS_AT, PLOT_COUNT, START_PLOT, TILES_PER_PLOT, UPGRADES, type BuildingId } from '../core/balance';
 import { isPenId, pen, sizeOf, type PenId } from '../core/animals';
 import { STATIONS } from '../core/recipes';
@@ -14,7 +14,7 @@ import { hasBoard } from '../core/orders';
 import type { Season } from '../core/seasons';
 import { isOrder } from '../core/state';
 import { duration, h } from '../ui/dom';
-import type { Guide, Ui } from '../ui/ui';
+import type { Guide, PitId, Ui } from '../ui/ui';
 import { Drift } from './Drift';
 import { clockText, hourAt, isDark, tintAt } from './daylight';
 import { PlotSign } from './PlotSign';
@@ -55,6 +55,7 @@ export class FarmScene extends Phaser.Scene {
   private sites = {} as Record<BuildingId, Site>;
   private board!: Phaser.GameObjects.Image;
   private signpost!: Phaser.GameObjects.Image;
+  private pit!: Phaser.GameObjects.Image;
   private boardBadge = h('div', { className: 'badge site' });
   private drift!: Drift;
   private season: Season | undefined;
@@ -97,12 +98,13 @@ export class FarmScene extends Phaser.Scene {
     }
     this.board = this.add.image(BOARD.x - 17, BOARD.y - 35, '__DEFAULT').setOrigin(0).setDepth(6).setVisible(false);
     this.signpost = this.add.image(WOODS.x - 14, WOODS.y - 28, '__DEFAULT').setOrigin(0).setDepth(6).setVisible(false);
+    this.pit = this.add.image(PIT.x - 52, PIT.y - 56, '__DEFAULT').setOrigin(0).setDepth(4).setVisible(false);
     this.drift = new Drift(this, 940, this.calm);
     for (const id of PEN_IDS) this.walkers[id] = [];
     for (let i = 0; i < 14; i++) this.bees.push(this.add.rectangle(0, 0, 1, 1, i % 3 ? 0xffd84a : 0x2b190f).setDepth(8).setVisible(false));
     this.hover = this.add.rectangle(0, 0, PLOT.w, PLOT.h).setOrigin(0).setStrokeStyle(1, 0xfff4d6).setDepth(8).setVisible(false);
     for (let i = 0; i < 22; i++) this.waves.push(this.add.rectangle(0, 0, 3 + (i % 4) * 2, 1, [0x7fcbe0, 0xa9e2ea, 0x2a76a3][i % 3]).setOrigin(0).setDepth(1));
-    for (let i = 0; i < 5; i++) this.smoke.push(this.add.rectangle(0, 0, 3, 3, 0xe8e4df).setDepth(900));
+    for (let i = 0; i < 10; i++) this.smoke.push(this.add.rectangle(0, 0, 3, 3, 0xe8e4df).setDepth(900));
     this.light = this.add.rectangle(0, 0, WORLD.w, WORLD.h, 0xffffff).setOrigin(0).setDepth(950).setBlendMode(Phaser.BlendModes.MULTIPLY);
 
     this.rebuild();
@@ -259,6 +261,12 @@ export class FarmScene extends Phaser.Scene {
     return this.farm.hasWoods && x < WOODS.x + 20 && y > WOODS.y - 38 && y < WOODS.y + 24;
   }
 
+  /** The hill behind the barn, or the door in it. */
+  private pitAt(x: number, y: number): PitId | undefined {
+    const inside = (b: typeof PIT_BOX): boolean => x >= PIT.x + b.x && x < PIT.x + b.x + b.w && y >= PIT.y + b.y && y < PIT.y + b.y + b.h;
+    return !this.farm.hasQuarry || !inside(PIT_BOX) ? undefined : this.farm.hasMine && inside(MINE_BOX) ? 'mine' : 'quarry';
+  }
+
   private onBoard(x: number, y: number): boolean {
     return hasBoard(this.farm.level) && x >= BOARD.x - 16 && x < BOARD.x + 15 && y >= BOARD.y - 33 && y < BOARD.y + 1;
   }
@@ -323,11 +331,12 @@ export class FarmScene extends Phaser.Scene {
     this.pan = undefined;
     if (!clicked) return;
     const { x, y } = this.toWorld(spot(p).x, spot(p).y);
-    const site = this.siteAt(x, y);
+    const site = this.siteAt(x, y), pit = this.pitAt(x, y);
     const plot = plotAt(x, y);
     if (this.onBoard(x, y)) this.ui.openOrders();
     else if (this.onWoods(x, y)) this.ui.enterWoods();
     else if (site) this.ui.openBuilding(site);
+    else if (pit) this.ui.enterPit(pit);
     else if (plot !== undefined && this.farm.state.plots[plot]) this.ui.enterField(plot);
     else if (plot !== undefined && plot === this.farm.nextPlot) this.ui.buyLand();
   }
@@ -504,6 +513,13 @@ export class FarmScene extends Phaser.Scene {
     return key;
   }
 
+  private pitTexture(hot: PitId | undefined): string {
+    const mine = this.farm.hasMine, key = this.dressed(`pit-${mine}-${hot ?? ''}`, () => drawPit(mine, hot));
+    if (this.season !== 3) return key;
+    if (!this.textures.exists(`${key}-snow`)) this.textures.addCanvas(`${key}-snow`, snowed(this.textures.get(key).getSourceImage() as HTMLCanvasElement, 56));
+    return `${key}-snow`;
+  }
+
   private drawHover(time: number): void {
     const { mouse, farm, ui } = this;
     const idle = !mouse || ui.busy || this.pinch !== undefined || this.pan?.moved;
@@ -513,7 +529,9 @@ export class FarmScene extends Phaser.Scene {
     const woods = !idle && !board && at !== undefined && this.onWoods(at.x, at.y);
     this.signpost.setVisible(farm.hasWoods).setY(WOODS.y - 28 - (woods && !this.calm.matches ? 2 : 0));
     if (farm.hasWoods) this.signpost.setTexture(this.signTexture(woods));
-    const site = idle || !at || board || woods ? undefined : this.siteAt(at.x, at.y);
+    const site = idle || !at || board || woods ? undefined : this.siteAt(at.x, at.y), pit = idle || !at || site ? undefined : this.pitAt(at.x, at.y);
+    this.pit.setVisible(farm.hasQuarry);
+    if (farm.hasQuarry) this.pit.setTexture(this.pitTexture(pit));
     for (const id of IDS) {
       const s = this.sites[id], open = this.isOpen(id), hot = id === site;
       const up = hot && !this.calm.matches ? 2 : 0;
@@ -538,6 +556,7 @@ export class FarmScene extends Phaser.Scene {
     if (board) ui.showNameTip(mouse.x, mouse.y, 'Orders');
     else if (woods) ui.showNameTip(mouse.x, mouse.y, 'Woods');
     else if (site) ui.showBuildingTip(mouse.x, mouse.y, site);
+    else if (pit) ui.showNameTip(mouse.x, mouse.y, pit === 'mine' ? 'Mine' : 'Quarry');
     else if (plot !== undefined && (farm.state.plots[plot] || plot === farm.nextPlot)) {
       const pos = plotPos(plot);
       this.hover.setPosition(pos.x, pos.y).setVisible(true);
@@ -563,6 +582,8 @@ export class FarmScene extends Phaser.Scene {
     else if (!stats.cooked) ui.guide(farm.amount('wheat') > 1 ? roof('farmhouse') : undefined);
     else if (farm.level === 1 && farm.blocker('oak') === undefined) ui.guide(roof('oak'));
     else if (farm.hasWoods && !farm.state.counts.felled) ui.guide(this.showWay(this.toScreen(WOODS.x, WOODS.y - 14)));
+    else if (farm.hasQuarry && !farm.state.counts.dug) ui.guide(this.showWay(this.toScreen(PIT.x - 20, PIT.y - 22)));
+    else if (farm.hasMine && !farm.state.mine.depth) ui.guide(this.showWay(this.toScreen(PIT.x + MINE_BOX.x + MINE_BOX.w / 2, PIT.y - 10)));
     else ui.guide();
   }
 
@@ -580,15 +601,14 @@ export class FarmScene extends Phaser.Scene {
     this.ui.setClock(clockText(hour));
     this.light.setFillStyle(tintAt(hour));
     for (const g of this.glow) g.setVisible(isDark(hour));
-    const { chimney } = this.sites.farmhouse.art;
-    if (this.calm.matches || !chimney) {
-      this.smoke.forEach((s) => s.setVisible(false));
-      return;
-    }
+    if (this.calm.matches) return this.smoke.forEach((s) => s.setVisible(false));
     for (const w of this.waves) w.setAlpha(0.45 + 0.45 * Math.sin(time / 900 + ((w.getData('t') as number | undefined) ?? 0)));
+    // The farmhouse always smokes, the workshop only while there is a fire in it.
+    const fire = this.farm.benchLeft('kiln') + this.farm.benchLeft('forge') > 0;
     this.smoke.forEach((s, i) => {
-      const t = (time / 4200 + i / this.smoke.length) % 1;
-      s.setPosition(SITES.farmhouse.x + chimney.x + Math.round(Math.sin(t * 5 + i) * 3 + t * 8), GROUND + chimney.y - Math.round(t * 26)).setAlpha(0.75 * (1 - t)).setScale(1 + t);
+      const t = (time / 4200 + (i % 5) / 5) % 1, id = i < 5 ? 'farmhouse' : 'toolshed', { chimney } = this.sites[id].art;
+      s.setVisible(chimney !== undefined && (i < 5 || fire));
+      if (chimney) s.setPosition(SITES[id].x + chimney.x + Math.round(Math.sin(t * 5 + i) * 3 + t * 8), GROUND + chimney.y - Math.round(t * 26)).setAlpha(0.75 * (1 - t)).setScale(1 + t);
     });
   }
 }

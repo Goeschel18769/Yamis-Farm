@@ -2,6 +2,7 @@ import { TANKS_AT } from '../core/fish';
 import { ORDERS_FARM, PLOTS_AT, PLOT_ORDER, UPGRADES, type BuildingId } from '../core/balance';
 import type { PenId } from '../core/animals';
 import { WOODS_AT, type WildKind } from '../core/materials';
+import { QUARRY } from '../core/rock';
 import type { Season } from '../core/seasons';
 import { BLOSSOM, dress } from './seasons';
 import { GROUND, MEADOW, PEN_IDS, PLOT, SITES, TILE, WORLD, plotPos } from './layout';
@@ -53,6 +54,46 @@ export function drawSignpost(hot: boolean): HTMLCanvasElement {
   rect(c, 14, 12, 1, 1, BARK.birch.mark);
   rect(c, 12, 7, 5, 4, '#4c9137');
   rect(c, 13, 6, 3, 3, '#7cc444');
+  return el;
+}
+
+/** The hill behind the barn that is dug away: the middle of its foot. */
+export const PIT = { x: 440, y: 86 };
+/** How much of it can be clicked, measured from there. The way into the mine is in the front, on the right. */
+export const PIT_BOX = { x: -48, y: -52, w: 96, h: 56 }, MINE_BOX = { x: 11, y: -26, w: 26, h: 30 };
+/** The hill, 104 by 62 pixels, and the door of the mine in it. `hot` is the part with the mouse on it. */
+export function drawPit(mine: boolean, hot?: 'quarry' | 'mine'): HTMLCanvasElement {
+  const { el, ctx: c } = canvas(104, 62), r = random(23), foot = 56, pit = hot === 'quarry';
+  rect(c, 6, foot, 95, 3, SHADOW);
+  // layer by layer, and lower down it comes further out
+  const layers = [[14, '#8a5a38', 22, 80], [24, '#b87a5c', 13, 86], [34, '#dcc07e', 9, 90], [foot, '#8d918c', 5, 98]] as const;
+  for (let x = 1; x < 103; x++) {
+    const k = (x - 50) / (x < 50 ? 48 : 52), top = Math.round(5 + Math.abs(k) ** 3 * 38 + Math.sin(x / 5) * 0.9 + (x > 60 && x < 74 ? 1.5 : 0)), grass = 4 + Math.round(r() * 2);
+    for (let y = top; y < foot; y++) {
+      const [, base, from, to] = layers.find(([low]) => y < low)!, spot = r(), rock = x >= from && x < to;
+      rect(c, x, y, 1, 1, !rock || y < top + grass ? (y === top && Math.abs(k) < 0.8 ? '#a5d85c' : y > top + grass - 2 && rock ? '#4f9138' : spot < 0.2 ? '#64a43b' : '#74b544') : spot < 0.14 ? shade(base, 0.86) : spot < 0.22 ? shade(base, 1.02) : pit ? shade(base, 1.0001) : base);
+    }
+  }
+  // joints between the stones, and holes where some were taken out
+  for (let j = 0; j < 3; j++) { rect(c, 5, 41 + j * 6, 93, 1, 'rgba(43,25,15,.35)'); for (let i = 0; i < 10; i++) rect(c, 7 + i * 10 + (j % 2) * 5, 36 + j * 6, 1, 5, 'rgba(43,25,15,.35)'); }
+  for (const [x, y, w, h] of [[13, 35, 15, 6], [18, 41, 10, 6], [43, 35, 10, 6], [58, 25, 12, 9], [52, 29, 6, 5], [66, 16, 13, 8], [60, 20, 6, 4]]) { const base = shade(layers.find(([low]) => y < low)![1], 0.62); rect(c, x, y, w, h, base); rect(c, x, y, w, 1, shade(base, 0.8)); for (let i = 0; i < 4; i++) rect(c, x + 1 + r() * (w - 4), y + 1 + r() * (h - 2), 3, 1, shade(base, 0.86)); }
+  for (const [y, from, to] of [[24, 13, 86], [34, 5, 95]]) { rect(c, from, y, to - from, 1, pit ? '#fff4d6' : '#efe2c2'); rect(c, from, y - 1, to - from, 1, 'rgba(43,25,15,.45)'); rect(c, from, y + 1, to - from, 1, 'rgba(43,25,15,.2)'); }
+  // a ladder, and what has come down
+  for (let y = 14; y < foot; y++) for (const a of [0, 5]) rect(c, 30 + a - (y - 14) * 0.12, y, 1, 1, '#c99560');
+  for (let y = 17; y < foot; y += 4) rect(c, 30 - (y - 14) * 0.12, y, 6, 1, '#8a5a35');
+  for (const [x, s] of [[9, 6], [17, 4], [43, 5], [49, 4]]) { rect(c, x, foot - s + 1, s + 2, s, '#72776f'); rect(c, x, foot - s + 1, s + 1, s - 2, '#9a9f98'); rect(c, x + 1, foot - s, s - 1, 1, '#c3c8c0'); }
+  if (!mine) return el;
+  const x = 76, y = foot, lit = hot === 'mine';
+  rect(c, x - 8, y - 18, 16, 18, '#17130f');
+  if (lit) for (let j = 0; j < 7; j++) rect(c, x - 2 - j * 0.6, y - 13 + j * 2, 4 + j * 1.2, 2, `rgba(255,205,110,${0.5 - j * 0.05})`);
+  for (const a of [-10, 7]) { rect(c, x + a, y - 20, 3, 21, lit ? '#a8713f' : '#8a5a35'); rect(c, x + a, y - 20, 1, 21, lit ? '#e8bd84' : '#c99560'); rect(c, x + a + 2, y - 20, 1, 21, '#5d3a22'); }
+  rect(c, x - 13, y - 23, 26, 4, '#2b190f');
+  rect(c, x - 12, y - 22, 24, 2, lit ? '#e8bd84' : '#c99560');
+  rect(c, x - 2, y - 19, 4, 5, '#2b190f');
+  rect(c, x - 1, y - 18, 2, 3, '#ffd873');
+  // rails, with the cart on them
+  for (let j = 0; j < 3; j++) rect(c, x - 6 - j, y - 1 + j * 2, 12 + j * 2, 1, '#6b4226');
+  for (let j = 0; j < 7; j++) for (const s of [-1, 1]) rect(c, x + s * (3 + j * 0.5), y - 2 + j, 1, 1, '#c4ccd2');
   return el;
 }
 
@@ -124,6 +165,8 @@ export function drawWorld(level: number, sheds: Record<BuildingId, number>, seas
   const pens = PEN_IDS.filter((id) => level >= UPGRADES[id][0].farm);
   const paths: [number, number, number, number][] = [[from, GROUND + 6, to - from, 11], [SITES.farmhouse.x - 5, GROUND - 2, 11, 10], [SITES.barn.x - 5, GROUND - 2, 11, 10]];
   if (level >= 2) paths.push([POND.x + 6, GROUND + 6, 11, POND.y - GROUND - 8 - (pondSize(level)?.ry ?? 0)]);
+  // between barn and silo to the quarry
+  if (level >= QUARRY.level) paths.push([429, PIT.y + 2, 9, GROUND + 6 - PIT.y], [PIT.x - 34, PIT.y, 72, 7]);
   if (pens.length) paths.push([546, GROUND + 6, 10, Math.max(...pens.map((id) => SITES[id].y)) - GROUND + 12]);
   for (const [x, y, w, h] of paths) rect(c, x - 1, y - 1, w + 2, h + 2, '#a9844f');
   for (const [x, y, w, h] of paths) {
@@ -195,6 +238,7 @@ export function drawWorld(level: number, sheds: Record<BuildingId, number>, seas
   });
   const keep: [number, number, number, number][] = [[west - 6, GROUND - 52, to - west + 12, 76]];
   if (level >= WOODS_AT) keep.push([0, GROUND + 6, west, 12]);
+  if (level >= QUARRY.level) keep.push([PIT.x - 46, PIT.y - 46, 92, GROUND - PIT.y]);
   for (const p of PLOT_ORDER.slice(0, PLOTS_AT[level])) {
     const { x, y } = plotPos(p);
     keep.push([x - 8, y - 6, PLOT.w + 16, PLOT.h + 14]);

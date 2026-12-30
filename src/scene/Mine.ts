@@ -10,7 +10,7 @@ import { TOUCH } from '../ui/dom';
 import type { Guide, Ui } from '../ui/ui';
 import { newTrip, type Trip } from '../ui/yard';
 import { hourAt, tintAt } from './daylight';
-import { Bits, clamp, wield, type Place, type View } from './place';
+import { Bits, arrow, clamp, wield, type Place, type View } from './place';
 
 const { cols: COLS, rows: ROWS } = MINE;
 /** Colour of what nobody can see. */
@@ -388,7 +388,7 @@ export class Mine implements Place {
     rect(c, sx, y - 4, BLOCK, 3, '#c99560');
     rect(c, sx, y - 4, BLOCK, 1, '#f0d2a0');
     NAILS.forEach((x, n) => { const deep = n < this.nails; rect(c, sx + x - 1, y - (deep ? 5 : 9), 3, 2, '#e2e9ec'); if (!deep) rect(c, sx + x, y - 7, 1, 3, '#aab4bd'); });
-    if (!this.farm.liftBlocker()) for (let j = 0; j < 4; j++) rect(c, sx + 6 + j, y - 17 + j + up, 8 - j * 2, 1, '#ffd84a');
+    if (!this.farm.liftBlocker()) arrow(c, sx + BLOCK / 2, y - 18 + up);
   }
 
   /** Down here it only goes on with a better farm. */

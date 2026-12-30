@@ -236,6 +236,9 @@ function toolshed(c: Ctx, level: number, open: boolean): Paint {
   wall(c, x, y, w, h, level > 2 ? '#8f6a4a' : '#8a5a35', '#6b4226');
   roof(c, x - 2, y - 11 - level, w + 4, 13 + level, '#7d8a80', '#6d766f', '#4f5751');
   door(c, x + 5, 11, 15, open, '#a8713f');
+  // the kiln behind it needs a chimney
+  const smoke = { x: x + w - 9, y: y - 16 - level };
+  rect(c, smoke.x, smoke.y, 6, 9, '#a84f38'); rect(c, smoke.x + 4, smoke.y, 2, 9, '#7f3626'); rect(c, smoke.x - 1, smoke.y, 8, 2, '#c96a4c');
   // tools on the wall
   const a = x + 21;
   rect(c, a, BASE - 15, 1, 13, '#c99560');
@@ -254,7 +257,7 @@ function toolshed(c: Ctx, level: number, open: boolean): Paint {
     rect(c, x + 14, y - 6, 2, 5, '#ffd84a');
     rect(c, x + 8, y - 5, 1, 1, '#d49b1c');
   }
-  return { windows: [], box: { x: x - 4 - MID, y: -h - 13 - level, w: w + 8, h: h + 15 + level } };
+  return { windows: [], chimney: { x: smoke.x + 3 - MID, y: smoke.y - BASE }, box: { x: x - 4 - MID, y: smoke.y - BASE, w: w + 8, h: BASE + 2 - smoke.y } };
 }
 
 const LEAF = ['#8fce4e', '#5fa63a', '#3f822f', '#2a5c28'];

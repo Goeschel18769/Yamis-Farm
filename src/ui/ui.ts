@@ -1081,9 +1081,10 @@ export class Ui {
     return b;
   }
 
-  private tabs<T extends string>(list: readonly (readonly [T, string])[], now: T, go: (t: T) => void, key = 'tab'): HTMLElement {
-    return h('div', { className: 'tabs' }, ...list.map(([id, name]) => {
-      const b = this.button(`${key}-${id}`, name, () => { go(id); this.redraw?.(); });
+  /** The open one also tells how many of its things are there already. */
+  private tabs<T extends string>(list: readonly (readonly [id: T, name: string, count?: string])[], now: T, go: (t: T) => void, key = 'tab'): HTMLElement {
+    return h('div', { className: 'tabs' }, ...list.map(([id, name, count]) => {
+      const b = this.button(`${key}-${id}`, id === now && count ? `${name} ${count}` : name, () => { go(id); this.redraw?.(); });
       b.setAttribute('aria-pressed', String(id === now));
       return b;
     }));
@@ -1659,7 +1660,11 @@ export class Ui {
     else if (this.room === 'farmhouse') this.how = 'kitchen';
     const pages = { howto: () => this.howTo(), goals: () => this.goalPages(), crops: () => this.cropPages(), animals: () => this.animalPages(), fish: () => this.fishPages(), dishes: () => this.dishPages(), material: () => this.yard.materialPages(), tools: () => this.toolPages(), finds: () => this.yard.findPages() };
     this.show(() => 'Farm Book', () => [
-      this.tabs([['howto', 'How to'], ['crops', `Crops ${CROPS.filter((c) => game.isUnlocked(c)).length}/${CROPS.length}`], ['animals', `Animals ${PENS.filter((p) => game.level >= UPGRADES[p.id][0].farm).length}/${PENS.length}`], ['fish', `Fish ${Object.keys(game.state.caught).length}/${FISH.length}`], ['dishes', `Dishes ${DISHES.filter((r) => game.knows(r)).length}/${DISHES.length}`], ['material', 'Material'], ['tools', 'Tools'], ['finds', `Finds ${Object.keys(game.state.finds).length}/${FINDS.length}`], ['goals', `Achievements ${game.state.reached.length}/${GOALS.length}`]], this.page, (t) => { this.page = t; }),
+      this.tabs([
+        ['howto', 'How to'], ['crops', 'Crops', `${CROPS.filter((c) => game.isUnlocked(c)).length}/${CROPS.length}`], ['animals', 'Animals', `${PENS.filter((p) => game.level >= UPGRADES[p.id][0].farm).length}/${PENS.length}`],
+        ['fish', 'Fish', `${Object.keys(game.state.caught).length}/${FISH.length}`], ['dishes', 'Dishes', `${DISHES.filter((r) => game.knows(r)).length}/${DISHES.length}`], ['material', 'Material'], ['tools', 'Tools'],
+        ['finds', 'Finds', `${Object.keys(game.state.finds).length}/${FINDS.length}`], ['goals', 'Achievements', `${game.state.reached.length}/${GOALS.length}`],
+      ], this.page, (t) => { this.page = t; }),
       ...pages[this.page](),
     ]);
     this.dialog.className = 'book';
@@ -1678,8 +1683,8 @@ export class Ui {
         h('span', { className: 'cost gems', title: 'Gems' }, icon(this.gem, 28), `${num(game.state.gems)} gems`),
         claims.length > 1 && this.button('claim-all', h('span', { className: 'cost' }, 'Collect all', icon(this.gem, 20), num(claims.reduce((n, k) => n + k.gems, 0))), collect(claims.map((k) => k.id)), false, 'due')),
       this.tabs(GOAL_GROUPS.map(([g, name]) => {
-        const due = claims.filter((k) => k.group === g).length;
-        return [g, `${name} ${inGroup(g).filter((k) => reached.includes(k.id)).length}/${inGroup(g).length}${due ? ' !' : ''}`] as const;
+        const due = claims.some((k) => k.group === g);
+        return [g, due ? `${name} !` : name, `${inGroup(g).filter((k) => reached.includes(k.id)).length}/${inGroup(g).length}`] as const;
       }), this.goalGroup, (g) => { this.goalGroup = g; }, 'goals'),
       h('div', { className: 'goals' }, ...inGroup(this.goalGroup).map((k) => {
         const got = taken.includes(k.id), due = !got && reached.includes(k.id), n = Math.min(k.target, k.value(game));

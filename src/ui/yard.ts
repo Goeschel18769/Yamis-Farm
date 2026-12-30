@@ -73,7 +73,8 @@ export class Yard {
   /** Something in the yard, and how much of it there is. */
   private info(id: MaterialId, need = 0): HTMLElement {
     const n = this.game.state.yard[id];
-    return h('span', { className: n < need ? 'slot info poor' : 'slot info', title: material(id).name }, icon(itemIcon(id), 34), h('span', {}, material(id).name), h('small', {}, num(n)));
+    // The picture tells that it is ore.
+    return h('span', { className: n < need ? 'slot info poor' : 'slot info', title: material(id).name }, icon(itemIcon(id), 34), h('span', {}, material(id).name.replace(' Ore', '')), h('small', {}, num(n)));
   }
 
   /** One of your own tools, with the way to a better one. Until there is a forge there is only the old one. */

@@ -3,7 +3,7 @@ import { rect } from '../art/pixel';
 import type { Game } from '../core/game';
 import type { Guide, Ui } from '../ui/ui';
 import { Bench, type Spot } from './Bench';
-import { clamp, type View } from './place';
+import { arrow, clamp, type View } from './place';
 
 /** Glass takes more heat than bricks do. */
 const GREEN: Record<Ware, readonly [low: number, high: number]> = { brick: [0.56, 0.76], glass: [0.7, 0.88] };
@@ -216,8 +216,7 @@ export class Kiln extends Bench {
     }
     // Moulds that are still to be filled.
     if (some && phase === 'fill' && this.wait <= 0) this.full.forEach((k, i) => {
-      const x = mouldX(table.x, i) + MOULD.w / 2, y = table.y - MOULD.high - 15 + (this.view.calm ? 0 : Math.round(Math.sin(this.t * 4)));
-      if (k < 1) for (let j = 0; j < 4; j++) rect(c, x - 4 + j, y + j, 8 - j * 2, 1, '#ffd84a');
+      if (k < 1) arrow(c, mouldX(table.x, i) + MOULD.w / 2, table.y - MOULD.high - 15 + (this.view.calm ? 0 : Math.round(Math.sin(this.t * 4))));
     });
     super.marks();
   }

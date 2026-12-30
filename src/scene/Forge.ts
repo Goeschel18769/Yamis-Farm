@@ -6,7 +6,7 @@ import type { Game } from '../core/game';
 import { starsFor, type GearId } from '../core/gear';
 import type { Guide, Ui } from '../ui/ui';
 import { Bench, type Spot } from './Bench';
-import { clamp, type View } from './place';
+import { arrow, clamp, type View } from './place';
 
 /** The fire is right between these two. A piece that gets colder than `COLD` does not give way any more. */
 const GREEN = [0.6, 0.82] as const, COLD = 0.25;
@@ -266,7 +266,7 @@ export class Forge extends Bench {
   override marks(): void {
     const { hearth, tub, phase, some, view } = this, { c } = view;
     if (some && phase === 'heat') drawGauge(c, hearth.x, hearth.y + 5, 60, this.heat, ...GREEN);
-    if (phase === 'quench' && this.wait <= 0) { const y = tub.y - 42 + (view.calm ? 0 : Math.round(Math.sin(this.t * 5) * 2)); for (let i = 0; i < 6; i++) { rect(c, tub.x - 7 + i, y + i, 15 - i * 2, 1, i ? '#fff4d6' : '#2b190f'); } }
+    if (phase === 'quench' && this.wait <= 0) arrow(c, tub.x, tub.y - 42 + (view.calm ? 0 : Math.round(Math.sin(this.t * 5) * 2)));
     // One dot for every stroke, green for the good ones.
     if (phase === 'strike') { const n = this.all, x = this.anvil.x - Math.round(n * 2.5), y = this.anvil.y - 7; for (let i = 0; i < n; i++) { rect(c, x + i * 5 - 1, y - 1, 5, 5, '#1d120c'); rect(c, x + i * 5, y, 3, 3, i < this.good ? '#a8f05a' : i < this.strokes ? '#e2512f' : '#6b4226'); } }
     super.marks();

@@ -46,6 +46,12 @@ export const clamp = (v: number, a = 0, b = 1): number => Math.max(a, Math.min(b
 /** Goes back and forth between 0 and 1. */
 export const swing = (t: number): number => { const k = t % 2; return k < 1 ? k : 2 - k; };
 
+/** A small arrow that points down at (x, y + 4), to where there is something to do. */
+export function arrow(c: Ctx, x: number, y: number): void {
+  for (let j = 0; j < 6; j++) rect(c, x - 6 + j, y - 1 + j, 12 - j * 2, 1, '#2b190f');
+  for (let j = 0; j < 4; j++) rect(c, x - 4 + j, y + j, 8 - j * 2, 1, '#ffd84a');
+}
+
 /** Something in the hand, with the end of its handle at (x, y). It strikes to the left, or to the right with `flip` below zero. */
 export function wield(c: Ctx, t: Held, x: number, y: number, turn: number, flip = 1): void {
   c.save();
