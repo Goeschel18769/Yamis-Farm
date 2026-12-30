@@ -12,7 +12,7 @@ import { fromText, toText } from '../src/core/save';
 import { SEASON_MS, type Season } from '../src/core/seasons';
 import { newState, store, type Animal } from '../src/core/state';
 import { CROW, GIANT, GIANT_TILES, giantOf } from '../src/core/surprise';
-import { STORM_DAYS, WEATHER, isWet, stormWood, weather, weatherOf, type WeatherId } from '../src/core/weather';
+import { STORM_DAYS, WEATHER, isWet, sinceBolt, stormWood, weather, weatherOf, type WeatherId } from '../src/core/weather';
 
 const MIN = 60_000, NOON = DAY_MS / 2;
 const T = START_PLOT * TILES_PER_PLOT;
@@ -68,6 +68,21 @@ describe('weather', () => {
     game.state.buildings.oak = weather('heat').level;
     game.state.spring = clock - SEASON_MS;
     expect(game.weatherOn(nextDay('heat'))).toBe('heat');
+  });
+
+  it('has lightning that never comes twice in a row', () => {
+    const bolts: number[] = [];
+    let before = Infinity;
+    for (let ms = 20_000; ms < 1_220_000; ms += 50) {
+      const ago = sinceBolt(ms);
+      expect(ago).toBeGreaterThanOrEqual(0);
+      if (ago < before) bolts.push(ms);
+      before = ago;
+    }
+    const gaps = bolts.slice(1).map((b, i) => b - bolts[i]);
+    expect(bolts.length).toBeGreaterThan(65);
+    expect(Math.min(...gaps)).toBeGreaterThan(5_000);
+    expect(Math.max(...gaps)).toBeLessThan(28_000);
   });
 });
 
@@ -332,6 +347,21 @@ describe('crows', () => {
     expect(game.state.crow).toBeUndefined();
   });
 
+  it('sit on whatever grows there, and rather not behind a giant pumpkin', () => {
+    expect(game.perches).toEqual([]);
+    game.state.crow = { plot: START_PLOT, until: clock + MIN };
+    expect(game.perches).toEqual([]);
+    sow(T + 1, 'strawberry');
+    sow(T + 5, 'strawberry');
+    expect(game.perches).toEqual([T + 1, T + 5]);
+    let at = clock - growMs(crop('pumpkin'));
+    while (!giantOf([at, at, at, at], 0)) at--;
+    for (const k of [0, 1, 3, 4]) game.state.tiles[T + k] = { crop: 'pumpkin', at };
+    expect(game.perches).toEqual([T + 5]);
+    game.state.tiles[T + 5] = null;
+    expect(game.perches).toEqual([T, T + 1, T + 3, T + 4]);
+  });
+
   it('leave feathers or something shiny for whoever is quick', () => {
     let roll = 0.9;
     game = new Game(game.state, () => clock, () => roll);
@@ -379,6 +409,12 @@ describe('giant pumpkins', () => {
     const none = moment(false);
     grow(() => none);
     expect(game.giantAt(T)).toBeUndefined();
+  });
+
+  it('take fewer strokes with a better axe', () => {
+    expect(game.giantHits).toBe(GIANT.hits);
+    game.state.gear.axe = { metal: 3, stars: 0 };
+    expect(game.giantHits).toBe(GIANT.hits - 3);
   });
 
   it('take an axe, and hold twice as much', () => {

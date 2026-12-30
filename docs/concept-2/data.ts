@@ -124,11 +124,11 @@ export const FIELD: readonly [icon: string, title: string, text: string][] = [
   [THINGS.Compost, 'Unkraut wird Kompost', 'Kompost wirkt wie Bone Meal: eine Frucht mehr bei der nächsten Ernte.'],
   [itemIcon('peas'), 'Erbsen tun dem Boden gut', 'Was danach auf derselben Kachel wächst, gibt eine Frucht mehr. Soja kann das auch, so lohnt sich Abwechseln.'],
   [itemIcon('pumpkin'), 'Riesenkürbisse', 'Vier reife Kürbisse nebeneinander wachsen manchmal zu einem Riesen zusammen. Den öffnest du mit der Axt.'],
-  [itemIcon('feathers'), 'Krähen', 'Fressen nichts weg. Wer sie erwischt, bekommt eine Feder oder etwas Glitzerndes.'],
+  [itemIcon('feathers'), 'Krähen', 'Fressen nichts weg. Wer sie erwischt, bekommt Federn oder etwas Glitzerndes.'],
 ];
 export const CARE: readonly [icon: string, title: string, text: string][] = [
   [SIGNS.heart, 'Bis zu fünf Herzen', 'Jedes Herz gibt 10% mehr Milch, Eier oder Wolle. Herzen gehen nie verloren.'],
-  [itemIcon('wheat'), 'Ein Weidegang spart eine Fütterung', 'Hühner, Kühe, Ziegen und Schafe finden draussen selber Futter.'],
+  [itemIcon('wheat'), 'Ein Weidegang spart eine Fütterung', 'Hühner, Kühe, Ziegen und Schafe finden draussen selber Futter. Jeder Stern beim Treiben gibt einen Kompost dazu.'],
   [SIGNS.dog, 'Der Hund kommt von Mila', 'Ab Stufe 3 bekommst du einen Welpen. Du gibst ihm einen Namen und ein Halsband.'],
   [itemIcon('wool'), 'Striegeln', 'Mit der Bürste über das Fell streichen, bis es glänzt. Gibt ein halbes Herz am Tag.'],
 ];
@@ -162,7 +162,7 @@ export const PROJECTS: readonly { name: string; level: number; bill: Bill; text:
   { name: 'Bahnhof', level: 9, bill: [['Hardwood', 60], ['Clay', 60], ['Sand', 40], ['Gold Bar', 8]], text: 'Einmal am Tag ein Zug mit einem Grossauftrag.' },
 ];
 export const WEATHER: readonly [kind: 'rain' | 'fog' | 'storm' | 'sun' | 'snow', title: string, text: string][] = [
-  ['rain', 'Regen', 'giesst alle Felder für dich'], ['fog', 'Nebel', 'lässt im Wald doppelt so viele Pilze spriessen'], ['storm', 'Sturm', 'legt dir Äste und Stämme vor die Tür'], ['sun', 'Hitze', 'trocknet am Strand Salz, und die Bienen geben mehr Honig'], ['snow', 'Schnee', 'zeigt Tierspuren, die zu Nüssen führen'],
+  ['rain', 'Regen', 'giesst alle Felder für dich'], ['fog', 'Nebel', 'lockt seltene Fische doppelt so oft an den Haken, später auch Pilze aus dem Boden'], ['storm', 'Sturm', 'legt dir Äste und Stämme vor die Tür'], ['sun', 'Hitze', 'bringt mehr Honig, und am Strand trocknet später Salz'], ['snow', 'Schnee', 'giesst die Felder auch, und später führen Tierspuren zu Nüssen'],
 ];
 
 export const FAIR: readonly [season: string, text: string][] = [
@@ -187,7 +187,7 @@ export const STAGES: readonly [no: number, name: string, text: string][] = [
   [16, 'Fest und Feinschliff', 'Dorffeste, Deko gegen Gems, Rasensprenger, Lehrling, Feldhilfe, 40 neue Ziele, Tempo abstimmen'],
 ];
 /** Stages up to this one are online or ready to go there. */
-export const DONE = 11;
+export const DONE = 12;
 /** What was open before stage 10, and how it was decided. */
 export const DECIDED: readonly [title: string, text: string][] = [
   ['Selber bauen ist freiwillig', 'Sonst bauen Handwerker in der heutigen Zeit.'],
